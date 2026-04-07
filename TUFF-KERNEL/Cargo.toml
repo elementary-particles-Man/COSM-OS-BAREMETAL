@@ -1,0 +1,20 @@
+[package]
+name = "tuff-kernel"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+log = "0.4"
+uefi = "0.24"
+uefi-services = "0.21"
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+lto = true
+codegen-units = 1
+opt-level = 3
+incremental = false
+debug = false

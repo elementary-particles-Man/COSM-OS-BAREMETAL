@@ -1,0 +1,1 @@
+/media/flux/THPDOC/Develop/TUFF-OS/TUFF-KERNEL/target/x86_64-unknown-uefi/debug/tuff-kernel.efi: /media/flux/THPDOC/Develop/TUFF-OS/TUFF-KERNEL/src/gpu.rs /media/flux/THPDOC/Develop/TUFF-OS/TUFF-KERNEL/src/main.rs /media/flux/THPDOC/Develop/TUFF-OS/TUFF-KERNEL/src/memory.rs /media/flux/THPDOC/Develop/TUFF-OS/TUFF-KERNEL/src/paging.rs

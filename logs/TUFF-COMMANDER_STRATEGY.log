@@ -1,0 +1,338 @@
+--- TUFF-COMMANDER WAR LOG START: 2026年  4月  6日 月曜日 02:40:08 JST ---
+[HISTORY] Initialized TUFF-KERNEL PoC (Bare-metal Rust).
+[HISTORY] Tested AVX/AVX-512 activation via CR4/XCR0.
+[HISTORY] Scanned PCI bus for GPU/Vulkan controllers.
+[HISTORY] Established TUFF-COMMANDER (Strategic Co-commander) Skill.
+[DIRECTIVE] User requested full STDOUT logging for the entire rebirth process.
+[COMMANDER EXECUTION] Implementing memory mapping and frame allocator scaffolding.
+   Compiling tuff-kernel v0.1.0 (/media/flux/THPDOC/Develop/TUFF-OS/TUFF-KERNEL)
+error: unexpected closing delimiter: `}`
+   --> src/main.rs:143:1
+    |
+ 52 | fn main(image_handle: Handle, mut system_table: SystemTable<Boot>) -> Status {
+    |                                                                              - this opening brace...
+...
+141 | }
+    | - ...matches this closing brace
+142 | tus::SUCCESS
+143 | }
+    | ^ unexpected closing delimiter
+
+error: could not compile `tuff-kernel` (bin "tuff-kernel") due to 1 previous error
+Building TUFF-KERNEL...
+   Compiling tuff-kernel v0.1.0 (/media/flux/THPDOC/Develop/TUFF-OS/TUFF-KERNEL)
+error: unexpected closing delimiter: `}`
+   --> src/main.rs:143:1
+    |
+ 52 | fn main(image_handle: Handle, mut system_table: SystemTable<Boot>) -> Status {
+    |                                                                              - this opening brace...
+...
+141 | }
+    | - ...matches this closing brace
+142 | tus::SUCCESS
+143 | }
+    | ^ unexpected closing delimiter
+
+error: could not compile `tuff-kernel` (bin "tuff-kernel") due to 1 previous error
+Building TUFF-KERNEL...
+   Compiling tuff-kernel v0.1.0 (/media/flux/THPDOC/Develop/TUFF-OS/TUFF-KERNEL)
+warning: unused import: `error`
+ --> src/main.rs:8:17
+  |
+8 | use log::{info, error, warn};
+  |                 ^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+error[E0308]: mismatched types
+  --> src/memory.rs:16:12
+   |
+15 |     match bt.memory_map(&mut buffer) {
+   |           -------------------------- this expression has type `Result<MemoryMap<'_>, uefi::Error>`
+16 |         Ok((_, descriptors)) => {
+   |            ^^^^^^^^^^^^^^^^ expected `MemoryMap<'_>`, found `(_, _)`
+   |
+   = note: expected struct `MemoryMap<'_>`
+               found tuple `(_, _)`
+
+error[E0599]: no associated function or constant named `MEMORY_MAPPED_IO` found for struct `MemoryType` in the current scope
+  --> src/memory.rs:25:33
+   |
+25 |                     MemoryType::MEMORY_MAPPED_IO => {
+   |                                 ^^^^^^^^^^^^^^^^ associated function or constant not found in `MemoryType`
+
+Some errors have detailed explanations: E0308, E0599.
+For more information about an error, try `rustc --explain E0308`.
+warning: `tuff-kernel` (bin "tuff-kernel") generated 1 warning
+error: could not compile `tuff-kernel` (bin "tuff-kernel") due to 2 previous errors; 1 warning emitted
+   Compiling tuff-kernel v0.1.0 (/media/flux/THPDOC/Develop/TUFF-OS/TUFF-KERNEL)
+error: unexpected closing delimiter: `}`
+  --> src/memory.rs:43:4
+   |
+ 5 | pub fn inspect_memory_map(system_table: &SystemTable<Boot>) {
+   |                                                             - this opening brace...
+...
+42 | }
+   | - ...matches this closing brace
+43 |    }
+   |    ^ unexpected closing delimiter
+
+error: could not compile `tuff-kernel` (bin "tuff-kernel") due to 1 previous error
+Building TUFF-KERNEL...
+   Compiling tuff-kernel v0.1.0 (/media/flux/THPDOC/Develop/TUFF-OS/TUFF-KERNEL)
+error: unexpected closing delimiter: `}`
+  --> src/memory.rs:43:4
+   |
+ 5 | pub fn inspect_memory_map(system_table: &SystemTable<Boot>) {
+   |                                                             - this opening brace...
+...
+42 | }
+   | - ...matches this closing brace
+43 |    }
+   |    ^ unexpected closing delimiter
+
+error: could not compile `tuff-kernel` (bin "tuff-kernel") due to 1 previous error
+   Compiling tuff-kernel v0.1.0 (/media/flux/THPDOC/Develop/TUFF-OS/TUFF-KERNEL)
+warning: unused import: `error`
+ --> src/main.rs:8:17
+  |
+8 | use log::{info, error, warn};
+  |                 ^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+error[E0308]: mismatched types
+  --> src/memory.rs:16:12
+   |
+15 |     match bt.memory_map(&mut buffer) {
+   |           -------------------------- this expression has type `Result<MemoryMap<'_>, uefi::Error>`
+16 |         Ok((_, descriptors)) => {
+   |            ^^^^^^^^^^^^^^^^ expected `MemoryMap<'_>`, found `(_, _)`
+   |
+   = note: expected struct `MemoryMap<'_>`
+               found tuple `(_, _)`
+
+For more information about this error, try `rustc --explain E0308`.
+warning: `tuff-kernel` (bin "tuff-kernel") generated 1 warning
+error: could not compile `tuff-kernel` (bin "tuff-kernel") due to 1 previous error; 1 warning emitted
+Building TUFF-KERNEL...
+   Compiling tuff-kernel v0.1.0 (/media/flux/THPDOC/Develop/TUFF-OS/TUFF-KERNEL)
+warning: unused import: `error`
+ --> src/main.rs:8:17
+  |
+8 | use log::{info, error, warn};
+  |                 ^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+error[E0308]: mismatched types
+  --> src/memory.rs:16:12
+   |
+15 |     match bt.memory_map(&mut buffer) {
+   |           -------------------------- this expression has type `Result<MemoryMap<'_>, uefi::Error>`
+16 |         Ok((_, descriptors)) => {
+   |            ^^^^^^^^^^^^^^^^ expected `MemoryMap<'_>`, found `(_, _)`
+   |
+   = note: expected struct `MemoryMap<'_>`
+               found tuple `(_, _)`
+
+For more information about this error, try `rustc --explain E0308`.
+warning: `tuff-kernel` (bin "tuff-kernel") generated 1 warning
+error: could not compile `tuff-kernel` (bin "tuff-kernel") due to 1 previous error; 1 warning emitted
+   Compiling tuff-kernel v0.1.0 (/media/flux/THPDOC/Develop/TUFF-OS/TUFF-KERNEL)
+warning: unused import: `error`
+ --> src/main.rs:8:17
+  |
+8 | use log::{info, error, warn};
+  |                 ^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `tuff-kernel` (bin "tuff-kernel") generated 1 warning (run `cargo fix --bin "tuff-kernel" -p tuff-kernel` to apply 1 suggestion)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.16s
+Building TUFF-KERNEL...
+warning: unused import: `error`
+ --> src/main.rs:8:17
+  |
+8 | use log::{info, error, warn};
+  |                 ^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `tuff-kernel` (bin "tuff-kernel") generated 1 warning (run `cargo fix --bin "tuff-kernel" -p tuff-kernel` to apply 1 suggestion)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.04s
+Starting QEMU...
+[2J[01;01H[=3h[2J[01;01H[2J[01;01H[=3h[2J[01;01H[2J[01;01H[=3h[2J[01;01HBdsDxe: loading Boot0001 "UEFI QEMU HARDDISK QM00001 " from PciRoot(0x0)/Pci(0x1F,0x2)/Sata(0x0,0xFFFF,0x0)
+BdsDxe: starting Boot0001 "UEFI QEMU HARDDISK QM00001 " from PciRoot(0x0)/Pci(0x1F,0x2)/Sata(0x0,0xFFFF,0x0)
+[ INFO]:  src/main.rs@054: ===============================================
+[ INFO]:  src/main.rs@055:   TUFF-KERNEL: Bare-metal PoC Initializing...  
+[ INFO]:  src/main.rs@056: ===============================================
+[ INFO]: src/memory.rs@006: TUFF-COMMANDER [MEM-01]: Inspecting UEFI Memory Map...
+[ INFO]: src/memory.rs@035: => Usable Physical Memory: 467 MB (119724 pages)
+[ INFO]: src/memory.rs@036: => MMIO Region Size (Vulkan target): 4 MB (1024 pages)
+[ INFO]:  src/main.rs@062: TUFF-KERNEL: Enabling AVX via CR4 & XCR0...
+!!!! X64 Exception Type - 0D(#GP - General Protection)  CPU Apic ID - 00000000 !!!!
+ExceptionData - 0000000000000000
+RIP  - 000000001E30F4BE, CS  - 0000000000000038, RFLAGS - 0000000000010246
+RAX  - 0000000000000006, RCX - 0000000000000000, RDX - 0000000000000000
+RBX  - 000000001EB01018, RSP - 000000001FE8DF30, RBP - 000000001FE8E870
+RSI  - 000000001E452518, RDI - 000000001EB01018
+R8   - 0000000000000000, R9  - 000000001E3372A0, R10 - 000000001E3365D0
+R11  - 0000000000000000, R12 - 0000000000000000, R13 - 0000000000000000
+R14  - 000000001E33C018, R15 - 000000001E452518
+DS   - 0000000000000030, ES  - 0000000000000030, FS  - 0000000000000030
+GS   - 0000000000000030, SS  - 0000000000000030
+CR0  - 0000000080010033, CR2 - 0000000000000000, CR3 - 000000001FC01000
+CR4  - 0000000000040668, CR8 - 0000000000000000
+DR0  - 0000000000000000, DR1 - 0000000000000000, DR2 - 0000000000000000
+DR3  - 0000000000000000, DR6 - 00000000FFFF0FF0, DR7 - 0000000000000400
+GDTR - 000000001F9DC000 0000000000000047, LDTR - 0000000000000000
+IDTR - 000000001F4FE018 0000000000000FFF,   TR - 0000000000000000
+FXSAVE_STATE - 000000001FE8DB90
+!!!! Find image based on IP(0x1E30F4BE) tuff_kernel-446ec48460596eb6.pdb (ImageBase=000000001E30E000, EntryPoint=000000001E30F530) !!!!
+[COMMANDER EXECUTION] Patching XCR0 and implementing PMM.
+Building TUFF-KERNEL...
+   Compiling tuff-kernel v0.1.0 (/media/flux/THPDOC/Develop/TUFF-OS/TUFF-KERNEL)
+warning: unused import: `error`
+ --> src/main.rs:8:17
+  |
+8 | use log::{info, error, warn};
+  |                 ^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `tuff-kernel` (bin "tuff-kernel") generated 1 warning (run `cargo fix --bin "tuff-kernel" -p tuff-kernel` to apply 1 suggestion)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.17s
+Starting QEMU...
+[2J[01;01H[=3h[2J[01;01H[2J[01;01H[=3h[2J[01;01H[2J[01;01H[=3h[2J[01;01HBdsDxe: loading Boot0001 "UEFI QEMU HARDDISK QM00001 " from PciRoot(0x0)/Pci(0x1F,0x2)/Sata(0x0,0xFFFF,0x0)
+BdsDxe: starting Boot0001 "UEFI QEMU HARDDISK QM00001 " from PciRoot(0x0)/Pci(0x1F,0x2)/Sata(0x0,0xFFFF,0x0)
+[ INFO]:  src/main.rs@055: ===============================================
+[ INFO]:  src/main.rs@056:   TUFF-KERNEL: Bare-metal PoC Initializing...  
+[ INFO]:  src/main.rs@057: ===============================================
+[ INFO]: src/memory.rs@072: TUFF-COMMANDER [MEM-01]: Current Memory Map Inspection...
+[ INFO]: src/memory.rs@091: => Physical Free Pool: 119723 pages (~467 MB)
+[ INFO]: src/memory.rs@092: => MMIO Available: 1024 pages (~4 MB)
+[ INFO]: src/memory.rs@015: TUFF-COMMANDER [MEM-02]: Initializing Physical Memory Manager (PMM)...
+[ INFO]: src/memory.rs@038: => PMM: Found largest region at 0x1780000 (108398 pages)
+[ INFO]:  src/main.rs@064: TUFF-COMMANDER [MEM-03]: Successfully allocated 4KB physical page at 0x1780000
+[ INFO]:  src/main.rs@068: TUFF-KERNEL: Enabling AVX via CR4 & XCR0...
+[ INFO]:  src/main.rs@073: TUFF-KERNEL: AVX enabled successfully!
+[ INFO]:  src/main.rs@080: TUFF-KERNEL: AVX `vzeroall` test passed without #UD!
+[ INFO]:  src/main.rs@083: TUFF-KERNEL: Scanning PCI bus for Display Controllers (GPU)...
+[ INFO]:  src/main.rs@106: => GPU Found at 00:01.0
+[ INFO]:  src/main.rs@107:    Vendor ID: 0x1234, Device ID: 0x1111
+[ INFO]:  src/main.rs@108:    Class: 0x03, Subclass: 0x00
+[ INFO]:  src/main.rs@118:    BAR0: 0x80000008
+[ INFO]:  src/main.rs@119:    BAR1: 0x00000000
+[ INFO]:  src/main.rs@120:    BAR2: 0x81011000
+[ INFO]:  src/main.rs@121:    BAR3: 0x00000000
+[ INFO]:  src/main.rs@122:    BAR4: 0x00000000
+[ INFO]:  src/main.rs@123:    BAR5: 0x00000000
+[ INFO]:  src/main.rs@132: TUFF-KERNEL: GPU scan completed.
+[ INFO]:  src/main.rs@135: TUFF-KERNEL: PoC completed successfully.
+[ INFO]:  src/main.rs@136: TUFF-KERNEL: System halting in 10 seconds...
+[COMMANDER EXECUTION] Transitioning to Native Page Tables.
+Building TUFF-KERNEL...
+   Compiling tuff-kernel v0.1.0 (/media/flux/THPDOC/Develop/TUFF-OS/TUFF-KERNEL)
+warning: unused import: `error`
+ --> src/main.rs:8:17
+  |
+8 | use log::{info, error, warn};
+  |                 ^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `tuff-kernel` (bin "tuff-kernel") generated 1 warning (run `cargo fix --bin "tuff-kernel" -p tuff-kernel` to apply 1 suggestion)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.16s
+Starting QEMU...
+[2J[01;01H[=3h[2J[01;01H[2J[01;01H[=3h[2J[01;01H[2J[01;01H[=3h[2J[01;01HBdsDxe: loading Boot0001 "UEFI QEMU HARDDISK QM00001 " from PciRoot(0x0)/Pci(0x1F,0x2)/Sata(0x0,0xFFFF,0x0)
+BdsDxe: starting Boot0001 "UEFI QEMU HARDDISK QM00001 " from PciRoot(0x0)/Pci(0x1F,0x2)/Sata(0x0,0xFFFF,0x0)
+[ INFO]:  src/main.rs@056: ===============================================
+[ INFO]:  src/main.rs@057:   TUFF-KERNEL: Bare-metal Rebirth Starting...  
+[ INFO]:  src/main.rs@058: ===============================================
+[ INFO]: src/memory.rs@072: TUFF-COMMANDER [MEM-01]: Current Memory Map Inspection...
+[ INFO]: src/memory.rs@091: => Physical Free Pool: 119721 pages (~467 MB)
+[ INFO]: src/memory.rs@092: => MMIO Available: 1024 pages (~4 MB)
+[ INFO]: src/memory.rs@015: TUFF-COMMANDER [MEM-02]: Initializing Physical Memory Manager (PMM)...
+[ INFO]: src/memory.rs@038: => PMM: Found largest region at 0x1780000 (108398 pages)
+[ INFO]: src/paging.rs@011: TUFF-COMMANDER [PAG-01]: Constructing Level 4 Page Tables...
+[ INFO]: src/paging.rs@044: => Paging: Identity mapped 4GB physical memory via 2MB Huge Pages.
+[ INFO]: src/paging.rs@050: TUFF-COMMANDER [PAG-02]: Page Table successfully switched to TUFF-KERNEL Native!
+[ INFO]:  src/main.rs@070: TUFF-COMMANDER [MEM-03]: Successfully allocated 4KB physical page at 0x1786000
+[ INFO]:  src/main.rs@074: TUFF-KERNEL: Enabling AVX via CR4 & XCR0...
+[ INFO]:  src/main.rs@079: TUFF-KERNEL: AVX enabled successfully!
+[ INFO]:  src/main.rs@086: TUFF-KERNEL: AVX `vzeroall` test passed without #UD!
+[ INFO]:  src/main.rs@089: TUFF-KERNEL: Scanning PCI bus for Display Controllers (GPU)...
+[ INFO]:  src/main.rs@112: => GPU Found at 00:01.0
+[ INFO]:  src/main.rs@113:    Vendor ID: 0x1234, Device ID: 0x1111
+[ INFO]:  src/main.rs@114:    Class: 0x03, Subclass: 0x00
+[ INFO]:  src/main.rs@124:    BAR0: 0x80000008
+[ INFO]:  src/main.rs@125:    BAR1: 0x00000000
+[ INFO]:  src/main.rs@126:    BAR2: 0x81011000
+[ INFO]:  src/main.rs@127:    BAR3: 0x00000000
+[ INFO]:  src/main.rs@128:    BAR4: 0x00000000
+[ INFO]:  src/main.rs@129:    BAR5: 0x00000000
+[ INFO]:  src/main.rs@138: TUFF-KERNEL: GPU scan completed.
+[ INFO]:  src/main.rs@141: TUFF-KERNEL: PoC completed successfully.
+[ INFO]:  src/main.rs@142: TUFF-KERNEL: System halting in 10 seconds...
+[COMMANDER EXECUTION] Blasting pixels directly to GPU Framebuffer.
+Building TUFF-KERNEL...
+   Compiling tuff-kernel v0.1.0 (/media/flux/THPDOC/Develop/TUFF-OS/TUFF-KERNEL)
+warning: unused import: `error`
+ --> src/main.rs:8:17
+  |
+8 | use log::{info, error, warn};
+  |                 ^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+error[E0433]: cannot find module or crate `gpu` in this scope
+   --> src/main.rs:133:25
+    |
+133 |                         gpu::test_draw(bar0 as u64);
+    |                         ^^^ use of unresolved module or unlinked crate `gpu`
+    |
+help: to make use of source file src/gpu.rs, use `mod gpu` in this file to declare the module
+    |
+  4 + mod gpu;
+    |
+
+For more information about this error, try `rustc --explain E0433`.
+warning: `tuff-kernel` (bin "tuff-kernel") generated 1 warning
+error: could not compile `tuff-kernel` (bin "tuff-kernel") due to 1 previous error; 1 warning emitted
+Building TUFF-KERNEL...
+   Compiling tuff-kernel v0.1.0 (/media/flux/THPDOC/Develop/TUFF-OS/TUFF-KERNEL)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.16s
+Starting QEMU...
+[2J[01;01H[=3h[2J[01;01H[2J[01;01H[=3h[2J[01;01H[2J[01;01H[=3h[2J[01;01HBdsDxe: loading Boot0001 "UEFI QEMU HARDDISK QM00001 " from PciRoot(0x0)/Pci(0x1F,0x2)/Sata(0x0,0xFFFF,0x0)
+BdsDxe: starting Boot0001 "UEFI QEMU HARDDISK QM00001 " from PciRoot(0x0)/Pci(0x1F,0x2)/Sata(0x0,0xFFFF,0x0)
+[ INFO]:  src/main.rs@057: ===============================================
+[ INFO]:  src/main.rs@058:   TUFF-KERNEL: Bare-metal Rebirth Starting...  
+[ INFO]:  src/main.rs@059: ===============================================
+[ INFO]: src/memory.rs@072: TUFF-COMMANDER [MEM-01]: Current Memory Map Inspection...
+[ INFO]: src/memory.rs@091: => Physical Free Pool: 119721 pages (~467 MB)
+[ INFO]: src/memory.rs@092: => MMIO Available: 1024 pages (~4 MB)
+[ INFO]: src/memory.rs@015: TUFF-COMMANDER [MEM-02]: Initializing Physical Memory Manager (PMM)...
+[ INFO]: src/memory.rs@038: => PMM: Found largest region at 0x1780000 (108398 pages)
+[ INFO]: src/paging.rs@011: TUFF-COMMANDER [PAG-01]: Constructing Level 4 Page Tables...
+[ INFO]: src/paging.rs@044: => Paging: Identity mapped 4GB physical memory via 2MB Huge Pages.
+[ INFO]: src/paging.rs@050: TUFF-COMMANDER [PAG-02]: Page Table successfully switched to TUFF-KERNEL Native!
+[ INFO]:  src/main.rs@071: TUFF-COMMANDER [MEM-03]: Successfully allocated 4KB physical page at 0x1786000
+[ INFO]:  src/main.rs@075: TUFF-KERNEL: Enabling AVX via CR4 & XCR0...
+[ INFO]:  src/main.rs@080: TUFF-KERNEL: AVX enabled successfully!
+[ INFO]:  src/main.rs@087: TUFF-KERNEL: AVX `vzeroall` test passed without #UD!
+[ INFO]:  src/main.rs@090: TUFF-KERNEL: Scanning PCI bus for Display Controllers (GPU)...
+[ INFO]:  src/main.rs@113: => GPU Found at 00:01.0
+[ INFO]:  src/main.rs@114:    Vendor ID: 0x1234, Device ID: 0x1111
+[ INFO]:  src/main.rs@115:    Class: 0x03, Subclass: 0x00
+[ INFO]:  src/main.rs@125:    BAR0: 0x80000008
+[ INFO]:  src/main.rs@126:    BAR1: 0x00000000
+[ INFO]:  src/main.rs@127:    BAR2: 0x81011000
+[ INFO]:  src/main.rs@128:    BAR3: 0x00000000
+[ INFO]:  src/main.rs@129:    BAR4: 0x00000000
+[ INFO]:  src/main.rs@130:    BAR5: 0x00000000
+[ INFO]:   src/gpu.rs@007: TUFF-COMMANDER [GPU-01]: Directly taking control of Framebuffer at 0x80000000
+[ INFO]:   src/gpu.rs@024: TUFF-COMMANDER [GPU-02]: Raw Framebuffer fill completed. Red Alert established.
+[ INFO]:  src/main.rs@144: TUFF-KERNEL: GPU scan completed.
+[ INFO]:  src/main.rs@147: TUFF-KERNEL: PoC completed successfully.
+[ INFO]:  src/main.rs@148: TUFF-KERNEL: System halting in 10 seconds...
