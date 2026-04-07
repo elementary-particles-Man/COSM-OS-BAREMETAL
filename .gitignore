@@ -1,16 +1,28 @@
-# Rust Build Artifacts
-**/target/
-**/*.skill
+# Independent Sub-repositories
+TUFF-OS-BAREMETAL/
+legacy_linux_core/
 
-# Logs
-**/logs/*.log
+# TUFF-OS Root Ignore
+target/
+*.iso
+*.img
+*.qcow2
+*.bin
+*.log
+*.pid
+*.sock
+.DS_Store
 
-# UEFI Build artifacts
-**/OVMF_VARS_4M.fd
+# Do not ignore the EXEC directory itself, but ignore its volatile build contents if necessary
+# TUFF-OS-EXEC/build/
 
-# Test Outputs and Temporary Files
-**/qemu_serial.log
-**/qemu_serial.txt
-**/qemu_output.log
-**/qemu_output.txt
+# Ignore local keys and temporary certs
+TUFFkey.json
+*.sigv1
+*.pem
 
+# Python cache
+__pycache__/
+*.py[cod]
+TUFF-Docs/
+TUFF-PAL/UpperLinux/tufflnx/

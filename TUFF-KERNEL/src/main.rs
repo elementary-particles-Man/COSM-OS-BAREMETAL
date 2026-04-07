@@ -16,6 +16,7 @@ mod serial;
 mod gdt;
 mod interrupts;
 mod task;
+mod zram;
 
 use task::{Task, executor::Executor};
 use crate::gpu::GpuCommandRing;
@@ -58,6 +59,9 @@ fn main(_image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
     // 1. セキュリティ重視のメモリマッピング
     memory::init_memory(&system_table);
     unsafe { paging::init_paging(); }
+
+    // 1.5 ZRAM 圧縮プールの初期化 (Sovereign Heap 稼働後)
+    zram::init();
 
     // 2. 現代的機能の検知
     let features = cpu::detect_features();
