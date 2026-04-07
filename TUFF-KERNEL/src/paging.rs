@@ -39,15 +39,8 @@ pub unsafe fn init_paging() {
         for pd_idx in 0..512 {
             let phys_addr = (pdpt_idx as u64 * 1024 * 1024 * 1024) + (pd_idx as u64 * 2 * 1024 * 1024);
             
-            // 物理レベルでのセキュリティ・ポリシー:
-            // 1. MMIO領域 -> 書き込み可能, 実行不可 (NX), キャッシュ無効
-            // 2. 通常メモリ -> 書き込み可能, 実行可能 (現在はカーネル全域を想定)
-            let flags = if phys_addr >= 0x80000000 { 
-                UNCACHEABLE 
-            } else { 
-                NORMAL_MEMORY | HUGE_PAGE 
-            };
-            
+            // QEMU エミュレータ環境での安全な描画のため、MMIO領域も一時的に通常メモリとしてマップ
+            let flags = NORMAL_MEMORY | HUGE_PAGE;
             *pd.add(pd_idx) = phys_addr | flags;
         }
     }

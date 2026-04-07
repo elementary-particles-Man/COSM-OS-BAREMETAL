@@ -85,25 +85,30 @@ fn main(_image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
         }
     }
 
+    serial_println!("TUFF-KERNEL: Asserting absolute control over CPU (GDT/IDT)...");
+    
+    // !!! これが欠落していた「絶対防壁」です !!!
+    x86_64::instructions::interrupts::disable();
+
     // 4. コンテキスト主権の確立 (GDT/IDT)
     gdt::init();
     interrupts::init_idt();
     unsafe { 
         let mut pics = interrupts::PICS.lock();
         pics.initialize(); 
-        // 0xFE = 1111 1110 (IRQ0 Timer のみ許可、他はマスク)
-        // 0xFF = 1111 1111 (Slave側の全IRQをマスク)
         pics.write_masks(0xFE, 0xFF);
     }
 
     // 5. 非同期実行基盤の起動
     let mut executor = Executor::new();
+    
+    // 常にCPU監視タスクを起動 (Tickの観測用)
+    executor.spawn(Task::new(async_cpu_fallback_task()));
+
     if let Some(base) = gpu_mmio_base {
         serial_println!("TUFF-KERNEL: GPU Active at 0x{:x}. Submitting non-blocking compute.", base);
         let ring = GpuCommandRing::new(base);
         executor.spawn(Task::new(async_gpu_compute_task(ring)));
-    } else {
-        executor.spawn(Task::new(async_cpu_fallback_task()));
     }
 
     serial_println!("TUFF-KERNEL: Sovereign Executive Stable. Releasing Interrupt Seals...");

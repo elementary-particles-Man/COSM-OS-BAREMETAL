@@ -53,10 +53,11 @@ pub unsafe fn test_draw(framebuffer_phys_addr: u64) {
     let fb_ptr = fb_addr as *mut u32;
     let color: u32 = 0x00FF2222; 
     
-    // 最初の 2MB を塗りつぶし (Uncacheable のため少し遅いが確実)
-    for i in 0..(1024 * 768) {
+    // Uncacheable設定による遅延を防ぐため、画面上部の「赤い帯」のみを描画
+    // (1024 * 10 ピクセル)
+    for i in 0..(1024 * 10) {
         fb_ptr.add(i).write_volatile(color);
     }
 
-    serial_println!("=> Raw Framebuffer fill completed. Red Alert established.");
+    serial_println!("=> Raw Framebuffer partial fill completed. Red Alert established.");
 }

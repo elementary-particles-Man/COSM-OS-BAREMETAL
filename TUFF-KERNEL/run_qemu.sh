@@ -46,4 +46,10 @@ exec qemu-system-x86_64 \
     -drive format=raw,file=fat:rw:"$ESP_DIR" \
     -net none \
     -nographic \
-    -serial mon:stdio
+    -serial file:"$DIR/qemu_serial.log" &
+
+QEMU_PID=$!
+sleep 15
+kill $QEMU_PID || true
+wait $QEMU_PID 2>/dev/null || true
+echo "QEMU run finished. Serial output captured in qemu_serial.log."
