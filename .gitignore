@@ -7,3 +7,10 @@
 
 # UEFI Build artifacts
 **/OVMF_VARS_4M.fd
+
+# Test Outputs and Temporary Files
+**/qemu_serial.log
+**/qemu_serial.txt
+**/qemu_output.log
+**/qemu_output.txt
+
