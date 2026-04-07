@@ -88,7 +88,13 @@ fn main(_image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
     // 4. コンテキスト主権の確立 (GDT/IDT)
     gdt::init();
     interrupts::init_idt();
-    unsafe { interrupts::PICS.lock().initialize(); }
+    unsafe { 
+        let mut pics = interrupts::PICS.lock();
+        pics.initialize(); 
+        // 0xFE = 1111 1110 (IRQ0 Timer のみ許可、他はマスク)
+        // 0xFF = 1111 1111 (Slave側の全IRQをマスク)
+        pics.write_masks(0xFE, 0xFF);
+    }
 
     // 5. 非同期実行基盤の起動
     let mut executor = Executor::new();
@@ -109,11 +115,21 @@ fn main(_image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
 
 async fn async_gpu_compute_task(mut ring: GpuCommandRing) {
     serial_println!("TUFF-ASYNC: Initializing Vulkan-compatible Command Submission...");
+    
+    // 擬似的な初期化待ち (10 Ticks)
+    SleepFuture::new(10).await;
+    
+    serial_println!("TUFF-ASYNC: 10 Ticks passed. Submitting compute shader to GPU.");
     ring.submit_compute_command(0x70FF, 0x3000000);
 }
 
 async fn async_cpu_fallback_task() {
-    serial_println!("TUFF-ASYNC: CPU-Sovereign mode active. Monitoring environment.");
+    serial_println!("TUFF-ASYNC: CPU-Sovereign mode active.");
+    loop {
+        SleepFuture::new(50).await;
+        let current_tick = interrupts::TICKS.load(Ordering::Relaxed);
+        serial_println!("TUFF-ASYNC [CPU-TASK]: Heartbeat. OS Tick: {}", current_tick);
+    }
 }
 
 #[panic_handler]
