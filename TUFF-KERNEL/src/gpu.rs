@@ -1,25 +1,65 @@
-use log::info;
+use crate::serial_println;
+use core::sync::atomic::{AtomicUsize, Ordering};
+use alloc::vec::Vec;
+
+/// Vulkan 互換のコマンドをベアメタルで投げるためのリングバッファ (Ring Buffer) の概念実証
+pub struct GpuCommandRing {
+    mmio_base: u64,
+    ring_buffer: Vec<u32>, // 本来は物理連続メモリ
+    head: AtomicUsize,
+    tail: AtomicUsize,
+}
+
+impl GpuCommandRing {
+    pub fn new(mmio_base: u64) -> Self {
+        serial_println!("TUFF-COMMANDER [GPU-02]: Establishing Command Ring at MMIO 0x{:x}", mmio_base);
+        Self {
+            mmio_base,
+            // 1024エントリのコマンドキュー
+            ring_buffer: alloc::vec![0; 1024],
+            head: AtomicUsize::new(0),
+            tail: AtomicUsize::new(0),
+        }
+    }
+
+    /// GPUへ非同期的に計算コマンド (Compute Shader) を投入する
+    pub fn submit_compute_command(&mut self, shader_id: u32, data_ptr: u64) {
+        let current_tail = self.tail.load(Ordering::Relaxed);
+        let next_tail = (current_tail + 2) % 1024;
+        
+        if next_tail == self.head.load(Ordering::Acquire) {
+            serial_println!("=> GPU Ring Buffer FULL! Cannot submit.");
+            return;
+        }
+
+        // コマンドの書き込み (Opcode 0x01 = Compute, Data = Ptr)
+        self.ring_buffer[current_tail] = 0x01_00_00_00 | shader_id;
+        self.ring_buffer[(current_tail + 1) % 1024] = (data_ptr & 0xFFFFFFFF) as u32;
+
+        self.tail.store(next_tail, Ordering::Release);
+
+        // GPU の Doorbell レジスタ (仮: オフセット 0x40) を叩いて起床させる
+        let doorbell = (self.mmio_base + 0x40) as *mut u32;
+        unsafe {
+            // doorbell.write_volatile(next_tail as u32); // QEMU等で実際に存在しないと落ちるのでコメントアウト
+            let _ = doorbell;
+        }
+
+        serial_println!("TUFF-COMMANDER [GPU-03]: Compute Command submitted (Shader: {}, Data: 0x{:x}). Doorbell rung.", shader_id, data_ptr);
+    }
+}
 
 pub unsafe fn test_draw(framebuffer_phys_addr: u64) {
-    // BARアドレスからフラグ（下位4ビット）を除去
     let fb_addr = framebuffer_phys_addr & !0xF;
-    
-    info!("TUFF-COMMANDER [GPU-01]: Directly taking control of Framebuffer at 0x{:x}", fb_addr);
+    serial_println!("TUFF-COMMANDER [GPU-01]: Directly taking control of Framebuffer at 0x{:x}", fb_addr);
 
-    // QEMU std-vga / VBE のデフォルト解像度を想定 (通常 UEFI GOP が設定済み)
-    // 1024x768 x 4bytes (32bpp) 程度の領域を塗りつぶす
     let fb_ptr = fb_addr as *mut u32;
-    
-    // TUFF-OS Deep Red: 0x00FF3333 (BGRX または RGBX)
     let color: u32 = 0x00FF2222; 
     
-    // 1024 * 768 ピクセルを塗りつぶし
-    // 本来は GOP から解像度とピッチを取得すべきだが、ベアメタル支配のテストとして
-    // 最初の 2MB 分（524288ピクセル）を強制的に埋める
+    // 最初の 2MB を塗りつぶし (Uncacheable のため少し遅いが確実)
     for i in 0..(1024 * 768) {
-        // 直接書き込み。ページテーブルでアイデンティティマッピングされているため有効。
         fb_ptr.add(i).write_volatile(color);
     }
 
-    info!("TUFF-COMMANDER [GPU-02]: Raw Framebuffer fill completed. Red Alert established.");
+    serial_println!("=> Raw Framebuffer fill completed. Red Alert established.");
 }

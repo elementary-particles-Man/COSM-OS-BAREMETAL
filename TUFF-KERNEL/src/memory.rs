@@ -1,9 +1,11 @@
 use uefi::prelude::*;
 use uefi::table::boot::MemoryType;
-use log::{info, warn};
+use crate::serial_println;
+use linked_list_allocator::LockedHeap;
 
-/// TUFF-OS 物理メモリ管理 (PMM)
-/// 空き物理メモリ領域から4KiB単位でページを切り出す「Bump Allocator」
+#[global_allocator]
+static ALLOCATOR: LockedHeap = LockedHeap::empty();
+
 pub struct PhysicalMemoryManager {
     next_free_phys_addr: u64,
     end_phys_addr: u64,
@@ -11,19 +13,14 @@ pub struct PhysicalMemoryManager {
 
 static mut PMM: Option<PhysicalMemoryManager> = None;
 
-pub fn init_pmm(system_table: &SystemTable<Boot>) {
-    info!("TUFF-COMMANDER [MEM-02]: Initializing Physical Memory Manager (PMM)...");
+pub fn init_memory(system_table: &SystemTable<Boot>) {
+    serial_println!("TUFF-COMMANDER [MEM-02]: Asserting Sovereignty over Memory...");
 
     let bt = system_table.boot_services();
-    let map_size = bt.memory_map_size();
-    
-    // メモリマップバッファの確保 (UEFIアロケータを使用)
-    let mut buffer = alloc::vec::Vec::with_capacity(map_size.map_size + 8192);
-    buffer.resize(map_size.map_size + 8192, 0);
+    let mut map_buffer = [0u8; 16384];
 
-    match bt.memory_map(&mut buffer) {
+    match bt.memory_map(&mut map_buffer) {
         Ok(descriptors) => {
-            // 最大の「通常の空きメモリ (CONVENTIONAL)」領域を探す
             let mut largest_region_start = 0;
             let mut largest_region_pages = 0;
             
@@ -35,7 +32,7 @@ pub fn init_pmm(system_table: &SystemTable<Boot>) {
             }
 
             if largest_region_pages > 0 {
-                info!("=> PMM: Found largest region at 0x{:x} ({} pages)", 
+                serial_println!("=> PMM: Largest region at 0x{:x} ({} pages)", 
                       largest_region_start, largest_region_pages);
                 
                 unsafe {
@@ -43,18 +40,26 @@ pub fn init_pmm(system_table: &SystemTable<Boot>) {
                         next_free_phys_addr: largest_region_start,
                         end_phys_addr: largest_region_start + (largest_region_pages * 4096),
                     });
+
+                    let heap_start = largest_region_start;
+                    let heap_size = 32 * 1024 * 1024; // 32 MB
+                    ALLOCATOR.lock().init(heap_start as *mut u8, heap_size as usize);
+                    
+                    if let Some(ref mut pmm) = PMM {
+                        pmm.next_free_phys_addr += heap_size;
+                    }
                 }
+                serial_println!("=> Heap: 32MB Sovereign Heap established.");
             } else {
-                warn!("=> PMM: No conventional memory found!");
+                serial_println!("=> PMM: FATAL: No conventional memory found!");
             }
         },
         Err(e) => {
-            warn!("Failed to retrieve memory map for PMM: {:?}", e);
+            serial_println!("=> PMM: FATAL: Failed to retrieve memory map: {:?}", e);
         }
     }
 }
 
-/// 4KiBの物理ページを1つ確保します
 pub fn allocate_page() -> Option<u64> {
     unsafe {
         if let Some(ref mut pmm) = PMM {
@@ -69,26 +74,18 @@ pub fn allocate_page() -> Option<u64> {
 }
 
 pub fn inspect_memory_map(system_table: &SystemTable<Boot>) {
-    info!("TUFF-COMMANDER [MEM-01]: Current Memory Map Inspection...");
-
     let bt = system_table.boot_services();
-    let map_size = bt.memory_map_size();
-    let mut buffer = alloc::vec::Vec::with_capacity(map_size.map_size + 8192);
-    buffer.resize(map_size.map_size + 8192, 0);
+    let mut buffer = [0u8; 16384];
 
     if let Ok(descriptors) = bt.memory_map(&mut buffer) {
         let mut usable_pages = 0;
-        let mut mmio_pages = 0;
         
         for desc in descriptors.entries() {
-            match desc.ty {
-                MemoryType::CONVENTIONAL => usable_pages += desc.page_count,
-                MemoryType::MMIO => mmio_pages += desc.page_count,
-                _ => {}
+            if desc.ty == MemoryType::CONVENTIONAL {
+                usable_pages += desc.page_count;
             }
         }
-        
-        info!("=> Physical Free Pool: {} pages (~{} MB)", usable_pages, (usable_pages * 4096) / (1024 * 1024));
-        info!("=> MMIO Available: {} pages (~{} MB)", mmio_pages, (mmio_pages * 4096) / (1024 * 1024));
+        serial_println!("TUFF-COMMANDER [MEM-01]: Physical Free Pool: {} pages (~{} MB)", 
+                        usable_pages, (usable_pages * 4096) / (1024 * 1024));
     }
 }
