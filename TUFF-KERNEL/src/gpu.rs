@@ -40,10 +40,7 @@ impl GpuCommandRing {
 
         // GPU の Doorbell レジスタ (仮: オフセット 0x40) を叩いて起床させる
         let doorbell = (self.mmio_base + 0x40) as *mut u32;
-        unsafe {
-            // doorbell.write_volatile(next_tail as u32); // QEMU等で実際に存在しないと落ちるのでコメントアウト
-            let _ = doorbell;
-        }
+        let _ = doorbell;
 
         serial_println!("TUFF-COMMANDER [GPU-03]: Compute Command submitted (Shader: {}, Data: 0x{:x}). Doorbell rung.", shader_id, data_ptr);
     }

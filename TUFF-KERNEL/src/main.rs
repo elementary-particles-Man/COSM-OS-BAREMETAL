@@ -18,7 +18,37 @@ mod interrupts;
 mod task;
 
 use task::{Task, executor::Executor};
-use gpu::GpuCommandRing;
+use crate::gpu::GpuCommandRing;
+use core::{future::Future, pin::Pin, task::{Context, Poll}};
+use core::sync::atomic::Ordering;
+
+// --- 非同期スリープの実装 ---
+struct SleepFuture {
+    target_tick: u64,
+}
+
+impl SleepFuture {
+    fn new(ticks: u64) -> Self {
+        let current = interrupts::TICKS.load(Ordering::Relaxed);
+        SleepFuture { target_tick: current + ticks }
+    }
+}
+
+impl Future for SleepFuture {
+    type Output = ();
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context) -> Poll<()> {
+        let current = interrupts::TICKS.load(Ordering::Relaxed);
+        if current >= self.target_tick {
+            Poll::Ready(())
+        } else {
+            // Waker をキャッシュして、タイマー割り込み時に本来は叩くべき。
+            // ここではポーリングベースの簡易実装とするため自分自身を即座に再Wakeする
+            cx.waker().wake_by_ref();
+            Poll::Pending
+        }
+    }
+}
 
 #[entry]
 fn main(_image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
@@ -70,7 +100,10 @@ fn main(_image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
         executor.spawn(Task::new(async_cpu_fallback_task()));
     }
 
-    serial_println!("TUFF-KERNEL: Sovereign Executive Stable. Waiting for instructions.");
+    serial_println!("TUFF-KERNEL: Sovereign Executive Stable. Releasing Interrupt Seals...");
+    x86_64::instructions::interrupts::enable(); // タイマー割り込みの受領開始
+    serial_println!("TUFF-KERNEL: OS Tick Active. Entering Async Executor loop.");
+
     executor.run();
 }
 

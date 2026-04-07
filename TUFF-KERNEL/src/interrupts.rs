@@ -1,6 +1,5 @@
 use x86_64::structures::idt::{InterruptDescriptorTable, InterruptStackFrame};
 use crate::gdt;
-use crate::serial_println;
 use lazy_static::lazy_static;
 use pic8259::ChainedPics;
 use spin::Mutex;
@@ -75,7 +74,12 @@ extern "x86-interrupt" fn double_fault_handler(stack_frame: InterruptStackFrame,
     loop { unsafe { core::arch::asm!("hlt"); } }
 }
 
+use core::sync::atomic::{AtomicU64, Ordering};
+
+pub static TICKS: AtomicU64 = AtomicU64::new(0);
+
 extern "x86-interrupt" fn timer_interrupt_handler(_stack_frame: InterruptStackFrame) {
+    TICKS.fetch_add(1, Ordering::Relaxed);
     unsafe {
         PICS.lock().notify_end_of_interrupt(InterruptIndex::Timer.as_u8());
     }
@@ -83,6 +87,8 @@ extern "x86-interrupt" fn timer_interrupt_handler(_stack_frame: InterruptStackFr
 
 extern "x86-interrupt" fn generic_ignore_handler(_stack_frame: InterruptStackFrame) {
     unsafe {
-        PICS.lock().notify_end_of_interrupt(32); 
+        let mut pics = PICS.lock();
+        pics.notify_end_of_interrupt(PIC_2_OFFSET); // Slave
+        pics.notify_end_of_interrupt(PIC_1_OFFSET); // Master 
     }
 }
