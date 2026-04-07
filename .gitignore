@@ -1,0 +1,9 @@
+# Rust Build Artifacts
+**/target/
+**/*.skill
+
+# Logs
+**/logs/*.log
+
+# UEFI Build artifacts
+**/OVMF_VARS_4M.fd
