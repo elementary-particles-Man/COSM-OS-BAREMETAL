@@ -3,6 +3,7 @@ use crate::gdt;
 use lazy_static::lazy_static;
 use pic8259::ChainedPics;
 use spin::Mutex;
+use core::arch::asm;
 
 pub const PIC_1_OFFSET: u8 = 32;
 pub const PIC_2_OFFSET: u8 = PIC_1_OFFSET + 8;
@@ -78,9 +79,24 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 pub static TICKS: AtomicU64 = AtomicU64::new(0);
 
+#[repr(align(64))]
+struct XsaveArea([u8; 4096]);
+
+static mut SIMD_CONTEXT: XsaveArea = XsaveArea([0; 4096]);
+
 extern "x86-interrupt" fn timer_interrupt_handler(_stack_frame: InterruptStackFrame) {
-    TICKS.fetch_add(1, Ordering::Relaxed);
+    // Note: In a real preemptive multi-tasking OS, we would save the state to the current task's TCB.
+    // For this Proof-of-Concept, we demonstrate that we can execute XSAVE/XRSTOR inside an interrupt.
     unsafe {
+        let xsave_ptr = SIMD_CONTEXT.0.as_mut_ptr();
+        asm!("xsave [{0}]", in(reg) xsave_ptr, in("eax") 0xFFFFFFFFu32, in("edx") 0xFFFFFFFFu32);
+    }
+    
+    TICKS.fetch_add(1, Ordering::Relaxed);
+    
+    unsafe {
+        let xsave_ptr = SIMD_CONTEXT.0.as_ptr();
+        asm!("xrstor [{0}]", in(reg) xsave_ptr, in("eax") 0xFFFFFFFFu32, in("edx") 0xFFFFFFFFu32);
         PICS.lock().notify_end_of_interrupt(InterruptIndex::Timer.as_u8());
     }
 }
