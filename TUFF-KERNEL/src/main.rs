@@ -11,6 +11,7 @@ mod memory;
 mod paging;
 mod gpu;
 mod cpu;
+mod crypto;
 #[macro_use]
 mod serial;
 mod gdt;
@@ -60,6 +61,7 @@ fn main(_image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
     memory::init_memory(&system_table);
     unsafe { paging::init_paging(); }
     zram::init();
+    crypto::self_test();
 
     let features = cpu::detect_features();
     cpu::log_features(&features);
