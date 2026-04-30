@@ -55,7 +55,7 @@ impl Future for SleepFuture {
 #[entry]
 fn main(_image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
     unsafe { serial::COM1.lock().init(); }
-    serial_println!("--- TUFF-KERNEL SOVEREIGN REBIRTH (FINAL TUNE) ---");
+    serial_println!("--- TUFF-KERNEL SOVEREIGN REBIRTH (REFINED) ---");
 
     memory::init_memory(&system_table);
     unsafe { paging::init_paging(); }
@@ -63,10 +63,7 @@ fn main(_image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
 
     let features = cpu::detect_features();
     cpu::log_features(&features);
-
-    if features.has_avx {
-        cpu::enable_avx();
-    }
+    cpu::enable_simd(&features);
 
     let (gpu_mmio_base, storage_device) = pci::scan_pci_bus();
 
