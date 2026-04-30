@@ -25,63 +25,67 @@ impl SovereignZram {
         }
     }
 
-    /// データを圧縮してプールに格納し、ブロックID（インデックス）を返す
+    /// データを圧縮してプールに格納し、ブロックID（インデックス）を返す。
     pub fn store(&mut self, data: &[u8]) -> usize {
         let compressed = compress_prepend_size(data);
-        
-        self.total_uncompressed_bytes += data.len();
-        self.total_compressed_bytes += compressed.len();
-        
+
+        self.total_uncompressed_bytes = self.total_uncompressed_bytes.saturating_add(data.len());
+        self.total_compressed_bytes = self.total_compressed_bytes.saturating_add(compressed.len());
+
         let id = self.blocks.len();
         self.blocks.push(compressed);
-        
+
         id
     }
 
-    /// 指定されたブロックIDのデータを伸張して返す
+    /// 指定されたブロックIDのデータを伸張して返す。
     pub fn load(&self, id: usize) -> Option<Vec<u8>> {
-        if id >= self.blocks.len() {
-            return None;
-        }
-        
-        let compressed = &self.blocks[id];
+        let compressed = self.blocks.get(id)?;
         match decompress_size_prepended(compressed) {
             Ok(decompressed) => Some(decompressed),
             Err(_) => {
-                serial_println!("TUFF-COMMANDER [ZRAM]: FATAL Decompression Error at Block ID {}", id);
+                serial_println!("TUFF-COMMANDER [ZRAM]: Decompression error at block ID {}", id);
                 None
             }
         }
     }
 
     pub fn print_stats(&self) {
-        if self.total_uncompressed_bytes == 0 {
+        if self.total_uncompressed_bytes == 0 || self.total_compressed_bytes == 0 {
             serial_println!("TUFF-ZRAM: Pool is empty.");
             return;
         }
-        
-        let ratio = (self.total_uncompressed_bytes as f64 / self.total_compressed_bytes as f64) * 100.0;
+
+        let ratio_x100 = (self.total_uncompressed_bytes.saturating_mul(10_000)) / self.total_compressed_bytes;
         serial_println!(
-            "TUFF-ZRAM STATS: {} blocks | Uncompressed: {} B | Compressed: {} B | Ratio: {:.2}%",
+            "TUFF-ZRAM STATS: {} blocks | Uncompressed: {} B | Compressed: {} B | Ratio: {}.{:02}x",
             self.blocks.len(),
             self.total_uncompressed_bytes,
             self.total_compressed_bytes,
-            ratio
+            ratio_x100 / 100,
+            ratio_x100 % 100
         );
     }
 }
 
 pub fn init() {
     serial_println!("TUFF-COMMANDER [ZRAM-01]: Initializing Bare-metal Sovereign ZRAM Pool (LZ4-Flex)...");
-    
-    // ZRAMの動作テスト
+
     let mut pool = ZRAM_POOL.lock();
-    let dummy_data = [0xAA; 4096]; // 高圧縮率のダミーデータ
-    
+    let dummy_data = [0xAA; 4096];
+
     let id = pool.store(&dummy_data);
-    let retrieved = pool.load(id).unwrap();
-    
-    assert_eq!(dummy_data.as_slice(), retrieved.as_slice());
-    serial_println!("=> ZRAM Self-test Passed. 4KB Page Compression Active.");
+    match pool.load(id) {
+        Some(retrieved) if retrieved.as_slice() == dummy_data.as_slice() => {
+            serial_println!("=> ZRAM Self-test Passed. 4KB Page Compression Active.");
+        }
+        Some(_) => {
+            serial_println!("=> ZRAM Self-test Failed: data mismatch.");
+        }
+        None => {
+            serial_println!("=> ZRAM Self-test Failed: unable to reload compressed block.");
+        }
+    }
+
     pool.print_stats();
 }
