@@ -19,6 +19,7 @@ mod task;
 mod zram;
 mod virtio_blk;
 mod pci;
+mod kernel_security;
 
 use task::{Task, executor::Executor};
 use crate::gpu::GpuCommandRing;
@@ -56,6 +57,8 @@ impl Future for SleepFuture {
 fn main(_image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
     unsafe { serial::COM1.lock().init(); }
     serial_println!("--- TUFF-KERNEL SOVEREIGN REBIRTH (REFINED) ---");
+
+    kernel_security::assert_secret_fd_boundary_sealed();
 
     memory::init_memory(&system_table);
     unsafe { paging::init_paging(); }
