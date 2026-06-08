@@ -10,7 +10,7 @@ extern crate tuff_kernel;
 use core::arch::asm;
 use uefi::prelude::*;
 
-mod boot_info;
+use tuff_kernel::boot;
 mod gdt;
 mod gpu_legacy;
 mod interrupts;
@@ -78,7 +78,7 @@ fn main(_image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
     serial_println!("--- TUFF-KERNEL SOVEREIGN REBIRTH (REFINED) ---");
 
     // Construct kernel-owned BootInfo boundary
-    let mut _k_boot_info = boot_info::BootInfo::new();
+    let mut _k_boot_info = boot::boot_info::BootInfo::new();
     _k_boot_info.boot_services_exited = false;
     serial_println!("TUFF-BOOT: Kernel-owned BootInfo boundary initialized (SKELETON).");
 

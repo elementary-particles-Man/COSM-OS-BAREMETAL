@@ -32,4 +32,38 @@ pub struct BootInfo {
     pub shader_policy_hash_addr: u64,
     /// Shader policy hash length.
     pub shader_policy_hash_len: u64,
+    /// Whether the UEFI exit boot services call has been completed.
+    pub boot_services_exited: bool,
+    /// Whether the UEFI memory map has been captured.
+    pub memory_map_captured: bool,
+}
+
+impl BootInfo {
+    pub const fn new() -> Self {
+        Self {
+            memory_map_addr: 0,
+            memory_map_size: 0,
+            framebuffer_addr: 0,
+            framebuffer_size: 0,
+            kernel_cmdline_addr: 0,
+            verified_manifest_digest_addr: 0,
+            verified_manifest_digest_len: 0,
+            gpgpu_abi_version: 0,
+            gpgpu_policy_flags: 0,
+            gpgpu_policy_hash_addr: 0,
+            gpgpu_policy_hash_len: 0,
+            tuff_gpgpu_hash_addr: 0,
+            tuff_gpgpu_hash_len: 0,
+            shader_policy_hash_addr: 0,
+            shader_policy_hash_len: 0,
+            boot_services_exited: false,
+            memory_map_captured: false,
+        }
+    }
+}
+
+impl Default for BootInfo {
+    fn default() -> Self {
+        Self::new()
+    }
 }
