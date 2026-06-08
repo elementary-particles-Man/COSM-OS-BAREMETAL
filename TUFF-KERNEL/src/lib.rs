@@ -1,5 +1,7 @@
 #![no_std]
 
+extern crate alloc;
+
 #[macro_use]
 pub mod serial;
 
@@ -7,7 +9,6 @@ pub mod arch;
 pub mod boot;
 pub mod bus;
 pub mod cpu;
-pub mod cpu_legacy;
 pub mod gpu;
 pub mod log;
 pub mod memory;

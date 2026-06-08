@@ -1,4 +1,4 @@
-use crate::cpu_legacy::CpuFeatures;
+use crate::cpu::features::CpuFeatures;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KernelAccelLevel {

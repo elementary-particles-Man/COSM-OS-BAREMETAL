@@ -12,10 +12,9 @@ use uefi::prelude::*;
 
 use tuff_kernel::boot;
 mod gdt;
-mod gpu_legacy;
 mod interrupts;
 mod kernel_security;
-mod memory_legacy;
+use tuff_kernel::memory::early_legacy;
 mod paging;
 mod pci;
 mod simd;
@@ -23,9 +22,8 @@ mod task;
 mod virtio_blk;
 mod zram;
 
-use tuff_kernel::{cpu_legacy, serial};
+use tuff_kernel::{cpu, serial};
 
-use crate::gpu_legacy::GpuCommandRing;
 use crate::virtio_blk::VirtioBlk;
 use core::sync::atomic::Ordering;
 use core::{
@@ -34,6 +32,7 @@ use core::{
     task::{Context, Poll},
 };
 use task::{executor::Executor, Task};
+use tuff_kernel::gpu::legacy_poc::GpuCommandRing;
 
 // --- 非同期スリープの実装 ---
 struct SleepFuture {
@@ -84,15 +83,15 @@ fn main(_image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
 
     kernel_security::assert_secret_fd_boundary_sealed();
 
-    memory_legacy::init_memory(&system_table);
+    early_legacy::init_memory(&system_table);
     unsafe {
         paging::init_paging();
     }
     zram::init();
 
-    let features = cpu_legacy::detect_features();
-    cpu_legacy::log_features(&features);
-    cpu_legacy::enable_simd(&features);
+    let features = cpu::detect();
+    cpu::log_features(&features);
+    cpu::enable_simd(&features);
 
     // Initialize SIMD Dispatch
     simd::dispatch::SimdDispatch::init(&features);
@@ -118,7 +117,7 @@ fn main(_image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
             "TUFF-KERNEL: GPU Active at 0x{:x}. Submitting non-blocking compute.",
             base
         );
-        let ring = gpu_legacy::GpuCommandRing::new(base);
+        let ring = GpuCommandRing::new(base);
         executor.spawn(Task::new(async_gpu_compute_task(ring)));
     }
 

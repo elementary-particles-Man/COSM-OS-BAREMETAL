@@ -1,5 +1,5 @@
-use crate::memory_legacy as memory;
 use core::arch::asm;
+use tuff_kernel::memory::early_legacy as memory;
 
 /// ページテーブルのエントリ属性
 const PRESENT: u64 = 1 << 0;

@@ -1,4 +1,5 @@
 pub mod compression;
+pub mod early_legacy;
 pub mod frame_allocator;
 pub mod paging;
 pub mod pressure;
