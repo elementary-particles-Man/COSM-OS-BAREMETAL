@@ -85,7 +85,8 @@ fn main(_image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
 
     // Copy/capture the UEFI memory map and framebuffer before exiting boot services.
     // We use a static mutable buffer to hold the captured memory map to avoid UEFI borrows.
-    static mut BOOT_MEMORY_MAP_BUF: [u8; 32768] = [0u8; 32768];
+    // We use a u64 array to guarantee 8-byte alignment for UEFI structures.
+    static mut BOOT_MEMORY_MAP_BUF: [u64; 4096] = [0u64; 4096];
     static mut BOOT_MEMORY_MAP: [core::mem::MaybeUninit<uefi::table::boot::MemoryDescriptor>; 512] =
         [core::mem::MaybeUninit::uninit(); 512];
 
@@ -126,12 +127,16 @@ fn main(_image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
         serial_println!("TUFF-BOOT: WARNING: Failed to locate LoadedImage protocol for kernel.");
     }
 
-    early_legacy::init_memory(&system_table);
-
     // Capture memory map and exit boot services
     serial_println!("TUFF-BOOT: Attempting to exit UEFI Boot Services...");
     let bt = system_table.boot_services();
-    if let Ok(mmap) = bt.memory_map(unsafe { &mut BOOT_MEMORY_MAP_BUF }) {
+    let mmap_buf = unsafe {
+        core::slice::from_raw_parts_mut(
+            BOOT_MEMORY_MAP_BUF.as_mut_ptr() as *mut u8,
+            BOOT_MEMORY_MAP_BUF.len() * core::mem::size_of::<u64>(),
+        )
+    };
+    if let Ok(mmap) = bt.memory_map(mmap_buf) {
         let mut count = 0;
         for (i, desc) in mmap.entries().enumerate() {
             if i < 512 {
@@ -162,6 +167,13 @@ fn main(_image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
         _k_boot_info.boot_services_exited = false;
     }
 
+    // Disable interrupts immediately after exiting UEFI Boot Services to prevent legacy interrupts
+    // from triggering page faults after page table swap.
+    x86_64::instructions::interrupts::disable();
+
+    // Initialize kernel-owned memory manager and allocator using the captured memory map
+    early_legacy::init_memory(&_k_boot_info);
+
     // Switch to our custom page tables with NX boundaries AFTER exit_boot_services
     unsafe {
         paging::init_paging(&_k_boot_info).expect("Failed to initialize NX paging");
@@ -182,7 +194,6 @@ fn main(_image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
     let (gpu_mmio_base, storage_device) = pci::scan_pci_bus();
 
     serial_println!("TUFF-KERNEL: Asserting absolute control over CPU (GDT/IDT)...");
-    x86_64::instructions::interrupts::disable();
 
     gdt::init();
     interrupts::init_idt();

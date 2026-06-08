@@ -62,7 +62,8 @@ echo "Building TUFF-KERNEL ($PROFILE)..."
     cargo "${BUILD_ARGS[@]}"
 )
 
-EFI_SOURCE="$KERNEL_DIR/target/x86_64-unknown-uefi/$PROFILE/tuff-kernel.efi"
+TARGET_DIR="${CARGO_TARGET_DIR:-$KERNEL_DIR/target}"
+EFI_SOURCE="$TARGET_DIR/x86_64-unknown-uefi/$PROFILE/tuff-kernel.efi"
 if [[ ! -f "$EFI_SOURCE" ]]; then
     echo "Expected EFI binary not found: $EFI_SOURCE"
     exit 1

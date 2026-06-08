@@ -1,0 +1,6 @@
+profile=release
+installer_efi=/mnt/thpdoc/Develop/TUFF-OS/TUFF-OS-BAREMETAL/dist/latest/uefi/EFI/BOOT/BOOTX64.EFI
+installer_image=/mnt/thpdoc/Develop/TUFF-OS/TUFF-OS-BAREMETAL/dist/latest/images/tuff-os-installer.img
+target_image=/mnt/thpdoc/Develop/TUFF-OS/TUFF-OS-BAREMETAL/dist/latest/images/tuff-os-target.img
+image_size_mb=64
+esp_size_mb=32
