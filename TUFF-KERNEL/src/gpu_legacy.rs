@@ -1,7 +1,6 @@
-use crate::serial_println;
-use core::sync::atomic::{AtomicUsize, Ordering};
-use alloc::vec::Vec;
 use alloc::collections::BTreeMap;
+use alloc::vec::Vec;
+use core::sync::atomic::{AtomicUsize, Ordering};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DmemAllocationState {
@@ -25,12 +24,20 @@ impl DmemCgroupManager {
         }
     }
 
-    pub fn allocate(&mut self, shader_id: u32, size: u64, is_foreground: bool) -> DmemAllocationState {
+    pub fn allocate(
+        &mut self,
+        shader_id: u32,
+        size: u64,
+        is_foreground: bool,
+    ) -> DmemAllocationState {
         let priority = if is_foreground { 1 } else { 0 };
-        
+
         if self.used_vram_bytes + size <= self.total_vram_bytes {
             self.used_vram_bytes += size;
-            self.allocations.insert(shader_id, (size, DmemAllocationState::DeviceLocal, priority));
+            self.allocations.insert(
+                shader_id,
+                (size, DmemAllocationState::DeviceLocal, priority),
+            );
             return DmemAllocationState::DeviceLocal;
         }
 
@@ -58,13 +65,22 @@ impl DmemCgroupManager {
 
             if self.used_vram_bytes + size <= self.total_vram_bytes {
                 self.used_vram_bytes += size;
-                self.allocations.insert(shader_id, (size, DmemAllocationState::DeviceLocal, priority));
+                self.allocations.insert(
+                    shader_id,
+                    (size, DmemAllocationState::DeviceLocal, priority),
+                );
                 return DmemAllocationState::DeviceLocal;
             }
         }
-        
-        crate::serial_println!("TUFF-COMMANDER [DMEM]: VRAM Exhausted. Fallback to Host RAM for Shader {}", shader_id);
-        self.allocations.insert(shader_id, (size, DmemAllocationState::HostEvicted, priority));
+
+        crate::serial_println!(
+            "TUFF-COMMANDER [DMEM]: VRAM Exhausted. Fallback to Host RAM for Shader {}",
+            shader_id
+        );
+        self.allocations.insert(
+            shader_id,
+            (size, DmemAllocationState::HostEvicted, priority),
+        );
         DmemAllocationState::HostEvicted
     }
 }
@@ -80,7 +96,10 @@ pub struct GpuCommandRing {
 
 impl GpuCommandRing {
     pub fn new(mmio_base: u64) -> Self {
-        serial_println!("TUFF-COMMANDER [GPU-02]: Establishing Command Ring at MMIO 0x{:x} with DMEM tracking", mmio_base);
+        serial_println!(
+            "TUFF-COMMANDER [GPU-02]: Establishing Command Ring at MMIO 0x{:x} with DMEM tracking",
+            mmio_base
+        );
         Self {
             mmio_base,
             // 1024エントリのコマンドキュー
@@ -93,7 +112,13 @@ impl GpuCommandRing {
     }
 
     /// GPUへ非同期的に計算コマンド (Compute Shader) を投入する (優先度とサイズ付き)
-    pub fn submit_prioritized_compute_command(&mut self, shader_id: u32, data_ptr: u64, size: u64, is_foreground: bool) {
+    pub fn submit_prioritized_compute_command(
+        &mut self,
+        shader_id: u32,
+        data_ptr: u64,
+        size: u64,
+        is_foreground: bool,
+    ) {
         let state = self.dmem.allocate(shader_id, size, is_foreground);
         serial_println!("=> DMEM State for Shader {}: {:?}", shader_id, state);
 
@@ -104,7 +129,7 @@ impl GpuCommandRing {
     pub fn submit_compute_command(&mut self, shader_id: u32, data_ptr: u64) {
         let current_tail = self.tail.load(Ordering::Relaxed);
         let next_tail = (current_tail + 2) % 1024;
-        
+
         if next_tail == self.head.load(Ordering::Acquire) {
             serial_println!("=> GPU Ring Buffer FULL! Cannot submit.");
             return;
@@ -126,11 +151,14 @@ impl GpuCommandRing {
 
 pub unsafe fn test_draw(framebuffer_phys_addr: u64) {
     let fb_addr = framebuffer_phys_addr & !0xF;
-    serial_println!("TUFF-COMMANDER [GPU-01]: Directly taking control of Framebuffer at 0x{:x}", fb_addr);
+    serial_println!(
+        "TUFF-COMMANDER [GPU-01]: Directly taking control of Framebuffer at 0x{:x}",
+        fb_addr
+    );
 
     let fb_ptr = fb_addr as *mut u32;
-    let color: u32 = 0x00FF2222; 
-    
+    let color: u32 = 0x00FF2222;
+
     // Uncacheable設定による遅延を防ぐため、画面上部の「赤い帯」のみを描画
     // (1024 * 10 ピクセル)
     for i in 0..(1024 * 10) {

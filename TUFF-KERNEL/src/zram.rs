@@ -1,8 +1,7 @@
 use alloc::vec::Vec;
-use spin::Mutex;
 use lz4_flex::compress_prepend_size;
 use lz4_flex::decompress_size_prepended;
-use crate::serial_println;
+use spin::Mutex;
 
 /// ベアメタル環境におけるインメモリ圧縮プール (Sovereign ZRAM)
 /// TUFF-OS の Unique Queue (UQ) やページキャッシュを透過的に圧縮・伸張する。
@@ -44,7 +43,10 @@ impl SovereignZram {
         match decompress_size_prepended(compressed) {
             Ok(decompressed) => Some(decompressed),
             Err(_) => {
-                serial_println!("TUFF-COMMANDER [ZRAM]: Decompression error at block ID {}", id);
+                serial_println!(
+                    "TUFF-COMMANDER [ZRAM]: Decompression error at block ID {}",
+                    id
+                );
                 None
             }
         }
@@ -56,7 +58,8 @@ impl SovereignZram {
             return;
         }
 
-        let ratio_x100 = (self.total_uncompressed_bytes.saturating_mul(10_000)) / self.total_compressed_bytes;
+        let ratio_x100 =
+            (self.total_uncompressed_bytes.saturating_mul(10_000)) / self.total_compressed_bytes;
         serial_println!(
             "TUFF-ZRAM STATS: {} blocks | Uncompressed: {} B | Compressed: {} B | Ratio: {}.{:02}x",
             self.blocks.len(),
@@ -69,7 +72,9 @@ impl SovereignZram {
 }
 
 pub fn init() {
-    serial_println!("TUFF-COMMANDER [ZRAM-01]: Initializing Bare-metal Sovereign ZRAM Pool (LZ4-Flex)...");
+    serial_println!(
+        "TUFF-COMMANDER [ZRAM-01]: Initializing Bare-metal Sovereign ZRAM Pool (LZ4-Flex)..."
+    );
 
     let mut pool = ZRAM_POOL.lock();
     let dummy_data = [0xAA; 4096];

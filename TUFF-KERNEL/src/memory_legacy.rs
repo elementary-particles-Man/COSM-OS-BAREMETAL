@@ -1,7 +1,6 @@
+use linked_list_allocator::LockedHeap;
 use uefi::prelude::*;
 use uefi::table::boot::MemoryType;
-use crate::serial_println;
-use linked_list_allocator::LockedHeap;
 
 const PAGE_SIZE: u64 = 4096;
 const DESIRED_HEAP_SIZE: u64 = 32 * 1024 * 1024;
@@ -64,14 +63,19 @@ pub fn init_memory(system_table: &SystemTable<Boot>) {
                     end_phys_addr: largest_region_start + region_size,
                 });
 
-                ALLOCATOR.lock().init(largest_region_start as *mut u8, heap_size as usize);
+                ALLOCATOR
+                    .lock()
+                    .init(largest_region_start as *mut u8, heap_size as usize);
 
                 if let Some(ref mut pmm) = PMM {
                     pmm.next_free_phys_addr = pmm.next_free_phys_addr.saturating_add(heap_size);
                 }
             }
 
-            serial_println!("=> Heap: {} MB Sovereign Heap established.", heap_size / (1024 * 1024));
+            serial_println!(
+                "=> Heap: {} MB Sovereign Heap established.",
+                heap_size / (1024 * 1024)
+            );
         }
         Err(e) => {
             serial_println!("=> PMM: FATAL: Failed to retrieve memory map: {:?}", e);

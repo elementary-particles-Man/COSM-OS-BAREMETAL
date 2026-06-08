@@ -1,4 +1,3 @@
-use crate::serial_println;
 
 /// Kernel-side boundary for Linux CVE-2026-46333 / ssh-keysign-pwn class issues.
 ///

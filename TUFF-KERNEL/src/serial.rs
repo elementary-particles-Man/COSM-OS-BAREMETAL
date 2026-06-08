@@ -12,13 +12,13 @@ impl SerialPort {
 
     pub unsafe fn init(&self) {
         // COM1 ポートの初期化シーケンス (Baud rate 115200, 8n1)
-        self.out_b(1, 0x00);    // Disable all interrupts
-        self.out_b(3, 0x80);    // Enable DLAB (set baud rate divisor)
-        self.out_b(0, 0x03);    // Set divisor to 3 (lo byte) 38400 baud
-        self.out_b(1, 0x00);    //                  (hi byte)
-        self.out_b(3, 0x03);    // 8 bits, no parity, one stop bit
-        self.out_b(2, 0xC7);    // Enable FIFO, clear them, with 14-byte threshold
-        self.out_b(4, 0x0B);    // IRQs enabled, RTS/DSR set
+        self.out_b(1, 0x00); // Disable all interrupts
+        self.out_b(3, 0x80); // Enable DLAB (set baud rate divisor)
+        self.out_b(0, 0x03); // Set divisor to 3 (lo byte) 38400 baud
+        self.out_b(1, 0x00); //                  (hi byte)
+        self.out_b(3, 0x03); // 8 bits, no parity, one stop bit
+        self.out_b(2, 0xC7); // Enable FIFO, clear them, with 14-byte threshold
+        self.out_b(4, 0x0B); // IRQs enabled, RTS/DSR set
     }
 
     unsafe fn out_b(&self, offset: u16, data: u8) {
@@ -37,7 +37,9 @@ impl SerialPort {
 
     pub fn write_byte(&self, byte: u8) {
         while !self.is_transmit_empty() {}
-        unsafe { self.out_b(0, byte); }
+        unsafe {
+            self.out_b(0, byte);
+        }
     }
 
     pub fn write_str(&self, s: &str) {
@@ -79,4 +81,3 @@ macro_rules! serial_println {
     ($fmt:expr, $($arg:tt)*) => ($crate::serial_print!(
         concat!($fmt, "\n"), $($arg)*));
 }
-

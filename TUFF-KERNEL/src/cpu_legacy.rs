@@ -1,5 +1,4 @@
 use core::arch::x86_64::{__cpuid, __cpuid_count};
-use crate::serial_println;
 use x86_64::registers::control::{Cr4, Cr4Flags};
 use x86_64::registers::xcontrol::{XCr0, XCr0Flags};
 
@@ -43,17 +42,45 @@ pub fn detect_features() -> CpuFeatures {
 
 pub fn log_features(f: &CpuFeatures) {
     serial_println!("TUFF-COMMANDER [CPU-01]: Feature Detection Result:");
-    serial_println!("  OSXSAVE:  {}", if f.has_osxsave { "SUPPORTED" } else { "MISSING" });
-    serial_println!("  AVX:      {}", if f.has_avx { "SUPPORTED" } else { "MISSING" });
-    serial_println!("  AVX2:     {}", if f.has_avx2 { "SUPPORTED" } else { "MISSING" });
-    serial_println!("  AVX-512F: {}", if f.has_avx512f { "SUPPORTED" } else { "MISSING" });
-    serial_println!("  VAES:     {}", if f.has_vaes { "SUPPORTED" } else { "MISSING" });
-    serial_println!("  RDRAND:   {}", if f.has_rdrand { "SUPPORTED" } else { "MISSING" });
+    serial_println!(
+        "  OSXSAVE:  {}",
+        if f.has_osxsave {
+            "SUPPORTED"
+        } else {
+            "MISSING"
+        }
+    );
+    serial_println!(
+        "  AVX:      {}",
+        if f.has_avx { "SUPPORTED" } else { "MISSING" }
+    );
+    serial_println!(
+        "  AVX2:     {}",
+        if f.has_avx2 { "SUPPORTED" } else { "MISSING" }
+    );
+    serial_println!(
+        "  AVX-512F: {}",
+        if f.has_avx512f {
+            "SUPPORTED"
+        } else {
+            "MISSING"
+        }
+    );
+    serial_println!(
+        "  VAES:     {}",
+        if f.has_vaes { "SUPPORTED" } else { "MISSING" }
+    );
+    serial_println!(
+        "  RDRAND:   {}",
+        if f.has_rdrand { "SUPPORTED" } else { "MISSING" }
+    );
 }
 
 pub fn enable_simd(features: &CpuFeatures) {
     if !features.can_enable_avx() {
-        serial_println!("TUFF-COMMANDER [CPU-02]: SIMD enable skipped. AVX/OSXSAVE gate is not satisfied.");
+        serial_println!(
+            "TUFF-COMMANDER [CPU-02]: SIMD enable skipped. AVX/OSXSAVE gate is not satisfied."
+        );
         return;
     }
 

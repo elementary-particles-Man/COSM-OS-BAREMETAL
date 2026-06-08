@@ -1,6 +1,6 @@
 use super::{Task, TaskId};
 use alloc::{collections::BTreeMap, sync::Arc};
-use core::task::{Waker, Context, Poll};
+use core::task::{Context, Poll, Waker};
 use crossbeam_queue::ArrayQueue;
 
 pub struct Executor {
@@ -23,7 +23,9 @@ impl Executor {
         if self.tasks.insert(task_id, task).is_some() {
             panic!("task with same ID already in tasks");
         }
-        self.task_queue.push(task_id).expect("queue full");
+        if self.task_queue.push(task_id).is_err() {
+            crate::serial_println!("WARNING: Executor task queue full on spawn!");
+        }
     }
 
     fn run_ready_tasks(&mut self) {
@@ -84,7 +86,9 @@ impl TaskWaker {
     }
 
     fn wake_task(&self) {
-        self.task_queue.push(self.task_id).expect("task_queue full");
+        if self.task_queue.push(self.task_id).is_err() {
+            // Ignore if already in queue or full to avoid panic.
+        }
     }
 }
 

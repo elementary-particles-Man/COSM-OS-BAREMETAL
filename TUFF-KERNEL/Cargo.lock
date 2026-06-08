@@ -169,7 +169,7 @@ dependencies = [
 
 [[package]]
 name = "tuff-kernel"
-version = "0.1.0"
+version = "1.1.1"
 dependencies = [
  "crossbeam-queue",
  "lazy_static",
