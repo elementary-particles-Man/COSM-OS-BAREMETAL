@@ -53,7 +53,7 @@ impl DmemCgroupManager {
 
             for (id, alloc_size) in to_evict {
                 if let Some(entry) = self.allocations.get_mut(&id) {
-                    crate::serial_println!("TUFF-COMMANDER [DMEM]: Evicting Background Task (Shader {}) from VRAM to Host RAM to prioritize Foreground Task (Shader {})", id, shader_id);
+                    serial_println!("TUFF-COMMANDER [DMEM]: Evicting Background Task (Shader {}) from VRAM to Host RAM to prioritize Foreground Task (Shader {})", id, shader_id);
                     entry.1 = DmemAllocationState::HostEvicted;
                     self.used_vram_bytes -= alloc_size;
                     freed_bytes += alloc_size;
@@ -73,7 +73,7 @@ impl DmemCgroupManager {
             }
         }
 
-        crate::serial_println!(
+        serial_println!(
             "TUFF-COMMANDER [DMEM]: VRAM Exhausted. Fallback to Host RAM for Shader {}",
             shader_id
         );

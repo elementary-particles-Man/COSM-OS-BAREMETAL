@@ -1,4 +1,3 @@
-
 /// Kernel-side boundary for Linux CVE-2026-46333 / ssh-keysign-pwn class issues.
 ///
 /// TUFF-OS-BAREMETAL does not implement Linux ptrace, pidfd_getfd, ssh-keysign,

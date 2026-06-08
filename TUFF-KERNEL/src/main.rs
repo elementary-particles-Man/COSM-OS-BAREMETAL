@@ -4,23 +4,26 @@
 
 extern crate alloc;
 
+#[macro_use]
+extern crate tuff_kernel;
+
 use core::arch::asm;
 use uefi::prelude::*;
 
-#[macro_use]
-mod serial;
 mod boot_info;
-mod cpu_legacy;
-mod gpu_legacy;
-mod memory_legacy;
-mod paging;
 mod gdt;
+mod gpu_legacy;
 mod interrupts;
 mod kernel_security;
+mod memory_legacy;
+mod paging;
 mod pci;
+mod simd;
 mod task;
 mod virtio_blk;
 mod zram;
+
+use tuff_kernel::{cpu_legacy, serial};
 
 use crate::gpu_legacy::GpuCommandRing;
 use crate::virtio_blk::VirtioBlk;
@@ -49,14 +52,13 @@ impl SleepFuture {
 impl Future for SleepFuture {
     type Output = ();
 
-    fn poll(self: Pin<&mut Self>, _cx: &mut Context) -> Poll<()> {
+    fn poll(self: Pin<&mut Self>, cx: &mut Context) -> Poll<()> {
         let current = interrupts::TICKS.load(Ordering::Relaxed);
         if current >= self.target_tick {
             Poll::Ready(())
         } else {
-            // Do not wake immediately; wait for the next timer interrupt to trigger polling
-            // via the executor's loop or a separate wake mechanism.
-            // For now, removing wake_by_ref stops the infinite busy-wake loop.
+            // Register waker to be woken by timer interrupt
+            interrupts::add_sleep_waker(self.target_tick, cx.waker().clone());
             Poll::Pending
         }
     }
@@ -85,6 +87,9 @@ fn main(_image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
     let features = cpu_legacy::detect_features();
     cpu_legacy::log_features(&features);
     cpu_legacy::enable_simd(&features);
+
+    // Initialize SIMD Dispatch
+    simd::dispatch::SimdDispatch::init(&features);
 
     let (gpu_mmio_base, storage_device) = pci::scan_pci_bus();
 

@@ -1,31 +1,111 @@
-use crate::cpu::features::{acceleration_gate, AccelerationGate, CpuFeatures};
+use crate::cpu_legacy::CpuFeatures;
 
-/// SIMD 加速用ディスパッチャ。
-///
-/// This module is policy-only until x86_64 FPU/SIMD context management exists.
-#[derive(Debug, PartialEq, Eq)]
-pub enum SimdPolicy {
-    SoftwareOnly,
-    HardwareDispatchBlocked,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KernelAccelLevel {
+    Scalar,
+    Sse2,
+    Sse4_2,
+    Avx,
+    Avx2,
 }
 
-pub fn policy_for(features: &CpuFeatures) -> SimdPolicy {
-    match acceleration_gate(features) {
-        AccelerationGate::DisabledUntilSimdContext => SimdPolicy::HardwareDispatchBlocked,
-        AccelerationGate::SoftwareOnly => SimdPolicy::SoftwareOnly,
+pub struct SimdDispatch {
+    level: KernelAccelLevel,
+}
+
+static mut DISPATCH: SimdDispatch = SimdDispatch {
+    level: KernelAccelLevel::Scalar,
+};
+
+impl SimdDispatch {
+    pub fn init(features: &CpuFeatures) {
+        let xcr0_avx_active = if features.has_osxsave {
+            let xcr0 = x86_64::registers::xcontrol::XCr0::read();
+            xcr0.contains(
+                x86_64::registers::xcontrol::XCr0Flags::SSE
+                    | x86_64::registers::xcontrol::XCr0Flags::AVX,
+            )
+        } else {
+            false
+        };
+
+        let level = if xcr0_avx_active && features.has_avx2 {
+            KernelAccelLevel::Avx2
+        } else if xcr0_avx_active {
+            KernelAccelLevel::Avx
+        } else if features.has_sse4_2 {
+            KernelAccelLevel::Sse4_2
+        } else if features.has_sse2 {
+            KernelAccelLevel::Sse2
+        } else {
+            KernelAccelLevel::Scalar
+        };
+
+        unsafe {
+            DISPATCH = SimdDispatch { level };
+        }
+        serial_println!(
+            "TUFF-COMMANDER [SIMD-01]: Dispatch level selected: {:?}",
+            level
+        );
+    }
+
+    pub fn get() -> &'static SimdDispatch {
+        unsafe { &DISPATCH }
+    }
+
+    /// Fill memory with zero.
+    pub fn memory_zero(&self, dest: *mut u8, count: usize) {
+        match self.level {
+            // Future: Implement AVX2/SSE2 optimized versions if needed.
+            // For now, use core::ptr::write_bytes as a reliable "scalar+" starting point.
+            _ => unsafe { core::ptr::write_bytes(dest, 0, count) },
+        }
+    }
+
+    /// Copy memory from src to dest.
+    pub fn memory_copy(&self, dest: *mut u8, src: *const u8, count: usize) {
+        match self.level {
+            _ => unsafe { core::ptr::copy_nonoverlapping(src, dest, count) },
+        }
+    }
+
+    /// XOR two byte buffers.
+    pub fn xor_bytes(&self, dest: &mut [u8], src: &[u8]) {
+        let len = core::cmp::min(dest.len(), src.len());
+        match self.level {
+            // Simple scalar fallback.
+            _ => {
+                for i in 0..len {
+                    dest[i] ^= src[i];
+                }
+            }
+        }
+    }
+
+    /// Find first record with state 00 (free) in a 2-bit bitmap.
+    /// Each u64 contains 32 records of 2 bits each.
+    pub fn find_first_free_2bit_record(&self, words: &[u64]) -> Option<usize> {
+        for (w_idx, &word) in words.iter().enumerate() {
+            if word == !0 {
+                continue;
+            } // All records in this word are non-zero (assuming 00 is free)
+              // Actually, if 00 is free, word being !0 means all are 11.
+              // If any pair is 00, we find it.
+
+            // Scalar search for the 00 pair.
+            for r_idx in 0..32 {
+                let state = (word >> (r_idx * 2)) & 0b11;
+                if state == 0 {
+                    return Some(w_idx * 32 + r_idx);
+                }
+            }
+        }
+        None
     }
 }
 
-#[allow(dead_code)]
-pub fn dispatch_optimized_hash(data: &[u8]) -> u64 {
-    software_hash(data)
-}
-
-fn software_hash(data: &[u8]) -> u64 {
-    let mut hash = 0xcbf29ce484222325u64;
-    for byte in data {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x100000001b3);
-    }
-    hash
+/// Public API for 2-bit bitmap search
+pub fn find_first_free_2bit_record(words: &[u64]) -> Option<usize> {
+    SimdDispatch::get().find_first_free_2bit_record(words)
 }

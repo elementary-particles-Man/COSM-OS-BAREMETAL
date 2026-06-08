@@ -1,5 +1,8 @@
 #![no_std]
 
+#[macro_use]
+pub mod serial;
+
 pub mod arch;
 pub mod boot;
 pub mod bus;
@@ -11,6 +14,7 @@ pub mod scheduler;
 pub mod security;
 pub mod simd;
 pub mod storage;
+pub mod cpu_legacy;
 
 /// グローバルな println! マクロの提供 (シリアルポート経由)
 #[macro_export]

@@ -103,28 +103,66 @@ extern "x86-interrupt" fn double_fault_handler(
     }
 }
 
+use alloc::collections::BTreeMap;
 use core::sync::atomic::{AtomicU64, Ordering};
+use core::task::Waker;
 
 pub static TICKS: AtomicU64 = AtomicU64::new(0);
+
+// Use a Mutex-protected BTreeMap for the sleep queue.
+// BTreeMap is used to efficiently find tasks by tick.
+// Key: target_tick, Value: List of wakers to wake.
+pub static SLEEP_QUEUE: Mutex<BTreeMap<u64, alloc::vec::Vec<Waker>>> = Mutex::new(BTreeMap::new());
+
+pub fn add_sleep_waker(target_tick: u64, waker: Waker) {
+    let mut queue = SLEEP_QUEUE.lock();
+    queue
+        .entry(target_tick)
+        .or_insert_with(alloc::vec::Vec::new)
+        .push(waker);
+}
+
+pub fn wake_due_tasks(current_tick: u64) {
+    let mut queue = SLEEP_QUEUE.lock();
+    while let Some(&tick) = queue.keys().next() {
+        if tick <= current_tick {
+            if let Some(wakers) = queue.remove(&tick) {
+                for waker in wakers {
+                    waker.wake();
+                }
+            }
+        } else {
+            break;
+        }
+    }
+}
 
 #[repr(align(64))]
 struct XsaveArea([u8; 4096]);
 
 static mut SIMD_CONTEXT: XsaveArea = XsaveArea([0; 4096]);
 
+// Gate XSAVE/XRSTOR behind a flag for POC. Default disabled to save cycles.
+const ENABLE_TIMER_SIMD_SAVE: bool = false;
+
 extern "x86-interrupt" fn timer_interrupt_handler(_stack_frame: InterruptStackFrame) {
-    // Note: In a real preemptive multi-tasking OS, we would save the state to the current task's TCB.
-    // For this Proof-of-Concept, we demonstrate that we can execute XSAVE/XRSTOR inside an interrupt.
-    unsafe {
-        let xsave_ptr = SIMD_CONTEXT.0.as_mut_ptr();
-        asm!("xsave [{0}]", in(reg) xsave_ptr, in("eax") 0xFFFFFFFFu32, in("edx") 0xFFFFFFFFu32);
+    if ENABLE_TIMER_SIMD_SAVE {
+        unsafe {
+            let xsave_ptr = SIMD_CONTEXT.0.as_mut_ptr();
+            asm!("xsave [{0}]", in(reg) xsave_ptr, in("eax") 0xFFFFFFFFu32, in("edx") 0xFFFFFFFFu32);
+        }
     }
 
     TICKS.fetch_add(1, Ordering::Relaxed);
 
+    if ENABLE_TIMER_SIMD_SAVE {
+        unsafe {
+            let xsave_ptr = SIMD_CONTEXT.0.as_ptr();
+            asm!("xrstor [{0}]", in(reg) xsave_ptr, in("eax") 0xFFFFFFFFu32, in("edx") 0xFFFFFFFFu32);
+        }
+    }
+
     unsafe {
-        let xsave_ptr = SIMD_CONTEXT.0.as_ptr();
-        asm!("xrstor [{0}]", in(reg) xsave_ptr, in("eax") 0xFFFFFFFFu32, in("edx") 0xFFFFFFFFu32);
         PICS.lock()
             .notify_end_of_interrupt(InterruptIndex::Timer.as_u8());
     }

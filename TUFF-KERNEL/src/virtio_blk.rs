@@ -1,4 +1,3 @@
-
 /// 仮想環境 (QEMU VirtIO) における物理ディスク制御のスタブ
 pub struct VirtioBlk {
     id_reg: u64,
