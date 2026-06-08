@@ -7,7 +7,7 @@ pub struct Executor {
     tasks: BTreeMap<TaskId, Task>,
     task_queue: Arc<ArrayQueue<TaskId>>,
     waker_cache: BTreeMap<TaskId, Waker>,
-    pub wake_drops: core::sync::atomic::AtomicU64,
+    pub wake_drops: Arc<core::sync::atomic::AtomicU64>,
 }
 
 impl Executor {
@@ -16,7 +16,7 @@ impl Executor {
             tasks: BTreeMap::new(),
             task_queue: Arc::new(ArrayQueue::new(100)),
             waker_cache: BTreeMap::new(),
-            wake_drops: core::sync::atomic::AtomicU64::new(0),
+            wake_drops: Arc::new(core::sync::atomic::AtomicU64::new(0)),
         }
     }
 
@@ -31,27 +31,23 @@ impl Executor {
     }
 
     fn run_ready_tasks(&mut self) {
-        let wake_drops_shared = Arc::new(core::sync::atomic::AtomicU64::new(0)); // Placeholder or track differently?
-                                                                                 // Actually, Executor already has wake_drops. But TaskWaker needs Arc.
-                                                                                 // Let's make wake_drops in Executor an Arc<AtomicU64>.
+        let wake_drops = self.wake_drops.clone();
 
         let Self {
             tasks,
             task_queue,
             waker_cache,
-            wake_drops,
+            ..
         } = self;
-
-        let wake_drops_arc = Arc::new(core::sync::atomic::AtomicU64::new(0)); // Temporary for this turn
 
         while let Some(task_id) = task_queue.pop() {
             let task = match tasks.get_mut(&task_id) {
                 Some(task) => task,
                 None => continue,
             };
-            let waker = waker_cache.entry(task_id).or_insert_with(|| {
-                TaskWaker::new(task_id, task_queue.clone(), wake_drops_arc.clone())
-            });
+            let waker = waker_cache
+                .entry(task_id)
+                .or_insert_with(|| TaskWaker::new(task_id, task_queue.clone(), wake_drops.clone()));
             let mut context = Context::from_waker(waker);
             match task.poll(&mut context) {
                 Poll::Ready(()) => {

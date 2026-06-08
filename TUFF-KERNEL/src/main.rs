@@ -38,6 +38,7 @@ use task::{executor::Executor, Task};
 // --- 非同期スリープの実装 ---
 struct SleepFuture {
     target_tick: u64,
+    registered: bool,
 }
 
 impl SleepFuture {
@@ -45,6 +46,7 @@ impl SleepFuture {
         let current = interrupts::TICKS.load(Ordering::Relaxed);
         SleepFuture {
             target_tick: current + ticks,
+            registered: false,
         }
     }
 }
@@ -53,12 +55,16 @@ impl Future for SleepFuture {
     type Output = ();
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context) -> Poll<()> {
+        let this = self.get_mut();
         let current = interrupts::TICKS.load(Ordering::Relaxed);
-        if current >= self.target_tick {
+        if current >= this.target_tick {
             Poll::Ready(())
         } else {
-            // Register waker to be woken by timer interrupt
-            interrupts::add_sleep_waker(self.target_tick, cx.waker().clone());
+            if !this.registered {
+                // Register waker to be woken by timer interrupt
+                interrupts::add_sleep_waker(this.target_tick, cx.waker().clone());
+                this.registered = true;
+            }
             Poll::Pending
         }
     }

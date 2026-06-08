@@ -24,6 +24,8 @@ The kernel implements runtime detection via the CPUID instruction for the follow
   - Moved all waker waking/removing logic (`wake_due_tasks`) from the timer interrupt context to the `Executor` run loop (thread context).
   - The timer interrupt handler is simplified to a minimal hot path: incrementing `TICKS` atomic counter and notifying PIC EOI. It does not allocate memory and does not issue serial logs.
   - The `Executor::run` loop checks for and wakes due tasks at the start of each iteration using `wake_due_tasks`, preventing busy-wait loops and allowing the CPU to safely `hlt` when idle.
+  - **Waker Deduplication:** Added a `registered: bool` field to `SleepFuture` to ensure that a single `SleepFuture` instance registers at most one waker, avoiding duplicate waker registration overhead and potential busy-wake loops.
+  - **Wake Drops Accounting:** Refactored `Executor::wake_drops` to be a shared `Arc<AtomicU64>` counter initialized once in `Executor::new`. This counter is cloned and passed to `TaskWaker` instances, ensuring that task queue push failures are correctly tracked in the shared counter rather than discarded on temporary allocations.
 
 ## 4. Vulkan/GPU Gating and Fallback Policy
 - **Gating Mechanism:** GPU/Vulkan support is gated by the `GpgpuKernelPolicy` check. If policy verification is absent, the system gracefully falls back to CPU-only execution path.

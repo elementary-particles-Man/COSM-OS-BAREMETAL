@@ -7,6 +7,7 @@ pub mod arch;
 pub mod boot;
 pub mod bus;
 pub mod cpu;
+pub mod cpu_legacy;
 pub mod gpu;
 pub mod log;
 pub mod memory;
@@ -14,7 +15,6 @@ pub mod scheduler;
 pub mod security;
 pub mod simd;
 pub mod storage;
-pub mod cpu_legacy;
 
 /// グローバルな println! マクロの提供 (シリアルポート経由)
 #[macro_export]
