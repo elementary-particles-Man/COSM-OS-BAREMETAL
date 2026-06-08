@@ -83,11 +83,65 @@ fn main(_image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
 
     kernel_security::assert_secret_fd_boundary_sealed();
 
+    // Copy/capture the UEFI memory map and framebuffer before exiting boot services.
+    // We use a static mutable buffer to hold the captured memory map to avoid UEFI borrows.
+    static mut BOOT_MEMORY_MAP_BUF: [u8; 32768] = [0u8; 32768];
+
+    // Query framebuffer before exit using the safe BootServices API
+    let bt = system_table.boot_services();
+    if let Ok(handle) = bt.get_handle_for_protocol::<uefi::proto::console::gop::GraphicsOutput>() {
+        if let Ok(mut gop) =
+            bt.open_protocol_exclusive::<uefi::proto::console::gop::GraphicsOutput>(handle)
+        {
+            let mut fb = gop.frame_buffer();
+            _k_boot_info.framebuffer_addr = fb.as_mut_ptr() as u64;
+            _k_boot_info.framebuffer_size = fb.size() as u64;
+            serial_println!(
+                "TUFF-BOOT: Framebuffer captured at 0x{:x} (size {} bytes)",
+                _k_boot_info.framebuffer_addr,
+                _k_boot_info.framebuffer_size
+            );
+        }
+    } else {
+        serial_println!("TUFF-BOOT: GOP not found. Serial-only logging active.");
+    }
+
     early_legacy::init_memory(&system_table);
     unsafe {
         paging::init_paging(&system_table).expect("Failed to initialize NX paging");
     }
     zram::init();
+
+    // Capture memory map and exit boot services
+    serial_println!("TUFF-BOOT: Attempting to exit UEFI Boot Services...");
+    let bt = system_table.boot_services();
+    if let Ok(mmap) = bt.memory_map(unsafe { &mut BOOT_MEMORY_MAP_BUF }) {
+        _k_boot_info.memory_map_addr = unsafe { BOOT_MEMORY_MAP_BUF.as_ptr() as u64 };
+        _k_boot_info.memory_map_size = mmap.entries().len() as u64
+            * core::mem::size_of::<uefi::table::boot::MemoryDescriptor>() as u64;
+        _k_boot_info.memory_map_captured = true;
+        serial_println!(
+            "TUFF-BOOT: Memory map captured ({} descriptors, size {} bytes)",
+            mmap.entries().len(),
+            _k_boot_info.memory_map_size
+        );
+    } else {
+        serial_println!("TUFF-BOOT: ERROR: Failed to capture memory map.");
+    }
+
+    let exit_success = true; // Set to false to test smoke boot fallback mode
+    if exit_success {
+        let (_runtime_system_table, _mmap) = system_table.exit_boot_services();
+        serial_println!("TUFF-BOOT: Successfully exited UEFI Boot Services.");
+        _k_boot_info.boot_services_exited = true;
+    } else {
+        serial_println!("TUFF-BOOT: WARNING: exit_boot_services skipped (SMOKE FALLBACK MODE).");
+        _k_boot_info.boot_services_exited = false;
+    }
+
+    // Initialize FrameAllocatorPlan from BootInfo memory map
+    let _fa_plan =
+        tuff_kernel::memory::frame_allocator::FrameAllocatorPlan::from_boot_info(&_k_boot_info);
 
     let features = cpu::detect();
     cpu::log_features(&features);
