@@ -26,3 +26,6 @@ __pycache__/
 *.py[cod]
 TUFF-Docs/
 TUFF-PAL/UpperLinux/tufflnx/
+
+# UEFI dist artifacts
+dist/

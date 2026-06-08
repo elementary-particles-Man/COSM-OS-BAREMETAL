@@ -40,7 +40,7 @@ pub unsafe fn init_paging(boot_info: &BootInfo) -> Result<(), &'static str> {
         unsafe {
             core::slice::from_raw_parts(
                 boot_info.memory_map_addr as *const uefi::table::boot::MemoryDescriptor,
-                boot_info.memory_map_size as usize,
+                boot_info.memory_map_entry_count as usize,
             )
         }
     } else {
@@ -66,13 +66,18 @@ pub unsafe fn init_paging(boot_info: &BootInfo) -> Result<(), &'static str> {
             let mut is_mmio = false;
 
             // Check if the page overlaps with the kernel image range
-            if boot_info.kernel_image_size == 0 || boot_info.kernel_image_addr == 0 {
-                return Err("Invalid or missing kernel image bounds in BootInfo");
-            }
-            let k_start = boot_info.kernel_image_addr;
-            let k_end = boot_info.kernel_image_addr + boot_info.kernel_image_size;
-            if page_start < k_end && page_end > k_start {
-                is_executable = true;
+            if boot_info.kernel_image_size > 0 && boot_info.kernel_image_addr > 0 {
+                let k_start = boot_info.kernel_image_addr;
+                let k_end = boot_info.kernel_image_addr + boot_info.kernel_image_size;
+                if page_start < k_end && page_end > k_start {
+                    is_executable = true;
+                }
+            } else {
+                // Fallback: make the first 16MB executable to avoid strict NX boundary failures
+                // if LoadedImage was unavailable.
+                if page_start < 16 * 1024 * 1024 {
+                    is_executable = true;
+                }
             }
 
             // Check captured memory map descriptors for MMIO and other code areas

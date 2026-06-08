@@ -4,8 +4,8 @@
 pub struct BootInfo {
     /// UEFI memory map physical address. Zero means smoke-boot only.
     pub memory_map_addr: u64,
-    /// UEFI memory map byte size.
-    pub memory_map_size: u64,
+    /// UEFI memory map descriptor entry count (not byte size).
+    pub memory_map_entry_count: u64,
     /// Linear framebuffer physical address. Zero means serial-only logging.
     pub framebuffer_addr: u64,
     /// Linear framebuffer byte size.
@@ -46,7 +46,7 @@ impl BootInfo {
     pub const fn new() -> Self {
         Self {
             memory_map_addr: 0,
-            memory_map_size: 0,
+            memory_map_entry_count: 0,
             framebuffer_addr: 0,
             framebuffer_size: 0,
             kernel_cmdline_addr: 0,

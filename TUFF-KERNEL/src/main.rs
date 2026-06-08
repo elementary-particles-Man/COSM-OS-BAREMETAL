@@ -70,7 +70,7 @@ impl Future for SleepFuture {
 }
 
 #[entry]
-fn main(_image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
+fn main(image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
     unsafe {
         serial::COM1.lock().init();
     }
@@ -109,22 +109,21 @@ fn main(_image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
         serial_println!("TUFF-BOOT: GOP not found. Serial-only logging active.");
     }
 
-    // Query LoadedImage to get the actual kernel image range
-    if let Ok(handle) = bt.get_handle_for_protocol::<uefi::proto::loaded_image::LoadedImage>() {
-        if let Ok(loaded_image) =
-            bt.open_protocol_exclusive::<uefi::proto::loaded_image::LoadedImage>(handle)
-        {
-            let (base, size) = loaded_image.info();
-            _k_boot_info.kernel_image_addr = base as u64;
-            _k_boot_info.kernel_image_size = size;
-            serial_println!(
-                "TUFF-BOOT: Kernel image loaded at 0x{:x} (size {} bytes)",
-                _k_boot_info.kernel_image_addr,
-                _k_boot_info.kernel_image_size
-            );
-        }
+    // Query LoadedImage to get the actual kernel image range from the current image_handle
+    if let Ok(loaded_image) =
+        bt.open_protocol_exclusive::<uefi::proto::loaded_image::LoadedImage>(image_handle)
+    {
+        let (base, size) = loaded_image.info();
+        _k_boot_info.kernel_image_addr = base as u64;
+        _k_boot_info.kernel_image_size = size;
+        serial_println!(
+            "TUFF-BOOT: Kernel image loaded at 0x{:x} (size {} bytes)",
+            _k_boot_info.kernel_image_addr,
+            _k_boot_info.kernel_image_size
+        );
     } else {
-        serial_println!("TUFF-BOOT: WARNING: Failed to locate LoadedImage protocol for kernel.");
+        serial_println!("TUFF-BOOT: FATAL: Failed to open LoadedImage protocol on image handle.");
+        serial_println!("TUFF-BOOT: WARNING: Strict kernel image NX partitioning is disabled (fallback mode active).");
     }
 
     // Capture memory map and exit boot services
@@ -147,7 +146,7 @@ fn main(_image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
             }
         }
         _k_boot_info.memory_map_addr = unsafe { BOOT_MEMORY_MAP.as_ptr() as u64 };
-        _k_boot_info.memory_map_size = count as u64;
+        _k_boot_info.memory_map_entry_count = count as u64;
         _k_boot_info.memory_map_captured = true;
         serial_println!(
             "TUFF-BOOT: Memory map captured ({} descriptors copied to static buffer)",

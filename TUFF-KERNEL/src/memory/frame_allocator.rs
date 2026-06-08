@@ -18,11 +18,12 @@ impl FrameAllocatorPlan {
     }
 
     pub fn from_boot_info(info: &BootInfo) -> Self {
-        if info.memory_map_captured && info.memory_map_addr != 0 && info.memory_map_size != 0 {
+        if info.memory_map_captured && info.memory_map_addr != 0 && info.memory_map_entry_count != 0
+        {
             serial_println!(
-                "TUFF-MEM [FRAME-ALLOC]: Initializing frame allocator from BootInfo memory map at 0x{:x} (size {} bytes)...",
+                "TUFF-MEM [FRAME-ALLOC]: Initializing frame allocator from BootInfo memory map at 0x{:x} ({} descriptors)...",
                 info.memory_map_addr,
-                info.memory_map_size
+                info.memory_map_entry_count
             );
             Self {
                 state: FrameAllocatorState::Ready,

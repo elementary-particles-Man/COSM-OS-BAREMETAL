@@ -28,7 +28,7 @@ pub fn init_memory(boot_info: &BootInfo) {
     let descriptors = unsafe {
         core::slice::from_raw_parts(
             boot_info.memory_map_addr as *const uefi::table::boot::MemoryDescriptor,
-            boot_info.memory_map_size as usize,
+            boot_info.memory_map_entry_count as usize,
         )
     };
 
@@ -108,7 +108,7 @@ pub fn inspect_memory_map(boot_info: &BootInfo) {
     let descriptors = unsafe {
         core::slice::from_raw_parts(
             boot_info.memory_map_addr as *const uefi::table::boot::MemoryDescriptor,
-            boot_info.memory_map_size as usize,
+            boot_info.memory_map_entry_count as usize,
         )
     };
 
