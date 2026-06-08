@@ -1,6 +1,6 @@
 use core::arch::asm;
+use tuff_kernel::boot::boot_info::BootInfo;
 use tuff_kernel::memory::early_legacy as memory;
-use uefi::prelude::*;
 
 /// ページテーブルのエントリ属性 (Page Table Entry Flags)
 const PRESENT: u64 = 1 << 0;
@@ -15,7 +15,7 @@ pub const NORMAL_MEMORY: u64 = PRESENT | WRITABLE;
 pub const KERNEL_TEXT: u64 = PRESENT; // Executable RX
 pub const KERNEL_DATA: u64 = PRESENT | WRITABLE | NO_EXECUTE; // RW + NX
 
-pub unsafe fn init_paging(system_table: &SystemTable<Boot>) -> Result<(), &'static str> {
+pub unsafe fn init_paging(boot_info: &BootInfo) -> Result<(), &'static str> {
     serial_println!("TUFF-COMMANDER [PAG-OPT]: Initializing Paging (NXE bit enabled)...");
 
     // CPU の NXE (No-Execute Enable) ビットを有効化
@@ -35,10 +35,17 @@ pub unsafe fn init_paging(system_table: &SystemTable<Boot>) -> Result<(), &'stat
 
     *pml4.add(0) = pdpt_phys | NORMAL_MEMORY;
 
-    // UEFIメモリマップを取得し、MMIO領域を検出する
-    let mut map_buffer = [0u8; 16384];
-    let bt = system_table.boot_services();
-    let mmap = bt.memory_map(&mut map_buffer).ok();
+    // Get slice of captured memory map descriptors
+    let mmap_slice = if boot_info.memory_map_captured && boot_info.memory_map_addr != 0 {
+        unsafe {
+            core::slice::from_raw_parts(
+                boot_info.memory_map_addr as *const uefi::table::boot::MemoryDescriptor,
+                boot_info.memory_map_size as usize,
+            )
+        }
+    } else {
+        &[]
+    };
 
     for pdpt_idx in 0..4 {
         let pd_phys = memory::allocate_page().ok_or("Failed to allocate PD")?;
@@ -55,38 +62,54 @@ pub unsafe fn init_paging(system_table: &SystemTable<Boot>) -> Result<(), &'stat
             let page_start = phys_addr;
             let page_end = phys_addr + 2 * 1024 * 1024;
 
-            let mut is_mmio_page = false;
-            if let Some(ref descriptors) = mmap {
-                for desc in descriptors.entries() {
-                    let desc_start = desc.phys_start;
-                    let desc_end = desc.phys_start + desc.page_count * 4096;
-                    if page_start < desc_end && page_end > desc_start {
-                        if desc.ty == uefi::table::boot::MemoryType::MMIO
-                            || desc.ty == uefi::table::boot::MemoryType::MMIO_PORT_SPACE
-                        {
-                            is_mmio_page = true;
-                            break;
+            let mut is_executable = false;
+            let mut is_mmio = false;
+
+            // Check if the page overlaps with the kernel image range
+            if boot_info.kernel_image_size > 0 {
+                let k_start = boot_info.kernel_image_addr;
+                let k_end = boot_info.kernel_image_addr + boot_info.kernel_image_size;
+                if page_start < k_end && page_end > k_start {
+                    is_executable = true;
+                }
+            } else {
+                // Fallback: make the first 16MB executable
+                if page_start < 16 * 1024 * 1024 {
+                    is_executable = true;
+                }
+            }
+
+            // Check captured memory map descriptors for MMIO and other code areas
+            for desc in mmap_slice {
+                let desc_start = desc.phys_start;
+                let desc_end = desc.phys_start + desc.page_count * 4096;
+                if page_start < desc_end && page_end > desc_start {
+                    match desc.ty {
+                        uefi::table::boot::MemoryType::MMIO
+                        | uefi::table::boot::MemoryType::MMIO_PORT_SPACE => {
+                            is_mmio = true;
                         }
+                        uefi::table::boot::MemoryType::RUNTIME_SERVICES_CODE
+                        | uefi::table::boot::MemoryType::LOADER_CODE
+                        | uefi::table::boot::MemoryType::BOOT_SERVICES_CODE => {
+                            is_executable = true;
+                        }
+                        _ => {}
                     }
                 }
             }
 
             let mut flags = PRESENT;
 
-            if is_mmio_page {
+            if is_mmio {
                 // MMIO: RW + NX + uncacheable
                 flags |= WRITABLE | NO_EXECUTE | CACHE_DISABLE | WRITE_THROUGH;
+            } else if is_executable {
+                // Code (Kernel Image / Runtime / Boot code): RW + Executable (no NX)
+                flags |= WRITABLE;
             } else {
-                // To keep boot safe under x86_64-unknown-uefi PE/COFF, we map the first 8MB
-                // (which contains the UEFI loader, UEFI stack, and the kernel binary image)
-                // as executable and writable (no NX).
-                // Conventional memory (heap/allocations) and other pages above 8MB are mapped
-                // as RW + NX (NO_EXECUTE).
-                if page_start < 8 * 1024 * 1024 {
-                    flags |= WRITABLE; // executable by default (no NX)
-                } else {
-                    flags |= WRITABLE | NO_EXECUTE; // RW + NX
-                }
+                // Conventional memory (Heap, Stack, LoaderData, etc.): RW + NX
+                flags |= WRITABLE | NO_EXECUTE;
             }
 
             *pd.add(pd_idx) = phys_addr | flags | HUGE_PAGE;

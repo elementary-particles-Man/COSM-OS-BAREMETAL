@@ -86,6 +86,8 @@ fn main(_image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
     // Copy/capture the UEFI memory map and framebuffer before exiting boot services.
     // We use a static mutable buffer to hold the captured memory map to avoid UEFI borrows.
     static mut BOOT_MEMORY_MAP_BUF: [u8; 32768] = [0u8; 32768];
+    static mut BOOT_MEMORY_MAP: [core::mem::MaybeUninit<uefi::table::boot::MemoryDescriptor>; 512] =
+        [core::mem::MaybeUninit::uninit(); 512];
 
     // Query framebuffer before exit using the safe BootServices API
     let bt = system_table.boot_services();
@@ -106,24 +108,45 @@ fn main(_image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
         serial_println!("TUFF-BOOT: GOP not found. Serial-only logging active.");
     }
 
-    early_legacy::init_memory(&system_table);
-    unsafe {
-        paging::init_paging(&system_table).expect("Failed to initialize NX paging");
+    // Query LoadedImage to get the actual kernel image range
+    if let Ok(handle) = bt.get_handle_for_protocol::<uefi::proto::loaded_image::LoadedImage>() {
+        if let Ok(loaded_image) =
+            bt.open_protocol_exclusive::<uefi::proto::loaded_image::LoadedImage>(handle)
+        {
+            let (base, size) = loaded_image.info();
+            _k_boot_info.kernel_image_addr = base as u64;
+            _k_boot_info.kernel_image_size = size;
+            serial_println!(
+                "TUFF-BOOT: Kernel image loaded at 0x{:x} (size {} bytes)",
+                _k_boot_info.kernel_image_addr,
+                _k_boot_info.kernel_image_size
+            );
+        }
+    } else {
+        serial_println!("TUFF-BOOT: WARNING: Failed to locate LoadedImage protocol for kernel.");
     }
-    zram::init();
+
+    early_legacy::init_memory(&system_table);
 
     // Capture memory map and exit boot services
     serial_println!("TUFF-BOOT: Attempting to exit UEFI Boot Services...");
     let bt = system_table.boot_services();
     if let Ok(mmap) = bt.memory_map(unsafe { &mut BOOT_MEMORY_MAP_BUF }) {
-        _k_boot_info.memory_map_addr = unsafe { BOOT_MEMORY_MAP_BUF.as_ptr() as u64 };
-        _k_boot_info.memory_map_size = mmap.entries().len() as u64
-            * core::mem::size_of::<uefi::table::boot::MemoryDescriptor>() as u64;
+        let mut count = 0;
+        for (i, desc) in mmap.entries().enumerate() {
+            if i < 512 {
+                unsafe {
+                    BOOT_MEMORY_MAP[i].write(*desc);
+                }
+                count += 1;
+            }
+        }
+        _k_boot_info.memory_map_addr = unsafe { BOOT_MEMORY_MAP.as_ptr() as u64 };
+        _k_boot_info.memory_map_size = count as u64;
         _k_boot_info.memory_map_captured = true;
         serial_println!(
-            "TUFF-BOOT: Memory map captured ({} descriptors, size {} bytes)",
-            mmap.entries().len(),
-            _k_boot_info.memory_map_size
+            "TUFF-BOOT: Memory map captured ({} descriptors copied to static buffer)",
+            count
         );
     } else {
         serial_println!("TUFF-BOOT: ERROR: Failed to capture memory map.");
@@ -138,6 +161,12 @@ fn main(_image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
         serial_println!("TUFF-BOOT: WARNING: exit_boot_services skipped (SMOKE FALLBACK MODE).");
         _k_boot_info.boot_services_exited = false;
     }
+
+    // Switch to our custom page tables with NX boundaries AFTER exit_boot_services
+    unsafe {
+        paging::init_paging(&_k_boot_info).expect("Failed to initialize NX paging");
+    }
+    zram::init();
 
     // Initialize FrameAllocatorPlan from BootInfo memory map
     let _fa_plan =

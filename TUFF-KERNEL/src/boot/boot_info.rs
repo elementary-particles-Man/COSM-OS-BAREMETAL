@@ -36,6 +36,10 @@ pub struct BootInfo {
     pub boot_services_exited: bool,
     /// Whether the UEFI memory map has been captured.
     pub memory_map_captured: bool,
+    /// Kernel image loaded base address
+    pub kernel_image_addr: u64,
+    /// Kernel image size in bytes
+    pub kernel_image_size: u64,
 }
 
 impl BootInfo {
@@ -58,6 +62,8 @@ impl BootInfo {
             shader_policy_hash_len: 0,
             boot_services_exited: false,
             memory_map_captured: false,
+            kernel_image_addr: 0,
+            kernel_image_size: 0,
         }
     }
 }

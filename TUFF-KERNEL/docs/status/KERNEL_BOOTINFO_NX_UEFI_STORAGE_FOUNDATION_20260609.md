@@ -8,7 +8,7 @@ This status document tracks the integration of the UEFI BootInfo consolidation, 
 - Consolidated the duplicate definitions of `BootInfo` in `src/boot_info.rs` and `src/boot/boot_info.rs` into the library-owned struct in `src/boot/boot_info.rs`.
 - Removed `src/boot_info.rs` completely.
 - Updated `src/main.rs` to import and utilize the unified `BootInfo` from `tuff_kernel::boot::boot_info`.
-- Added `boot_services_exited` and `memory_map_captured` lifecycle status fields to `BootInfo` along with a const constructor `new()`.
+- Added `boot_services_exited`, `memory_map_captured`, `kernel_image_addr`, and `kernel_image_size` lifecycle and boundary fields to `BootInfo` along with a const constructor `new()`.
 - Updated references in `memory::BootMemoryPlan` and elsewhere to align with the unified type.
 
 ### 2. Module Tree Alignment (Phase 2) - **Completed**
@@ -20,15 +20,17 @@ This status document tracks the integration of the UEFI BootInfo consolidation, 
 
 ### 3. Paging NX Boundary Division (Phase 3) - **Completed**
 - Enabled the CPU NXE (No-Execute Enable) bit in EFER MSR.
-- Partitioned the 4GB identity mapping to enforce execution boundaries:
-  - Identity-mapped the first 8MB (covering the UEFI loader, UEFI stack, and the kernel binary image itself) as executable and writable (`PRESENT | WRITABLE`).
-  - Mapped all conventional memory above 8MB (containing the kernel heap and stack) as non-executable (`PRESENT | WRITABLE | NO_EXECUTE` / NX).
-  - Traversed the UEFI memory map during paging initialization to automatically detect MMIO pages and map them as non-executable + uncacheable (`PRESENT | WRITABLE | NO_EXECUTE | CACHE_DISABLE | WRITE_THROUGH`).
+- Moved paging initialization (`paging::init_paging()`) **after** `exit_boot_services()` to prevent NX page faults from executing UEFI Boot Services code.
+- Enforced execution boundaries dynamically:
+  - Dynamically located the kernel binary range using the UEFI `LoadedImage` protocol, passing `kernel_image_addr` and `kernel_image_size` to the custom paging table.
+  - Dynamically mapped the active kernel image range and runtime services code as executable (`PRESENT | WRITABLE` or `PRESENT`).
+  - Mapped all conventional memory (used for heap/stack/etc.) and loader data outside the active code areas as non-executable (`PRESENT | WRITABLE | NO_EXECUTE` / NX).
+  - Traversed the UEFI memory descriptors from the captured map to locate MMIO pages and map them as non-executable + uncacheable (`PRESENT | WRITABLE | NO_EXECUTE | CACHE_DISABLE | WRITE_THROUGH`).
 - Defined fail-closed Result interfaces for `init_paging` returning a `Result<(), &'static str>` to prevent kernel panics.
 
 ### 4. Explicit UEFI Handoff & Exit Boot Services (Phase 4) - **Completed**
 - Implemented explicit GOP Graphics Output Protocol lookup and frame buffer capturing prior to boot services termination.
-- Captured and copied the physical UEFI memory map right before exit into a static mutable buffer (`BOOT_MEMORY_MAP_BUF`), preventing any UEFI borrows/lifetimes from remaining in the consolidated `BootInfo` structure.
+- Captured and copied the physical UEFI memory map right before exit into a clean static mutable array (`BOOT_MEMORY_MAP`), preventing any UEFI borrows/lifetimes from remaining in the consolidated `BootInfo` structure.
 - Implemented the UEFI `exit_boot_services` call in `main.rs`.
 - Added a robust fallback smoke boot path: if the boot services exit is skipped or fails, the kernel prints a warning, leaves `boot_services_exited` set to `false`, and proceeds with a UEFI-assisted smoke boot.
 - Connected the `FrameAllocatorPlan` to initialize from the consolidated `BootInfo` memory map data.
