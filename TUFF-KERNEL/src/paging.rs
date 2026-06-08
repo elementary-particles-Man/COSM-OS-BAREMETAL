@@ -1,7 +1,8 @@
 use core::arch::asm;
 use tuff_kernel::memory::early_legacy as memory;
+use uefi::prelude::*;
 
-/// ページテーブルのエントリ属性
+/// ページテーブルのエントリ属性 (Page Table Entry Flags)
 const PRESENT: u64 = 1 << 0;
 const WRITABLE: u64 = 1 << 1;
 const HUGE_PAGE: u64 = 1 << 7;
@@ -11,22 +12,22 @@ const WRITE_THROUGH: u64 = 1 << 3;
 
 pub const UNCACHEABLE: u64 = PRESENT | WRITABLE | CACHE_DISABLE | WRITE_THROUGH | NO_EXECUTE;
 pub const NORMAL_MEMORY: u64 = PRESENT | WRITABLE;
-pub const KERNEL_TEXT: u64 = PRESENT; // Executable
-pub const KERNEL_DATA: u64 = PRESENT | WRITABLE | NO_EXECUTE;
+pub const KERNEL_TEXT: u64 = PRESENT; // Executable RX
+pub const KERNEL_DATA: u64 = PRESENT | WRITABLE | NO_EXECUTE; // RW + NX
 
-pub unsafe fn init_paging() {
+pub unsafe fn init_paging(system_table: &SystemTable<Boot>) -> Result<(), &'static str> {
     serial_println!("TUFF-COMMANDER [PAG-OPT]: Initializing Paging (NXE bit enabled)...");
 
     // CPU の NXE (No-Execute Enable) ビットを有効化
     enable_nx_bit();
 
-    let pml4_phys = memory::allocate_page().expect("Failed to allocate PML4");
+    let pml4_phys = memory::allocate_page().ok_or("Failed to allocate PML4")?;
     let pml4 = pml4_phys as *mut u64;
     for i in 0..512 {
         *pml4.add(i) = 0;
     }
 
-    let pdpt_phys = memory::allocate_page().expect("Failed to allocate PDPT");
+    let pdpt_phys = memory::allocate_page().ok_or("Failed to allocate PDPT")?;
     let pdpt = pdpt_phys as *mut u64;
     for i in 0..512 {
         *pdpt.add(i) = 0;
@@ -34,8 +35,13 @@ pub unsafe fn init_paging() {
 
     *pml4.add(0) = pdpt_phys | NORMAL_MEMORY;
 
+    // UEFIメモリマップを取得し、MMIO領域を検出する
+    let mut map_buffer = [0u8; 16384];
+    let bt = system_table.boot_services();
+    let mmap = bt.memory_map(&mut map_buffer).ok();
+
     for pdpt_idx in 0..4 {
-        let pd_phys = memory::allocate_page().expect("Failed to allocate PD");
+        let pd_phys = memory::allocate_page().ok_or("Failed to allocate PD")?;
         let pd = pd_phys as *mut u64;
         for i in 0..512 {
             *pd.add(i) = 0;
@@ -46,15 +52,50 @@ pub unsafe fn init_paging() {
         for pd_idx in 0..512 {
             let phys_addr =
                 (pdpt_idx as u64 * 1024 * 1024 * 1024) + (pd_idx as u64 * 2 * 1024 * 1024);
+            let page_start = phys_addr;
+            let page_end = phys_addr + 2 * 1024 * 1024;
 
-            // QEMU エミュレータ環境での安全な描画のため、MMIO領域も一時的に通常メモリとしてマップ
-            let flags = NORMAL_MEMORY | HUGE_PAGE;
-            *pd.add(pd_idx) = phys_addr | flags;
+            let mut is_mmio_page = false;
+            if let Some(ref descriptors) = mmap {
+                for desc in descriptors.entries() {
+                    let desc_start = desc.phys_start;
+                    let desc_end = desc.phys_start + desc.page_count * 4096;
+                    if page_start < desc_end && page_end > desc_start {
+                        if desc.ty == uefi::table::boot::MemoryType::MMIO
+                            || desc.ty == uefi::table::boot::MemoryType::MMIO_PORT_SPACE
+                        {
+                            is_mmio_page = true;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            let mut flags = PRESENT;
+
+            if is_mmio_page {
+                // MMIO: RW + NX + uncacheable
+                flags |= WRITABLE | NO_EXECUTE | CACHE_DISABLE | WRITE_THROUGH;
+            } else {
+                // To keep boot safe under x86_64-unknown-uefi PE/COFF, we map the first 8MB
+                // (which contains the UEFI loader, UEFI stack, and the kernel binary image)
+                // as executable and writable (no NX).
+                // Conventional memory (heap/allocations) and other pages above 8MB are mapped
+                // as RW + NX (NO_EXECUTE).
+                if page_start < 8 * 1024 * 1024 {
+                    flags |= WRITABLE; // executable by default (no NX)
+                } else {
+                    flags |= WRITABLE | NO_EXECUTE; // RW + NX
+                }
+            }
+
+            *pd.add(pd_idx) = phys_addr | flags | HUGE_PAGE;
         }
     }
 
     asm!("mov cr3, {}", in(reg) pml4_phys);
-    serial_println!("=> Paging: 4GB Identity map active. NXE CPU bit enabled (Boundary PoC).");
+    serial_println!("=> Paging: 4GB NX-divided Identity map active. NXE CPU bit enabled.");
+    Ok(())
 }
 
 unsafe fn enable_nx_bit() {

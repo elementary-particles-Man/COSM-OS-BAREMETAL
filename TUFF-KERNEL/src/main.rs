@@ -85,7 +85,7 @@ fn main(_image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
 
     early_legacy::init_memory(&system_table);
     unsafe {
-        paging::init_paging();
+        paging::init_paging(&system_table).expect("Failed to initialize NX paging");
     }
     zram::init();
 
