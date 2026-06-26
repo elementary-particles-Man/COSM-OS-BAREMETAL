@@ -34,9 +34,10 @@ Privileged OS binary executions (such as `/usr/bin/su` or `sudo`) are treated as
 If any parent process in the current execution chain contains `AI_AGENT`, the effective capability list is capped at the workspace scope. AI-derived processes are denied `NetworkAdminCapability` globally, regardless of the executable's setuid status.
 
 ### Principle 5: Scoped NetMgr Privileges
-The `NetMgr` role is designed strictly for endpoint and network policy management, not as a general kernel-admin role.
-- By default, `NetMgr` is denied low-level kernel mutations such as `ModuleLoad`, `SysctlKernelWrite`, `BpfLoadOrAttach`, `UserNsCreate`, and `NetNsCreate`.
-- Any such exception requires an explicit, cryptographically sealed `KernelCapabilityPolicyScope` grant.
+The `NetMgr` role is designed strictly for endpoint and network policy management, and holds no default `KernelAttackSurfaceOp` permissions.
+- By default, `NetMgr` has no kernel attack surface capabilities (`CapNetAdmin`, namespace creation, XFRM/IPsec, tc pedit, netfilter, raw sockets, etc.).
+- NetMgr can only perform network operations through explicit, scoped `NetworkAdminScoped` policy grants.
+- Low-level kernel mutations such as `ModuleLoad`, `SysctlKernelWrite`, and `BpfLoadOrAttach` can never be granted to `NetMgr` via ordinary network policy grants; they are restricted strictly to `Root` sealed policies with `KernelRootOnly` grants.
 
 ---
 

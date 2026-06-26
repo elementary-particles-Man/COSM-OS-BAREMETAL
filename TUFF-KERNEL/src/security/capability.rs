@@ -110,9 +110,16 @@ pub enum NetworkMode {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KernelCapabilityGrantClass {
+    NetworkAdminScoped,
+    KernelRootOnly,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KernelCapabilityGrant {
     pub subject: ExecutionSubject,
     pub allowed_op: KernelAttackSurfaceOp,
+    pub grant_class: KernelCapabilityGrantClass,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -143,28 +150,36 @@ pub fn decide_kernel_attack_surface_access(
     if let Some(policy_scope) = policy {
         for grant in policy_scope.grants {
             if grant.subject == subject && grant.allowed_op == op {
-                return Ok(());
+                match grant.grant_class {
+                    KernelCapabilityGrantClass::NetworkAdminScoped => {
+                        if subject == ExecutionSubject::NetMgr {
+                            match op {
+                                KernelAttackSurfaceOp::ModuleLoad
+                                | KernelAttackSurfaceOp::SysctlKernelWrite
+                                | KernelAttackSurfaceOp::BpfLoadOrAttach => {
+                                    // NetMgr cannot receive ModuleLoad, SysctlKernelWrite, or BpfLoadOrAttach via ordinary network policy grant
+                                    continue;
+                                }
+                                _ => return Ok(()),
+                            }
+                        }
+                    }
+                    KernelCapabilityGrantClass::KernelRootOnly => {
+                        if subject == ExecutionSubject::Root {
+                            return Ok(());
+                        }
+                    }
+                }
             }
         }
     }
 
     // 3. Fallback role rules:
-    // NetMgr is allowed narrow network-admin operations by default, but denied ModuleLoad, SysctlKernelWrite, BpfLoadOrAttach, UserNsCreate, NetNsCreate.
+    // NetMgr has no default KernelAttackSurfaceOp permissions.
     if subject == ExecutionSubject::NetMgr {
-        match op {
-            KernelAttackSurfaceOp::CapNetAdmin
-            | KernelAttackSurfaceOp::XfrmIpsecConfig
-            | KernelAttackSurfaceOp::NetfilterConfig
-            | KernelAttackSurfaceOp::TcActPeditConfig
-            | KernelAttackSurfaceOp::RawSocket
-            | KernelAttackSurfaceOp::AfPacket
-            | KernelAttackSurfaceOp::PrivilegedNetlinkRouteWrite => {
-                return Ok(());
-            }
-            _ => {
-                return Err("NetMgr denied ModuleLoad, SysctlKernelWrite, UserNsCreate, NetNsCreate, and BpfLoadOrAttach by default");
-            }
-        }
+        return Err(
+            "NetMgr denied kernel attack surface operations by default without explicit policy",
+        );
     }
 
     // Root is denied by default unless explicit root-scoped policy is supplied.
@@ -291,16 +306,31 @@ mod tests {
 
     #[test]
     fn netmgr_may_hold_narrow_network_admin_policy() {
-        // NETMGR holds network admin privilege by default
+        // NetMgr without policy is denied CapNetAdmin by default
         let res = decide_kernel_attack_surface_access(
             KernelAttackSurfaceOp::CapNetAdmin,
             ExecutionSubject::NetMgr,
             &[],
             None,
         );
-        assert!(res.is_ok());
+        assert!(res.is_err());
 
-        // But NETMGR cannot modify TUFF sensitive operations / root policy
+        // NetMgr with explicit policy holds network admin privilege
+        let grant = KernelCapabilityGrant {
+            subject: ExecutionSubject::NetMgr,
+            allowed_op: KernelAttackSurfaceOp::CapNetAdmin,
+            grant_class: KernelCapabilityGrantClass::NetworkAdminScoped,
+        };
+        let policy = KernelCapabilityPolicyScope { grants: &[grant] };
+        let res_with_policy = decide_kernel_attack_surface_access(
+            KernelAttackSurfaceOp::CapNetAdmin,
+            ExecutionSubject::NetMgr,
+            &[],
+            Some(&policy),
+        );
+        assert!(res_with_policy.is_ok());
+
+        // But NetMgr cannot modify TUFF sensitive operations / root policy
         let op = TuffSensitiveOperation::CsePolicyWrite;
         let trust_source = TuffAuthorityRootOfTrust::OsSuSudo;
         let page_cache_state = OsPageCacheUntrustedBoundary {
@@ -388,6 +418,22 @@ mod tests {
     }
 
     #[test]
+    fn netmgr_without_policy_denied_xfrm_netfilter_tc_raw_afpacket() {
+        let ops = [
+            KernelAttackSurfaceOp::XfrmIpsecConfig,
+            KernelAttackSurfaceOp::NetfilterConfig,
+            KernelAttackSurfaceOp::TcActPeditConfig,
+            KernelAttackSurfaceOp::RawSocket,
+            KernelAttackSurfaceOp::AfPacket,
+            KernelAttackSurfaceOp::PrivilegedNetlinkRouteWrite,
+        ];
+        for &op in &ops {
+            let res = decide_kernel_attack_surface_access(op, ExecutionSubject::NetMgr, &[], None);
+            assert!(res.is_err());
+        }
+    }
+
+    #[test]
     fn loopback_only_root_without_policy_does_not_get_kernel_admin() {
         let mode = NetworkMode::LoopbackOnly;
         assert_eq!(mode, NetworkMode::LoopbackOnly);
@@ -432,19 +478,37 @@ mod tests {
     #[test]
     fn ai_parent_chain_denies_even_when_callee_is_netmgr_or_root() {
         let parent_chain = [ExecutionSubject::AiAgent];
+        let grant_netmgr = KernelCapabilityGrant {
+            subject: ExecutionSubject::NetMgr,
+            allowed_op: KernelAttackSurfaceOp::CapNetAdmin,
+            grant_class: KernelCapabilityGrantClass::NetworkAdminScoped,
+        };
+        let policy_netmgr = KernelCapabilityPolicyScope {
+            grants: &[grant_netmgr],
+        };
+
         let res_netmgr = decide_kernel_attack_surface_access(
             KernelAttackSurfaceOp::CapNetAdmin,
             ExecutionSubject::NetMgr,
             &parent_chain,
-            None,
+            Some(&policy_netmgr),
         );
         assert!(res_netmgr.is_err());
+
+        let grant_root = KernelCapabilityGrant {
+            subject: ExecutionSubject::Root,
+            allowed_op: KernelAttackSurfaceOp::CapNetAdmin,
+            grant_class: KernelCapabilityGrantClass::KernelRootOnly,
+        };
+        let policy_root = KernelCapabilityPolicyScope {
+            grants: &[grant_root],
+        };
 
         let res_root = decide_kernel_attack_surface_access(
             KernelAttackSurfaceOp::CapNetAdmin,
             ExecutionSubject::Root,
             &parent_chain,
-            None,
+            Some(&policy_root),
         );
         assert!(res_root.is_err());
     }
@@ -453,13 +517,14 @@ mod tests {
     fn explicit_scoped_netmgr_policy_allows_only_declared_network_ops() {
         let grant = KernelCapabilityGrant {
             subject: ExecutionSubject::NetMgr,
-            allowed_op: KernelAttackSurfaceOp::ModuleLoad,
+            allowed_op: KernelAttackSurfaceOp::XfrmIpsecConfig,
+            grant_class: KernelCapabilityGrantClass::NetworkAdminScoped,
         };
         let policy = KernelCapabilityPolicyScope { grants: &[grant] };
 
         // Allowed with explicit policy
         let res = decide_kernel_attack_surface_access(
-            KernelAttackSurfaceOp::ModuleLoad,
+            KernelAttackSurfaceOp::XfrmIpsecConfig,
             ExecutionSubject::NetMgr,
             &[],
             Some(&policy),
@@ -468,11 +533,35 @@ mod tests {
 
         // Still denied for other undeclared ops
         let res_other = decide_kernel_attack_surface_access(
-            KernelAttackSurfaceOp::SysctlKernelWrite,
+            KernelAttackSurfaceOp::NetfilterConfig,
             ExecutionSubject::NetMgr,
             &[],
             Some(&policy),
         );
         assert!(res_other.is_err());
+    }
+
+    #[test]
+    fn netmgr_policy_cannot_grant_module_load_sysctl_bpf() {
+        let ops = [
+            KernelAttackSurfaceOp::ModuleLoad,
+            KernelAttackSurfaceOp::SysctlKernelWrite,
+            KernelAttackSurfaceOp::BpfLoadOrAttach,
+        ];
+        for &op in &ops {
+            let grant = KernelCapabilityGrant {
+                subject: ExecutionSubject::NetMgr,
+                allowed_op: op,
+                grant_class: KernelCapabilityGrantClass::NetworkAdminScoped,
+            };
+            let policy = KernelCapabilityPolicyScope { grants: &[grant] };
+            let res = decide_kernel_attack_surface_access(
+                op,
+                ExecutionSubject::NetMgr,
+                &[],
+                Some(&policy),
+            );
+            assert!(res.is_err());
+        }
     }
 }
