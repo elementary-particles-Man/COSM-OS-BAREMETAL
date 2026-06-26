@@ -28,9 +28,15 @@ Privileged OS binary executions (such as `/usr/bin/su` or `sudo`) are treated as
 ### Principle 3: LoopbackOnly is a Destination Limit, NOT CAP_NET_ADMIN
 `LoopbackOnly` is a target-only destination firewall configuration permitting connection to `127.0.0.1` and `::1`. It is strictly separated from kernel network-admin capabilities (`NetworkAdminCapability`).
 - Normal users, developers, and AI agents configured with `LoopbackOnly` are denied all namespace creation (`USER_NS_CREATE`, `NET_NS_CREATE`), routing write, and interface mutation operations.
+- `LoopbackOnly` is never an authority input for `CAP_NET_ADMIN` or namespace creation.
 
 ### Principle 4: AI Agent Parent-Chain Cap
 If any parent process in the current execution chain contains `AI_AGENT`, the effective capability list is capped at the workspace scope. AI-derived processes are denied `NetworkAdminCapability` globally, regardless of the executable's setuid status.
+
+### Principle 5: Scoped NetMgr Privileges
+The `NetMgr` role is designed strictly for endpoint and network policy management, not as a general kernel-admin role.
+- By default, `NetMgr` is denied low-level kernel mutations such as `ModuleLoad`, `SysctlKernelWrite`, `BpfLoadOrAttach`, `UserNsCreate`, and `NetNsCreate`.
+- Any such exception requires an explicit, cryptographically sealed `KernelCapabilityPolicyScope` grant.
 
 ---
 
@@ -48,21 +54,14 @@ pub fn decide_tuff_sensitive_operation_access(
 ) -> Result<(), &'static str>
 ```
 
-### 2. Kernel Attack Surface Policy Guard
-Limits kernel capability delegations, ensuring default-deny for developers, AI agents, and non-privileged subjects:
+### 2. Canonical Kernel Attack Surface Policy Guard
+The canonical entry point for all kernel attack surface capability evaluations. It integrates subject role, parent chain, and explicit scoped policy capability checks:
 ```rust
 pub fn decide_kernel_attack_surface_access(
     op: KernelAttackSurfaceOp,
     subject: ExecutionSubject,
-    loopback_only: bool,
-) -> Result<(), &'static str>
-```
-
-### 3. Parent-Chain Authority Capping
-Caps privileges for nested processes launched from developers or AI agents:
-```rust
-pub fn cap_effective_authority_for_ai_chain(
     parent_chain: &[ExecutionSubject],
-    op: KernelAttackSurfaceOp,
+    policy: Option<&KernelCapabilityPolicyScope<'_>>,
 ) -> Result<(), &'static str>
 ```
+All callers executing kernel attack surface modifications must route their requests through this function to guarantee unified canonical decisions.

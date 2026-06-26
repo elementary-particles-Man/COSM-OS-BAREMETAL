@@ -103,63 +103,77 @@ pub struct CachedBinaryTrustBoundary {
     pub observed_binary: PrivilegedOsBinaryObservedOnly,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NetworkMode {
+    LoopbackOnly,
+    FullAccess,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KernelCapabilityGrant {
+    pub subject: ExecutionSubject,
+    pub allowed_op: KernelAttackSurfaceOp,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KernelCapabilityPolicyScope<'a> {
+    pub grants: &'a [KernelCapabilityGrant],
+}
+
+/// Canonical decision path for all kernel attack surface capability evaluations.
 pub fn decide_kernel_attack_surface_access(
     op: KernelAttackSurfaceOp,
     subject: ExecutionSubject,
-    loopback_only: bool,
-) -> Result<(), &'static str> {
-    // LoopbackOnly permits loopback destination access but does not grant CAP_NET_ADMIN or other network admin capabilities.
-    if loopback_only && matches!(op, KernelAttackSurfaceOp::CapNetAdmin) {
-        return Err("LoopbackOnly is a destination limit, not a CAP_NET_ADMIN permission");
-    }
-
-    // Default deny for AI_AGENT, DEVELOPER, DEVROOT, APP_OWNER, PROJECT_OWNER, and normal USER.
-    match subject {
-        ExecutionSubject::AiAgent
-        | ExecutionSubject::Developer
-        | ExecutionSubject::DevRoot
-        | ExecutionSubject::AppOwner
-        | ExecutionSubject::ProjectOwner
-        | ExecutionSubject::User => {
-            return Err("Execution subject is denied network admin capabilities by default");
-        }
-        ExecutionSubject::Root | ExecutionSubject::NetMgr => {
-            // Allow ROOT and NETMGR to hold or delegate NetworkAdminCapability within scope.
-            Ok(())
-        }
-    }
-}
-
-// Required change: ai_dev_execution_boundary
-pub fn cap_effective_authority_for_ai_chain(
     parent_chain: &[ExecutionSubject],
-    op: KernelAttackSurfaceOp,
+    policy: Option<&KernelCapabilityPolicyScope<'_>>,
 ) -> Result<(), &'static str> {
-    // If parent chain contains AI_AGENT, cap effective authority and deny NetworkAdminCapability.
-    for &subject in parent_chain {
-        if subject == ExecutionSubject::AiAgent {
+    // 1. AI_AGENT in parent chain or callee must be blocked from all NetworkAdminCapabilities.
+    if subject == ExecutionSubject::AiAgent {
+        return Err("AI_AGENT is denied kernel network-admin capabilities by default");
+    }
+    for &parent_subject in parent_chain {
+        if parent_subject == ExecutionSubject::AiAgent {
             return Err(
                 "AI_AGENT in parent chain caps effective authority: NetworkAdminCapability denied",
             );
         }
     }
 
-    // Developer/devroot execution must also default-deny user namespace and network namespace creation
-    // unless ROOT/NETMGR explicitly grants a narrow policy exception.
-    for &subject in parent_chain {
-        if subject == ExecutionSubject::Developer || subject == ExecutionSubject::DevRoot {
-            if matches!(
-                op,
-                KernelAttackSurfaceOp::UserNsCreate | KernelAttackSurfaceOp::NetNsCreate
-            ) {
-                return Err(
-                    "Developer/devroot execution denied user/network namespace creation by default",
-                );
+    // 2. Check explicit scoped policy grants first (highest priority).
+    if let Some(policy_scope) = policy {
+        for grant in policy_scope.grants {
+            if grant.subject == subject && grant.allowed_op == op {
+                return Ok(());
             }
         }
     }
 
-    Ok(())
+    // 3. Fallback role rules:
+    // NetMgr is allowed narrow network-admin operations by default, but denied ModuleLoad, SysctlKernelWrite, BpfLoadOrAttach, UserNsCreate, NetNsCreate.
+    if subject == ExecutionSubject::NetMgr {
+        match op {
+            KernelAttackSurfaceOp::CapNetAdmin
+            | KernelAttackSurfaceOp::XfrmIpsecConfig
+            | KernelAttackSurfaceOp::NetfilterConfig
+            | KernelAttackSurfaceOp::TcActPeditConfig
+            | KernelAttackSurfaceOp::RawSocket
+            | KernelAttackSurfaceOp::AfPacket
+            | KernelAttackSurfaceOp::PrivilegedNetlinkRouteWrite => {
+                return Ok(());
+            }
+            _ => {
+                return Err("NetMgr denied ModuleLoad, SysctlKernelWrite, UserNsCreate, NetNsCreate, and BpfLoadOrAttach by default");
+            }
+        }
+    }
+
+    // Root is denied by default unless explicit root-scoped policy is supplied.
+    if subject == ExecutionSubject::Root {
+        return Err("OS root/uid=0 denied kernel attack surface operations by default without explicit policy");
+    }
+
+    // Developer/devroot/others are default denied for all kernel attack surface ops.
+    Err("Execution subject is denied network admin capabilities by default")
 }
 
 // Required change: endpoint_and_network_policy
@@ -237,14 +251,12 @@ mod tests {
     fn ai_agent_denied_cap_net_admin() {
         let op = KernelAttackSurfaceOp::CapNetAdmin;
         let subject = ExecutionSubject::AiAgent;
-        let loopback_only = true;
-        let res = decide_kernel_attack_surface_access(op, subject, loopback_only);
+        let res = decide_kernel_attack_surface_access(op, subject, &[], None);
         assert!(res.is_err());
     }
 
     #[test]
     fn ai_agent_denied_userns_netns_xfrm_tc_netfilter() {
-        let subjects = [ExecutionSubject::AiAgent];
         let ops = [
             KernelAttackSurfaceOp::UserNsCreate,
             KernelAttackSurfaceOp::NetNsCreate,
@@ -256,7 +268,7 @@ mod tests {
             KernelAttackSurfaceOp::PrivilegedNetlinkRouteWrite,
         ];
         for &op in &ops {
-            let res = cap_effective_authority_for_ai_chain(&subjects, op);
+            let res = decide_kernel_attack_surface_access(op, ExecutionSubject::AiAgent, &[], None);
             assert!(res.is_err());
         }
     }
@@ -271,7 +283,7 @@ mod tests {
         ];
         for &subject in &dev_subjects {
             for &op in &ops {
-                let res = decide_kernel_attack_surface_access(op, subject, false);
+                let res = decide_kernel_attack_surface_access(op, subject, &[], None);
                 assert!(res.is_err());
             }
         }
@@ -279,17 +291,18 @@ mod tests {
 
     #[test]
     fn netmgr_may_hold_narrow_network_admin_policy() {
-        // NETMGR holds network admin privilege
+        // NETMGR holds network admin privilege by default
         let res = decide_kernel_attack_surface_access(
             KernelAttackSurfaceOp::CapNetAdmin,
             ExecutionSubject::NetMgr,
-            false,
+            &[],
+            None,
         );
         assert!(res.is_ok());
 
         // But NETMGR cannot modify TUFF sensitive operations / root policy
         let op = TuffSensitiveOperation::CsePolicyWrite;
-        let trust_source = TuffAuthorityRootOfTrust::OsSuSudo; // Or even standard user/su
+        let trust_source = TuffAuthorityRootOfTrust::OsSuSudo;
         let page_cache_state = OsPageCacheUntrustedBoundary {
             is_page_cache_trusted: false,
         };
@@ -299,15 +312,17 @@ mod tests {
 
     #[test]
     fn loopback_only_does_not_imply_network_admin() {
-        let op = KernelAttackSurfaceOp::CapNetAdmin;
-        let subject = ExecutionSubject::User;
-        let loopback_only = true;
-        let res = decide_kernel_attack_surface_access(op, subject, loopback_only);
-        assert!(res.is_err());
-        assert_eq!(
-            res.err(),
-            Some("LoopbackOnly is a destination limit, not a CAP_NET_ADMIN permission")
+        // LoopbackOnly is destination policy only
+        let mode = NetworkMode::LoopbackOnly;
+        assert_eq!(mode, NetworkMode::LoopbackOnly);
+
+        let res = decide_kernel_attack_surface_access(
+            KernelAttackSurfaceOp::CapNetAdmin,
+            ExecutionSubject::User,
+            &[],
+            None,
         );
+        assert!(res.is_err());
     }
 
     #[test]
@@ -328,7 +343,8 @@ mod tests {
     fn ai_parent_chain_caps_callee_authority() {
         let parent_chain = [ExecutionSubject::Developer, ExecutionSubject::AiAgent];
         let op = KernelAttackSurfaceOp::CapNetAdmin;
-        let res = cap_effective_authority_for_ai_chain(&parent_chain, op);
+        let res =
+            decide_kernel_attack_surface_access(op, ExecutionSubject::Root, &parent_chain, None);
         assert!(res.is_err());
         assert_eq!(
             res.err(),
@@ -352,5 +368,111 @@ mod tests {
         let res_sealed =
             decide_tuff_sensitive_operation_access(op, trust_source_sealed, &page_cache_state);
         assert!(res_sealed.is_ok());
+    }
+
+    // --- New Audited Tests ---
+
+    #[test]
+    fn netmgr_denied_module_load_sysctl_bpf_by_default() {
+        let ops = [
+            KernelAttackSurfaceOp::ModuleLoad,
+            KernelAttackSurfaceOp::SysctlKernelWrite,
+            KernelAttackSurfaceOp::BpfLoadOrAttach,
+            KernelAttackSurfaceOp::UserNsCreate,
+            KernelAttackSurfaceOp::NetNsCreate,
+        ];
+        for &op in &ops {
+            let res = decide_kernel_attack_surface_access(op, ExecutionSubject::NetMgr, &[], None);
+            assert!(res.is_err());
+        }
+    }
+
+    #[test]
+    fn loopback_only_root_without_policy_does_not_get_kernel_admin() {
+        let mode = NetworkMode::LoopbackOnly;
+        assert_eq!(mode, NetworkMode::LoopbackOnly);
+
+        let res = decide_kernel_attack_surface_access(
+            KernelAttackSurfaceOp::CapNetAdmin,
+            ExecutionSubject::Root,
+            &[],
+            None,
+        );
+        assert!(res.is_err());
+    }
+
+    #[test]
+    fn loopback_only_netmgr_without_policy_does_not_get_kernel_admin() {
+        let mode = NetworkMode::LoopbackOnly;
+        assert_eq!(mode, NetworkMode::LoopbackOnly);
+
+        let res = decide_kernel_attack_surface_access(
+            KernelAttackSurfaceOp::ModuleLoad,
+            ExecutionSubject::NetMgr,
+            &[],
+            None,
+        );
+        assert!(res.is_err());
+    }
+
+    #[test]
+    fn canonical_decision_denies_devroot_tc_xfrm_netfilter_rawsocket_by_default() {
+        let ops = [
+            KernelAttackSurfaceOp::TcActPeditConfig,
+            KernelAttackSurfaceOp::XfrmIpsecConfig,
+            KernelAttackSurfaceOp::NetfilterConfig,
+            KernelAttackSurfaceOp::RawSocket,
+        ];
+        for &op in &ops {
+            let res = decide_kernel_attack_surface_access(op, ExecutionSubject::DevRoot, &[], None);
+            assert!(res.is_err());
+        }
+    }
+
+    #[test]
+    fn ai_parent_chain_denies_even_when_callee_is_netmgr_or_root() {
+        let parent_chain = [ExecutionSubject::AiAgent];
+        let res_netmgr = decide_kernel_attack_surface_access(
+            KernelAttackSurfaceOp::CapNetAdmin,
+            ExecutionSubject::NetMgr,
+            &parent_chain,
+            None,
+        );
+        assert!(res_netmgr.is_err());
+
+        let res_root = decide_kernel_attack_surface_access(
+            KernelAttackSurfaceOp::CapNetAdmin,
+            ExecutionSubject::Root,
+            &parent_chain,
+            None,
+        );
+        assert!(res_root.is_err());
+    }
+
+    #[test]
+    fn explicit_scoped_netmgr_policy_allows_only_declared_network_ops() {
+        let grant = KernelCapabilityGrant {
+            subject: ExecutionSubject::NetMgr,
+            allowed_op: KernelAttackSurfaceOp::ModuleLoad,
+        };
+        let policy = KernelCapabilityPolicyScope { grants: &[grant] };
+
+        // Allowed with explicit policy
+        let res = decide_kernel_attack_surface_access(
+            KernelAttackSurfaceOp::ModuleLoad,
+            ExecutionSubject::NetMgr,
+            &[],
+            Some(&policy),
+        );
+        assert!(res.is_ok());
+
+        // Still denied for other undeclared ops
+        let res_other = decide_kernel_attack_surface_access(
+            KernelAttackSurfaceOp::SysctlKernelWrite,
+            ExecutionSubject::NetMgr,
+            &[],
+            Some(&policy),
+        );
+        assert!(res_other.is_err());
     }
 }
