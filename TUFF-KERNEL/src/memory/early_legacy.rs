@@ -5,6 +5,7 @@ const PAGE_SIZE: u64 = 4096;
 const DESIRED_HEAP_SIZE: u64 = 32 * 1024 * 1024;
 const MIN_HEAP_SIZE: u64 = 4 * 1024 * 1024;
 
+#[cfg(not(test))]
 #[global_allocator]
 static ALLOCATOR: LockedHeap = LockedHeap::empty();
 
@@ -71,6 +72,7 @@ pub fn init_memory(boot_info: &BootInfo) {
             end_phys_addr: largest_region_start + region_size,
         });
 
+        #[cfg(not(test))]
         ALLOCATOR
             .lock()
             .init(largest_region_start as *mut u8, heap_size as usize);

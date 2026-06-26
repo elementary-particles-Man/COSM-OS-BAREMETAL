@@ -251,6 +251,7 @@ async fn async_cpu_fallback_task() {
     }
 }
 
+#[cfg(not(test))]
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo) -> ! {
     serial_println!("\n[!!!] TUFF-KERNEL SOVEREIGN PANIC [!!!]");
