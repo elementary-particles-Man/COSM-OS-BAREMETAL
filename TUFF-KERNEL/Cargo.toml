@@ -24,3 +24,17 @@ codegen-units = 1
 opt-level = 3
 incremental = false
 debug = false
+
+[features]
+default = []
+legacy-poc = []
+
+[[bin]]
+name = "tuff-kernel"
+path = "src/main.rs"
+test = false
+bench = false
+
+[lib]
+test = false
+bench = false

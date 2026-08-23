@@ -17,12 +17,12 @@ static mut PMM: Option<PhysicalMemoryManager> = None;
 
 use crate::boot::boot_info::BootInfo;
 
-pub fn init_memory(boot_info: &BootInfo) {
+pub fn init_memory(boot_info: &BootInfo) -> Result<(), &'static str> {
     serial_println!("TUFF-COMMANDER [MEM-02]: Asserting Sovereignty over Memory...");
 
     if !boot_info.memory_map_captured || boot_info.memory_map_addr == 0 {
         serial_println!("=> PMM: FATAL: Captured memory map is missing or invalid!");
-        return;
+        return Err("Memory map is missing or invalid");
     }
 
     let descriptors = unsafe {
@@ -44,7 +44,7 @@ pub fn init_memory(boot_info: &BootInfo) {
 
     if largest_region_pages == 0 {
         serial_println!("=> PMM: FATAL: No conventional memory found in captured map!");
-        return;
+        return Err("No conventional memory found");
     }
 
     let region_size = largest_region_pages.saturating_mul(PAGE_SIZE);
@@ -55,7 +55,7 @@ pub fn init_memory(boot_info: &BootInfo) {
             "=> PMM: FATAL: Largest conventional region too small: {} bytes",
             region_size
         );
-        return;
+        return Err("Largest conventional region too small");
     }
 
     serial_println!(
@@ -84,6 +84,7 @@ pub fn init_memory(boot_info: &BootInfo) {
         "=> Heap: {} MB Sovereign Heap established.",
         heap_size / (1024 * 1024)
     );
+    Ok(())
 }
 
 pub fn allocate_page() -> Option<u64> {
