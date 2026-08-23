@@ -17,10 +17,8 @@ fn fatal_halt(reason: &str) -> ! {
 pub fn enter(boot_info: &BootInfo) -> ! {
     serial_println!("TUFF-KERNEL: Entering canonical kernel runtime...");
 
-    // 1. Security boundary check
     kernel_security::assert_secret_fd_boundary_sealed();
 
-    // 2. BootInfo invariant validation (fail-closed)
     if !boot_info.boot_services_exited {
         fatal_halt("boot_services_exited is false.");
     }
@@ -58,31 +56,33 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         fatal_halt("kernel image address space overflow");
     }
 
-    // 3. canonical frame allocator init
     let stats = match FRAME_ALLOCATOR.lock().init(boot_info) {
         Ok(stats) => stats,
         Err(e) => fatal_halt(e),
     };
     serial_println!("TUFF-MEM [FRAME-ALLOC]: Initialization successful.");
-    serial_println!(
-        "=> CONVENTIONAL total frames: {}",
-        stats.conventional_total_frames
-    );
-    serial_println!("=> Usable frames (<4GiB): {}", stats.usable_frames_under_4g);
-    serial_println!(
-        "=> Deferred frames (>=4GiB): {}",
-        stats.deferred_frames_above_4g
-    );
 
-    // 4. canonical paging init
-    unsafe {
-        if let Err(e) = paging::init_paging(boot_info) {
-            fatal_halt(e);
+    let paging_info = unsafe {
+        match paging::init_paging(boot_info) {
+            Ok(info) => info,
+            Err(e) => fatal_halt(e),
         }
-    }
-    serial_println!("TUFF-MEM [PAGING]: Page-table allocation and identity map established.");
+    };
 
-    // 5. canonical heap init
+    let activated = match FRAME_ALLOCATOR.lock().activate_extended_memory() {
+        Ok(frames) => frames,
+        Err(e) => fatal_halt(e),
+    };
+    let final_stats = FRAME_ALLOCATOR.lock().get_stats();
+
+    serial_println!("=> Bootstrap frames (<4GiB): {}", stats.bootstrap_frames_under_4g);
+    serial_println!("=> Extended frames (>=4GiB): {}", stats.extended_frames_above_4g);
+    serial_println!("=> Mapped 2MiB leaves: {}", paging_info.mapped_2mib_leaves);
+    serial_println!("=> Page-table frames allocated: {}", paging_info.page_table_frames);
+    serial_println!("=> Highest mapped physical end: 0x{:x}", paging_info.highest_mapped_phys_end);
+    serial_println!("=> Extended frames activated: {}", activated);
+    serial_println!("=> Active usable frames: {}", final_stats.active_usable_frames);
+
     let heap_info = match heap::init() {
         Ok(info) => info,
         Err(e) => fatal_halt(e),
@@ -94,13 +94,11 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         heap_info.size / (1024 * 1024)
     );
 
-    // 6. CPU feature detection and permitted SIMD state setup
     let features = cpu::detect();
     cpu::log_features(&features);
     cpu::enable_simd(&features);
     simd::dispatch::SimdDispatch::init(&features);
 
-    // 7. GDT / IDT / interrupt foundation
     serial_println!("TUFF-KERNEL: Asserting absolute control over CPU (GDT/IDT)...");
     gdt::init();
     interrupts::init_idt();
@@ -110,10 +108,8 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         pics.write_masks(0xFE, 0xFF);
     }
 
-    // 8. scheduler/executor foundation
     let mut executor = Executor::new();
 
-    // 9. idle/halt
     serial_println!("TUFF-KERNEL: Sovereign Executive Stable. Releasing Interrupt Seals...");
     x86_64::instructions::interrupts::enable();
     serial_println!("TUFF-KERNEL: OS Tick Active. Entering Async Executor loop.");

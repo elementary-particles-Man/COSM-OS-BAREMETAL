@@ -3,6 +3,7 @@ use spin::Mutex;
 use uefi::table::boot::MemoryType;
 
 pub const PAGE_SIZE: u64 = 4096;
+const BOUNDARY_FRAME: u64 = 1048576; // 4GiB / 4096
 
 #[derive(Debug, Clone, Copy)]
 pub struct MemoryRegion {
@@ -20,10 +21,12 @@ impl MemoryRegion {
     }
 }
 
+#[derive(Clone, Copy)]
 pub struct FrameAllocatorStats {
     pub conventional_total_frames: u64,
-    pub usable_frames_under_4g: u64,
-    pub deferred_frames_above_4g: u64,
+    pub bootstrap_frames_under_4g: u64,
+    pub extended_frames_above_4g: u64,
+    pub active_usable_frames: u64,
 }
 
 pub struct CanonicalFrameAllocator {
@@ -33,6 +36,7 @@ pub struct CanonicalFrameAllocator {
     next_free_frame: u64,
     stats: FrameAllocatorStats,
     initialized: bool,
+    extended_activated: bool,
 }
 
 impl CanonicalFrameAllocator {
@@ -47,10 +51,12 @@ impl CanonicalFrameAllocator {
             next_free_frame: 0,
             stats: FrameAllocatorStats {
                 conventional_total_frames: 0,
-                usable_frames_under_4g: 0,
-                deferred_frames_above_4g: 0,
+                bootstrap_frames_under_4g: 0,
+                extended_frames_above_4g: 0,
+                active_usable_frames: 0,
             },
             initialized: false,
+            extended_activated: false,
         }
     }
 
@@ -80,8 +86,8 @@ impl CanonicalFrameAllocator {
             )
         };
 
-        let mut usable_under_4g = 0;
-        let mut deferred_above_4g = 0;
+        let mut bootstrap_under_4g = 0;
+        let mut extended_above_4g = 0;
         let mut total_conventional: u64 = 0;
         let mut reg_count = 0;
 
@@ -107,24 +113,22 @@ impl CanonicalFrameAllocator {
                 let overlaps = start_frame < kernel_end_frame && end_frame > kernel_start_frame;
 
                 if overlaps {
-                    // Part before kernel
                     if start_frame < kernel_start_frame {
                         self.add_region(
                             start_frame,
                             kernel_start_frame,
                             &mut reg_count,
-                            &mut usable_under_4g,
-                            &mut deferred_above_4g,
+                            &mut bootstrap_under_4g,
+                            &mut extended_above_4g,
                         )?;
                     }
-                    // Part after kernel
                     if end_frame > kernel_end_frame {
                         self.add_region(
                             kernel_end_frame,
                             end_frame,
                             &mut reg_count,
-                            &mut usable_under_4g,
-                            &mut deferred_above_4g,
+                            &mut bootstrap_under_4g,
+                            &mut extended_above_4g,
                         )?;
                     }
                 } else {
@@ -132,13 +136,14 @@ impl CanonicalFrameAllocator {
                         start_frame,
                         end_frame,
                         &mut reg_count,
-                        &mut usable_under_4g,
-                        &mut deferred_above_4g,
+                        &mut bootstrap_under_4g,
+                        &mut extended_above_4g,
                     )?;
                 }
             }
         }
 
+        self.regions[0..reg_count].sort_unstable_by_key(|r| r.start_frame);
         self.region_count = reg_count;
         if self.region_count > 0 {
             self.next_free_frame = self.regions[0].start_frame;
@@ -146,17 +151,14 @@ impl CanonicalFrameAllocator {
 
         self.stats = FrameAllocatorStats {
             conventional_total_frames: total_conventional,
-            usable_frames_under_4g: usable_under_4g,
-            deferred_frames_above_4g: deferred_above_4g,
+            bootstrap_frames_under_4g: bootstrap_under_4g,
+            extended_frames_above_4g: extended_above_4g,
+            active_usable_frames: bootstrap_under_4g,
         };
 
         self.initialized = true;
 
-        Ok(FrameAllocatorStats {
-            conventional_total_frames: total_conventional,
-            usable_frames_under_4g: usable_under_4g,
-            deferred_frames_above_4g: deferred_above_4g,
-        })
+        Ok(self.stats)
     }
 
     fn add_region(
@@ -164,17 +166,14 @@ impl CanonicalFrameAllocator {
         start_frame: u64,
         end_frame: u64,
         reg_count: &mut usize,
-        usable_under_4g: &mut u64,
-        deferred_above_4g: &mut u64,
+        bootstrap_under_4g: &mut u64,
+        extended_above_4g: &mut u64,
     ) -> Result<(), &'static str> {
         if start_frame >= end_frame {
             return Ok(());
         }
 
-        // 4GiB boundary is frame 1048576 (4 * 1024 * 1024 * 1024 / 4096)
-        let boundary = 1048576;
-
-        if end_frame <= boundary {
+        if end_frame <= BOUNDARY_FRAME {
             if *reg_count >= self.regions.len() {
                 return Err("Frame allocator region table overflow");
             }
@@ -183,19 +182,19 @@ impl CanonicalFrameAllocator {
                 end_frame,
             };
             *reg_count += 1;
-            let region_size = end_frame
-                .checked_sub(start_frame)
-                .ok_or("Underflow in region size")?;
-            *usable_under_4g = usable_under_4g
-                .checked_add(region_size)
-                .ok_or("Usable frames overflow")?;
-        } else if start_frame >= boundary {
-            let region_size = end_frame
-                .checked_sub(start_frame)
-                .ok_or("Underflow in region size")?;
-            *deferred_above_4g = deferred_above_4g
-                .checked_add(region_size)
-                .ok_or("Deferred frames overflow")?;
+            let region_size = end_frame.checked_sub(start_frame).ok_or("Underflow in region size")?;
+            *bootstrap_under_4g = bootstrap_under_4g.checked_add(region_size).ok_or("Usable frames overflow")?;
+        } else if start_frame >= BOUNDARY_FRAME {
+            if *reg_count >= self.regions.len() {
+                return Err("Frame allocator region table overflow");
+            }
+            self.regions[*reg_count] = MemoryRegion {
+                start_frame,
+                end_frame,
+            };
+            *reg_count += 1;
+            let region_size = end_frame.checked_sub(start_frame).ok_or("Underflow in region size")?;
+            *extended_above_4g = extended_above_4g.checked_add(region_size).ok_or("Extended frames overflow")?;
         } else {
             // crosses boundary
             if *reg_count >= self.regions.len() {
@@ -203,24 +202,39 @@ impl CanonicalFrameAllocator {
             }
             self.regions[*reg_count] = MemoryRegion {
                 start_frame,
-                end_frame: boundary,
+                end_frame: BOUNDARY_FRAME,
             };
             *reg_count += 1;
-            let usable_size = boundary
-                .checked_sub(start_frame)
-                .ok_or("Underflow in usable size")?;
-            *usable_under_4g = usable_under_4g
-                .checked_add(usable_size)
-                .ok_or("Usable frames overflow")?;
-
-            let deferred_size = end_frame
-                .checked_sub(boundary)
-                .ok_or("Underflow in deferred size")?;
-            *deferred_above_4g = deferred_above_4g
-                .checked_add(deferred_size)
-                .ok_or("Deferred frames overflow")?;
+            let usable_size = BOUNDARY_FRAME.checked_sub(start_frame).ok_or("Underflow in usable size")?;
+            *bootstrap_under_4g = bootstrap_under_4g.checked_add(usable_size).ok_or("Usable frames overflow")?;
+            
+            if *reg_count >= self.regions.len() {
+                return Err("Frame allocator region table overflow");
+            }
+            self.regions[*reg_count] = MemoryRegion {
+                start_frame: BOUNDARY_FRAME,
+                end_frame,
+            };
+            *reg_count += 1;
+            let extended_size = end_frame.checked_sub(BOUNDARY_FRAME).ok_or("Underflow in extended size")?;
+            *extended_above_4g = extended_above_4g.checked_add(extended_size).ok_or("Extended frames overflow")?;
         }
         Ok(())
+    }
+
+    pub fn activate_extended_memory(&mut self) -> Result<u64, &'static str> {
+        if !self.initialized {
+            return Err("Cannot activate extended memory before initialization");
+        }
+        if self.extended_activated {
+            return Err("Extended memory is already activated");
+        }
+        self.extended_activated = true;
+        self.stats.active_usable_frames = self.stats
+            .active_usable_frames
+            .checked_add(self.stats.extended_frames_above_4g)
+            .ok_or("Overflow when activating extended memory")?;
+        Ok(self.stats.extended_frames_above_4g)
     }
 
     pub fn allocate_frame(&mut self) -> Option<u64> {
@@ -230,14 +244,24 @@ impl CanonicalFrameAllocator {
 
         while self.current_region < self.region_count {
             let region = &self.regions[self.current_region];
-            if self.next_free_frame < region.end_frame {
+            
+            let effective_end_frame = if !self.extended_activated && region.end_frame > BOUNDARY_FRAME {
+                BOUNDARY_FRAME
+            } else {
+                region.end_frame
+            };
+
+            if self.next_free_frame < effective_end_frame {
                 let frame = self.next_free_frame;
                 self.next_free_frame = self.next_free_frame.checked_add(1)?;
                 if frame == 0 {
-                    continue; // Never allocate physical address 0
+                    continue;
                 }
                 return frame.checked_mul(PAGE_SIZE);
             } else {
+                if !self.extended_activated && region.end_frame > BOUNDARY_FRAME && self.next_free_frame >= BOUNDARY_FRAME {
+                    return None;
+                }
                 self.current_region += 1;
                 if self.current_region < self.region_count {
                     self.next_free_frame = self.regions[self.current_region].start_frame;
@@ -254,17 +278,27 @@ impl CanonicalFrameAllocator {
 
         while self.current_region < self.region_count {
             let region = &self.regions[self.current_region];
-            // Ensure we don't start at physical address 0 for contiguous allocations
+            
+            let effective_end_frame = if !self.extended_activated && region.end_frame > BOUNDARY_FRAME {
+                BOUNDARY_FRAME
+            } else {
+                region.end_frame
+            };
+
             if self.next_free_frame == 0 {
                 self.next_free_frame = 1;
             }
-            if region.end_frame >= self.next_free_frame
-                && region.end_frame.checked_sub(self.next_free_frame)? >= num_frames
+            if effective_end_frame >= self.next_free_frame
+                && effective_end_frame.checked_sub(self.next_free_frame)? >= num_frames
             {
                 let start_frame = self.next_free_frame;
                 self.next_free_frame = self.next_free_frame.checked_add(num_frames)?;
                 return start_frame.checked_mul(PAGE_SIZE);
             } else {
+                if !self.extended_activated && region.end_frame > BOUNDARY_FRAME {
+                    // Contiguous allocation failed because of boundary. Wait for activation.
+                    return None;
+                }
                 self.current_region += 1;
                 if self.current_region < self.region_count {
                     self.next_free_frame = self.regions[self.current_region].start_frame;
@@ -272,6 +306,10 @@ impl CanonicalFrameAllocator {
             }
         }
         None
+    }
+    
+    pub fn get_stats(&self) -> FrameAllocatorStats {
+        self.stats
     }
 }
 
