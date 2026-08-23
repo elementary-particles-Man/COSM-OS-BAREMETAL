@@ -1,4 +1,5 @@
 use super::frame_allocator::{FRAME_ALLOCATOR, PAGE_SIZE};
+use core::sync::atomic::{AtomicBool, Ordering};
 use linked_list_allocator::LockedHeap;
 
 pub const DESIRED_HEAP_SIZE: u64 = 32 * 1024 * 1024;
@@ -12,13 +13,11 @@ pub struct HeapInfo {
     pub size: u64,
 }
 
-static mut HEAP_INITIALIZED: bool = false;
+static HEAP_INITIALIZED: AtomicBool = AtomicBool::new(false);
 
 pub fn init() -> Result<HeapInfo, &'static str> {
-    unsafe {
-        if HEAP_INITIALIZED {
-            return Err("Heap already initialized");
-        }
+    if HEAP_INITIALIZED.swap(true, Ordering::SeqCst) {
+        return Err("Heap already initialized");
     }
 
     let mut frame_allocator = FRAME_ALLOCATOR.lock();
@@ -38,13 +37,14 @@ pub fn init() -> Result<HeapInfo, &'static str> {
     if let Some(addr) = heap_addr {
         unsafe {
             ALLOCATOR.lock().init(addr as *mut u8, target_size as usize);
-            HEAP_INITIALIZED = true;
         }
         Ok(HeapInfo {
             start_addr: addr,
             size: target_size,
         })
     } else {
+        // Reset state so it can be retried if this was somehow a transient error
+        HEAP_INITIALIZED.store(false, Ordering::SeqCst);
         Err("Failed to allocate contiguous frames for heap")
     }
 }

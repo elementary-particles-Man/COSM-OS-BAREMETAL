@@ -2,7 +2,7 @@
 #[repr(C)]
 #[derive(Debug)]
 pub struct BootInfo {
-    /// UEFI memory map physical address. Zero means smoke-boot only.
+    /// ExitBootServices後にkernel-owned copyとして確定したfinal UEFI memory map
     pub memory_map_addr: u64,
     /// UEFI memory map descriptor entry count (not byte size).
     pub memory_map_entry_count: u64,

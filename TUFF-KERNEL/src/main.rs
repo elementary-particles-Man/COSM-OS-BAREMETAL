@@ -36,11 +36,6 @@ fn main(image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
     _k_boot_info.boot_services_exited = false;
     serial_println!("TUFF-BOOT: Kernel-owned BootInfo boundary initialized (SKELETON).");
 
-    // Copy/capture the UEFI memory map and framebuffer before exiting boot services.
-    static mut BOOT_MEMORY_MAP_BUF: [u64; 4096] = [0u64; 4096];
-    static mut BOOT_MEMORY_MAP: [core::mem::MaybeUninit<uefi::table::boot::MemoryDescriptor>; 512] =
-        [core::mem::MaybeUninit::uninit(); 512];
-
     let bt = system_table.boot_services();
     if let Ok(handle) = bt.get_handle_for_protocol::<uefi::proto::console::gop::GraphicsOutput>() {
         if let Ok(mut gop) =
@@ -72,46 +67,49 @@ fn main(image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
         );
     } else {
         serial_println!("TUFF-BOOT: FATAL: Failed to open LoadedImage protocol on image handle.");
-        serial_println!("TUFF-BOOT: WARNING: Strict kernel image NX partitioning is disabled (fallback mode active).");
-    }
-
-    serial_println!("TUFF-BOOT: Attempting to exit UEFI Boot Services...");
-    let mmap_buf = unsafe {
-        core::slice::from_raw_parts_mut(
-            BOOT_MEMORY_MAP_BUF.as_mut_ptr() as *mut u8,
-            BOOT_MEMORY_MAP_BUF.len() * core::mem::size_of::<u64>(),
-        )
-    };
-    if let Ok(mmap) = bt.memory_map(mmap_buf) {
-        let mut count = 0;
-        for (i, desc) in mmap.entries().enumerate() {
-            if i < 512 {
-                unsafe {
-                    BOOT_MEMORY_MAP[i].write(*desc);
-                }
-                count += 1;
+        loop {
+            unsafe {
+                core::arch::asm!("cli; hlt");
             }
         }
-        _k_boot_info.memory_map_addr = unsafe { BOOT_MEMORY_MAP.as_ptr() as u64 };
-        _k_boot_info.memory_map_entry_count = count as u64;
-        _k_boot_info.memory_map_captured = true;
-        serial_println!(
-            "TUFF-BOOT: Memory map captured ({} descriptors copied to static buffer)",
-            count
-        );
-    } else {
-        serial_println!("TUFF-BOOT: ERROR: Failed to capture memory map.");
     }
 
-    let exit_success = true;
-    if exit_success {
-        let (_runtime_system_table, _mmap) = system_table.exit_boot_services();
-        serial_println!("TUFF-BOOT: Successfully exited UEFI Boot Services.");
-        _k_boot_info.boot_services_exited = true;
-    } else {
-        serial_println!("TUFF-BOOT: WARNING: exit_boot_services skipped (SMOKE FALLBACK MODE).");
-        _k_boot_info.boot_services_exited = false;
+    const MAX_DESCRIPTORS: usize = 1024;
+    static mut BOOT_MEMORY_MAP: [core::mem::MaybeUninit<uefi::table::boot::MemoryDescriptor>;
+        MAX_DESCRIPTORS] = [core::mem::MaybeUninit::uninit(); MAX_DESCRIPTORS];
+
+    serial_println!("TUFF-BOOT: Attempting to exit UEFI Boot Services...");
+    let (_runtime_system_table, mmap) = system_table.exit_boot_services();
+    serial_println!("TUFF-BOOT: Successfully exited UEFI Boot Services.");
+
+    let mut count = 0;
+    for desc in mmap.entries() {
+        if count >= MAX_DESCRIPTORS {
+            serial_println!(
+                "TUFF-BOOT: FATAL: Memory map exceeds maximum descriptor capacity of {}.",
+                MAX_DESCRIPTORS
+            );
+            loop {
+                unsafe {
+                    core::arch::asm!("cli; hlt");
+                }
+            }
+        }
+        unsafe {
+            BOOT_MEMORY_MAP[count].write(*desc);
+        }
+        count += 1;
     }
+
+    _k_boot_info.memory_map_addr = unsafe { BOOT_MEMORY_MAP.as_ptr() as u64 };
+    _k_boot_info.memory_map_entry_count = count as u64;
+    _k_boot_info.memory_map_captured = true;
+    _k_boot_info.boot_services_exited = true;
+
+    serial_println!(
+        "TUFF-BOOT: Final memory map captured ({} descriptors copied to static buffer)",
+        count
+    );
 
     x86_64::instructions::interrupts::disable();
 
