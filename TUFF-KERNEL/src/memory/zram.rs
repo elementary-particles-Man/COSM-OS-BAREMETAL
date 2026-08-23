@@ -1,17 +1,6 @@
-/// ZRAM: 圧縮メモリブロックデバイスの実装
-use super::heap::HeapState;
-use super::paging::PagingState;
-
 pub struct ZramDevice {
     size: usize,
     capacity: usize,
-    // compressed_pages: BTreeMap<PageId, CompressedPage>, // Heap allocator required
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub enum ZramAvailability {
-    BlockedUntilPagingAndHeap,
-    ReadyForSoftwareCodec,
 }
 
 impl ZramDevice {
@@ -19,9 +8,7 @@ impl ZramDevice {
         Self { size: 0, capacity }
     }
 
-    pub fn init(&mut self) {
-        // Phase 1: 初期化スケルトン
-    }
+    pub fn init(&mut self) {}
 
     pub fn stats(&self) -> ZramStats {
         ZramStats {
@@ -29,13 +16,6 @@ impl ZramDevice {
             compressed_size: 0,
             capacity: self.capacity,
         }
-    }
-}
-
-pub fn availability(paging: PagingState, heap: HeapState) -> ZramAvailability {
-    match (paging, heap) {
-        (PagingState::Ready, HeapState::Ready) => ZramAvailability::ReadyForSoftwareCodec,
-        _ => ZramAvailability::BlockedUntilPagingAndHeap,
     }
 }
 

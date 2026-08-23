@@ -1,9 +1,11 @@
 use crate::gdt;
 use crate::task::executor::Executor;
-use crate::{interrupts, kernel_security, paging};
+use crate::{interrupts, kernel_security};
 use core::arch::asm;
 use tuff_kernel::boot::boot_info::BootInfo;
-use tuff_kernel::{cpu, memory::early_legacy, simd};
+use tuff_kernel::cpu;
+use tuff_kernel::memory::{frame_allocator::FRAME_ALLOCATOR, heap, paging};
+use tuff_kernel::simd;
 
 fn fatal_halt(reason: &str) -> ! {
     serial_println!("TUFF-KERNEL: FATAL: {}", reason);
@@ -56,28 +58,49 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         fatal_halt("kernel image address space overflow");
     }
 
-    // memory ownership / allocator foundation
-    if let Err(e) = early_legacy::init_memory(boot_info) {
-        fatal_halt(e);
-    }
+    // 3. canonical frame allocator init
+    let stats = match FRAME_ALLOCATOR.lock().init(boot_info) {
+        Ok(stats) => stats,
+        Err(e) => fatal_halt(e),
+    };
+    serial_println!("TUFF-MEM [FRAME-ALLOC]: Initialization successful.");
+    serial_println!(
+        "=> CONVENTIONAL total frames: {}",
+        stats.conventional_total_frames
+    );
+    serial_println!("=> Usable frames (<4GiB): {}", stats.usable_frames_under_4g);
+    serial_println!(
+        "=> Deferred frames (>=4GiB): {}",
+        stats.deferred_frames_above_4g
+    );
 
-    let _fa_plan =
-        tuff_kernel::memory::frame_allocator::FrameAllocatorPlan::from_boot_info(boot_info);
-
-    // paging / NX foundation
+    // 4. canonical paging init
     unsafe {
-        if let Err(_) = paging::init_paging(boot_info) {
-            fatal_halt("Failed to initialize NX paging");
+        if let Err(e) = paging::init_paging(boot_info) {
+            fatal_halt(e);
         }
     }
+    serial_println!("TUFF-MEM [PAGING]: Page-table allocation and identity map established.");
 
-    // CPU feature detection and permitted SIMD state setup
+    // 5. canonical heap init
+    let heap_info = match heap::init() {
+        Ok(info) => info,
+        Err(e) => fatal_halt(e),
+    };
+    serial_println!(
+        "TUFF-MEM [HEAP]: Heap initialized at 0x{:x} (size: {} bytes, {} MiB)",
+        heap_info.start_addr,
+        heap_info.size,
+        heap_info.size / (1024 * 1024)
+    );
+
+    // 6. CPU feature detection and permitted SIMD state setup
     let features = cpu::detect();
     cpu::log_features(&features);
     cpu::enable_simd(&features);
     simd::dispatch::SimdDispatch::init(&features);
 
-    // GDT / IDT / interrupt foundation
+    // 7. GDT / IDT / interrupt foundation
     serial_println!("TUFF-KERNEL: Asserting absolute control over CPU (GDT/IDT)...");
     gdt::init();
     interrupts::init_idt();
@@ -87,10 +110,10 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         pics.write_masks(0xFE, 0xFF);
     }
 
-    // scheduler/executor foundation
+    // 8. scheduler/executor foundation
     let mut executor = Executor::new();
 
-    // idle/halt
+    // 9. idle/halt
     serial_println!("TUFF-KERNEL: Sovereign Executive Stable. Releasing Interrupt Seals...");
     x86_64::instructions::interrupts::enable();
     serial_println!("TUFF-KERNEL: OS Tick Active. Entering Async Executor loop.");

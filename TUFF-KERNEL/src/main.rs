@@ -14,7 +14,6 @@ mod gdt;
 mod interrupts;
 mod kernel_runtime;
 mod kernel_security;
-mod paging;
 #[cfg(feature = "legacy-poc")]
 mod pci;
 mod task;
