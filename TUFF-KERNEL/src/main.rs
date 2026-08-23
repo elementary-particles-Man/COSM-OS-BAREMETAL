@@ -13,60 +13,24 @@ use uefi::prelude::*;
 use tuff_kernel::boot;
 mod gdt;
 mod interrupts;
+mod kernel_runtime;
 mod kernel_security;
 use tuff_kernel::memory::early_legacy;
 mod paging;
+#[cfg(feature = "legacy-poc")]
 mod pci;
 mod simd;
 mod task;
+#[cfg(feature = "legacy-poc")]
 mod virtio_blk;
 mod zram;
 
 use tuff_kernel::{cpu, serial};
 
-use crate::virtio_blk::VirtioBlk;
-use core::sync::atomic::Ordering;
-use core::{
-    future::Future,
-    pin::Pin,
-    task::{Context, Poll},
-};
-use task::{executor::Executor, Task};
-use tuff_kernel::gpu::legacy_poc::GpuCommandRing;
-
 // --- 非同期スリープの実装 ---
 struct SleepFuture {
     target_tick: u64,
     registered: bool,
-}
-
-impl SleepFuture {
-    fn new(ticks: u64) -> Self {
-        let current = interrupts::TICKS.load(Ordering::Relaxed);
-        SleepFuture {
-            target_tick: current + ticks,
-            registered: false,
-        }
-    }
-}
-
-impl Future for SleepFuture {
-    type Output = ();
-
-    fn poll(self: Pin<&mut Self>, cx: &mut Context) -> Poll<()> {
-        let this = self.get_mut();
-        let current = interrupts::TICKS.load(Ordering::Relaxed);
-        if current >= this.target_tick {
-            Poll::Ready(())
-        } else {
-            if !this.registered {
-                // Register waker to be woken by timer interrupt
-                interrupts::add_sleep_waker(this.target_tick, cx.waker().clone());
-                this.registered = true;
-            }
-            Poll::Pending
-        }
-    }
 }
 
 #[entry]
@@ -170,85 +134,7 @@ fn main(image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
     // from triggering page faults after page table swap.
     x86_64::instructions::interrupts::disable();
 
-    // Initialize kernel-owned memory manager and allocator using the captured memory map
-    early_legacy::init_memory(&_k_boot_info);
-
-    // Switch to our custom page tables with NX boundaries AFTER exit_boot_services
-    unsafe {
-        paging::init_paging(&_k_boot_info).expect("Failed to initialize NX paging");
-    }
-    zram::init();
-
-    // Initialize FrameAllocatorPlan from BootInfo memory map
-    let _fa_plan =
-        tuff_kernel::memory::frame_allocator::FrameAllocatorPlan::from_boot_info(&_k_boot_info);
-
-    let features = cpu::detect();
-    cpu::log_features(&features);
-    cpu::enable_simd(&features);
-
-    // Initialize SIMD Dispatch
-    simd::dispatch::SimdDispatch::init(&features);
-
-    let (gpu_mmio_base, storage_device) = pci::scan_pci_bus();
-
-    serial_println!("TUFF-KERNEL: Asserting absolute control over CPU (GDT/IDT)...");
-
-    gdt::init();
-    interrupts::init_idt();
-    unsafe {
-        let mut pics = interrupts::PICS.lock();
-        pics.initialize();
-        pics.write_masks(0xFE, 0xFF);
-    }
-
-    let mut executor = Executor::new();
-    executor.spawn(Task::new(async_cpu_fallback_task()));
-
-    if let Some(base) = gpu_mmio_base {
-        serial_println!(
-            "TUFF-KERNEL: GPU Active at 0x{:x}. Submitting non-blocking compute.",
-            base
-        );
-        let ring = GpuCommandRing::new(base);
-        executor.spawn(Task::new(async_gpu_compute_task(ring)));
-    }
-
-    if let Some(disk) = storage_device {
-        executor.spawn(Task::new(async_install_task(disk)));
-    }
-
-    serial_println!("TUFF-KERNEL: Sovereign Executive Stable. Releasing Interrupt Seals...");
-    x86_64::instructions::interrupts::enable();
-    serial_println!("TUFF-KERNEL: OS Tick Active. Entering Async Executor loop.");
-
-    executor.run();
-}
-
-async fn async_gpu_compute_task(mut ring: GpuCommandRing) {
-    serial_println!("TUFF-ASYNC: Initializing Vulkan-compatible Command Submission...");
-    SleepFuture::new(10).await;
-    serial_println!("TUFF-ASYNC: 10 Ticks passed. Submitting compute shader to GPU.");
-    ring.submit_compute_command(0x70FF, 0x3000000);
-}
-
-async fn async_install_task(disk: VirtioBlk) {
-    serial_println!("TUFF-ASYNC [INSTALL-TASK]: Beginning automated deployment...");
-    SleepFuture::new(30).await;
-    disk.perform_installation();
-    serial_println!("TUFF-ASYNC [INSTALL-TASK]: Deployment finalized. System ready.");
-}
-
-async fn async_cpu_fallback_task() {
-    serial_println!("TUFF-ASYNC: CPU-Sovereign mode active.");
-    loop {
-        SleepFuture::new(50).await;
-        let current_tick = interrupts::TICKS.load(Ordering::Relaxed);
-        serial_println!(
-            "TUFF-ASYNC [CPU-TASK]: Heartbeat. OS Tick: {}",
-            current_tick
-        );
-    }
+    crate::kernel_runtime::enter(&_k_boot_info);
 }
 
 #[panic_handler]
@@ -258,7 +144,7 @@ fn panic(info: &core::panic::PanicInfo) -> ! {
     serial_println!("System halted. The core remains pure.");
     loop {
         unsafe {
-            asm!("hlt");
+            core::arch::asm!("hlt");
         }
     }
 }
