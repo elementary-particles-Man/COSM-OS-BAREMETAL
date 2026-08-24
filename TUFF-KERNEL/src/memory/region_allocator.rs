@@ -287,3 +287,23 @@ impl RegionAllocator {
         self.stats
     }
 }
+
+pub fn checked_frame_range(phys_start: u64, page_count: u64) -> Result<Option<(u64, u64)>, &'static str> {
+    if page_count == 0 {
+        return Ok(None);
+    }
+    if phys_start % PAGE_SIZE != 0 {
+        return Err("Physical start is not page aligned");
+    }
+    let byte_size = page_count
+        .checked_mul(PAGE_SIZE)
+        .ok_or("Page count multiplication overflow")?;
+    let phys_end = phys_start
+        .checked_add(byte_size)
+        .ok_or("Physical end overflow")?;
+    
+    let start_frame = phys_start / PAGE_SIZE;
+    let end_frame = phys_end / PAGE_SIZE;
+    
+    Ok(Some((start_frame, end_frame)))
+}

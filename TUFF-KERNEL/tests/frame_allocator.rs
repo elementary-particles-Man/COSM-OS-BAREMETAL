@@ -62,4 +62,30 @@ mod tests {
         let phys = alloc.allocate_frame().unwrap();
         assert_eq!(phys, 1048576 * PAGE_SIZE);
     }
+
+    #[test]
+    fn test_checked_frame_range() {
+        use super::region_allocator::checked_frame_range;
+
+        // Valid cases
+        let res = checked_frame_range(0x1000, 2).unwrap();
+        assert_eq!(res, Some((1, 3)));
+
+        // Empty range
+        let res2 = checked_frame_range(0x2000, 0).unwrap();
+        assert_eq!(res2, None);
+
+        // Not aligned
+        let err1 = checked_frame_range(0x1001, 1);
+        assert_eq!(err1, Err("Physical start is not page aligned"));
+
+        // Multiplication overflow
+        let max_pages = u64::MAX / PAGE_SIZE + 1;
+        let err2 = checked_frame_range(0x1000, max_pages);
+        assert_eq!(err2, Err("Page count multiplication overflow"));
+
+        // Physical end addition overflow
+        let err3 = checked_frame_range(u64::MAX - 4095, 2);
+        assert_eq!(err3, Err("Physical end overflow"));
+    }
 }

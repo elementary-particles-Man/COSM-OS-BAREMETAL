@@ -47,11 +47,17 @@ impl CanonicalFrameAllocator {
             )
         };
 
+        // First pass: validate all CONVENTIONAL regions and fail-closed if any malformed
+        for desc in descriptors {
+            if desc.ty == MemoryType::CONVENTIONAL {
+                region_allocator::checked_frame_range(desc.phys_start, desc.page_count)?;
+            }
+        }
+
+        // Second pass: extract valid frame ranges. unwrap is safe because we just validated above.
         let conventional_iter = descriptors.iter().filter_map(|desc| {
             if desc.ty == MemoryType::CONVENTIONAL {
-                let start_frame = desc.phys_start / PAGE_SIZE;
-                let end_frame = start_frame.checked_add(desc.page_count)?;
-                Some((start_frame, end_frame))
+                region_allocator::checked_frame_range(desc.phys_start, desc.page_count).unwrap()
             } else {
                 None
             }
