@@ -6,7 +6,7 @@ use uefi::table::boot::{MemoryDescriptor, MemoryType};
 #[path = "region_allocator.rs"]
 mod region_allocator;
 
-pub use region_allocator::{FrameAllocatorStats, MemoryRegion, PAGE_SIZE, BOUNDARY_FRAME};
+pub use region_allocator::{FrameAllocatorStats, MemoryRegion, BOUNDARY_FRAME, PAGE_SIZE};
 
 pub struct CanonicalFrameAllocator {
     core: region_allocator::RegionAllocator,
@@ -63,7 +63,9 @@ impl CanonicalFrameAllocator {
             }
         });
 
-        let stats = self.core.init_from_ranges(conventional_iter, kernel_start_frame, kernel_end_frame)?;
+        let stats =
+            self.core
+                .init_from_ranges(conventional_iter, kernel_start_frame, kernel_end_frame)?;
         self.initialized = true;
         Ok(stats)
     }

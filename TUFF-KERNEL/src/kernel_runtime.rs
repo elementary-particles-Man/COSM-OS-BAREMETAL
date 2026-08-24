@@ -61,8 +61,14 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         Err(e) => fatal_halt(e),
     };
     serial_println!("TUFF-MEM [FRAME-ALLOC]: Initialization successful.");
-    serial_println!("=> Bootstrap capacity frames: {}", stats.bootstrap_frames_under_4g);
-    serial_println!("=> Extended capacity frames: {}", stats.extended_frames_above_4g);
+    serial_println!(
+        "=> Bootstrap capacity frames: {}",
+        stats.bootstrap_frames_under_4g
+    );
+    serial_println!(
+        "=> Extended capacity frames: {}",
+        stats.extended_frames_above_4g
+    );
     serial_println!("=> Total active frames: {}", stats.total_active_frames);
 
     unsafe {
@@ -71,19 +77,34 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             Err(e) => fatal_halt(e),
         }
     };
-    
+
     let stats_after_paging = FRAME_ALLOCATOR.lock().get_stats();
-    serial_println!("=> Allocated frames after paging: {}", stats_after_paging.allocated_frames);
-    serial_println!("=> Free active frames after paging: {}", stats_after_paging.free_active_frames);
+    serial_println!(
+        "=> Allocated frames after paging: {}",
+        stats_after_paging.allocated_frames
+    );
+    serial_println!(
+        "=> Free active frames after paging: {}",
+        stats_after_paging.free_active_frames
+    );
 
     let activated = match FRAME_ALLOCATOR.lock().activate_extended_memory() {
         Ok(frames) => frames,
         Err(e) => fatal_halt(e),
     };
     let stats_after_activation = FRAME_ALLOCATOR.lock().get_stats();
-    serial_println!("=> Extended activation successful: {} frames added", activated);
-    serial_println!("=> Total active frames after activation: {}", stats_after_activation.total_active_frames);
-    serial_println!("=> Free active frames after activation: {}", stats_after_activation.free_active_frames);
+    serial_println!(
+        "=> Extended activation successful: {} frames added",
+        activated
+    );
+    serial_println!(
+        "=> Total active frames after activation: {}",
+        stats_after_activation.total_active_frames
+    );
+    serial_println!(
+        "=> Free active frames after activation: {}",
+        stats_after_activation.free_active_frames
+    );
 
     let heap_info = match heap::init() {
         Ok(info) => info,
@@ -96,8 +117,14 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         heap_info.size,
         heap_info.size / (1024 * 1024)
     );
-    serial_println!("=> Allocated frames after heap: {}", stats_after_heap.allocated_frames);
-    serial_println!("=> Free active frames after heap: {}", stats_after_heap.free_active_frames);
+    serial_println!(
+        "=> Allocated frames after heap: {}",
+        stats_after_heap.allocated_frames
+    );
+    serial_println!(
+        "=> Free active frames after heap: {}",
+        stats_after_heap.free_active_frames
+    );
 
     let features = cpu::detect();
     cpu::log_features(&features);

@@ -288,7 +288,10 @@ impl RegionAllocator {
     }
 }
 
-pub fn checked_frame_range(phys_start: u64, page_count: u64) -> Result<Option<(u64, u64)>, &'static str> {
+pub fn checked_frame_range(
+    phys_start: u64,
+    page_count: u64,
+) -> Result<Option<(u64, u64)>, &'static str> {
     if page_count == 0 {
         return Ok(None);
     }
@@ -301,9 +304,9 @@ pub fn checked_frame_range(phys_start: u64, page_count: u64) -> Result<Option<(u
     let phys_end = phys_start
         .checked_add(byte_size)
         .ok_or("Physical end overflow")?;
-    
+
     let start_frame = phys_start / PAGE_SIZE;
     let end_frame = phys_end / PAGE_SIZE;
-    
+
     Ok(Some((start_frame, end_frame)))
 }
