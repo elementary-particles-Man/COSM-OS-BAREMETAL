@@ -1,3 +1,4 @@
+#![cfg(not(target_os = "uefi"))]
 #[path = "../src/memory/region_allocator.rs"]
 mod region_allocator;
 
@@ -8,10 +9,10 @@ mod tests {
     #[test]
     fn test_allocator_basics() {
         let mut alloc = RegionAllocator::empty();
-        
+
         let regions = [(10, 12), (20, 25)];
         let stats = alloc.init_from_ranges(regions.into_iter(), 0, 0).unwrap();
-        
+
         assert_eq!(stats.bootstrap_frames_under_4g, 7);
         assert_eq!(stats.extended_frames_above_4g, 0);
         assert_eq!(stats.total_active_frames, 7);
@@ -29,7 +30,7 @@ mod tests {
 
         let phys4 = alloc.allocate_frame().unwrap();
         assert_eq!(phys4, 23 * PAGE_SIZE);
-        
+
         let stats = alloc.get_stats();
         assert_eq!(stats.allocated_frames, 6);
         assert_eq!(stats.free_active_frames, 1);
@@ -38,27 +39,27 @@ mod tests {
     #[test]
     fn test_extended_activation() {
         let mut alloc = RegionAllocator::empty();
-        
+
         let regions = [(10, 15), (1048576, 1048580)];
         let stats = alloc.init_from_ranges(regions.into_iter(), 0, 0).unwrap();
-        
+
         assert_eq!(stats.bootstrap_frames_under_4g, 5);
         assert_eq!(stats.extended_frames_above_4g, 4);
         assert_eq!(stats.total_active_frames, 5);
-        
+
         assert!(alloc.allocate_contiguous(6).is_none());
         assert!(alloc.allocate_contiguous(5).is_some());
         assert!(alloc.allocate_frame().is_none());
-        
+
         let added = alloc.activate_extended_memory().unwrap();
         assert_eq!(added, 4);
-        
+
         assert!(alloc.activate_extended_memory().is_err());
-        
+
         let stats2 = alloc.get_stats();
         assert_eq!(stats2.total_active_frames, 9);
         assert_eq!(stats2.free_active_frames, 4);
-        
+
         let phys = alloc.allocate_frame().unwrap();
         assert_eq!(phys, 1048576 * PAGE_SIZE);
     }
