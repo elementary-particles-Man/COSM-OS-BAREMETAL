@@ -1,6 +1,7 @@
 #![cfg(not(target_os = "uefi"))]
 use core::mem::size_of;
-use tuff_kernel::security::s::*;
+
+include!("../src/security/s.rs");
 
 #[test]
 fn test_sec_bitmap_size() {
@@ -16,7 +17,6 @@ fn test_sec_permission_encode_decode() {
     assert_eq!(SecPermission::from_bits(2), SecPermission::ReadWrite);
     assert_eq!(SecPermission::from_bits(3), SecPermission::Admin);
 
-    // Test that the enum variants have the correct repr
     assert_eq!(SecPermission::Deny as u8, 0);
     assert_eq!(SecPermission::ReadOnly as u8, 1);
     assert_eq!(SecPermission::ReadWrite as u8, 2);
@@ -25,10 +25,11 @@ fn test_sec_permission_encode_decode() {
 
 #[test]
 fn test_sec_bitmap_set_get() {
-    let auth = Authority(AuthorityKind::SecPolicy);
+    let auth = Authority {
+        kind: AuthorityKind::SecPolicy,
+    };
     let mut user = UserSec::empty();
 
-    // Set and get all 256 SECIDs
     for i in 0..=255 {
         let secid = SecId(i);
         assert_eq!(user.permission(secid), SecPermission::Deny);
@@ -44,7 +45,6 @@ fn test_sec_bitmap_set_get() {
         assert_eq!(user.permission(secid), perm);
     }
 
-    // Adjacent bits are not destroyed
     let mut exec = ExecSec::empty();
     exec.mutate(SecId(0), SecPermission::Admin, &auth).unwrap();
     exec.mutate(SecId(1), SecPermission::ReadOnly, &auth)
@@ -61,7 +61,9 @@ fn test_sec_bitmap_set_get() {
 
 #[test]
 fn test_effective_permission() {
-    let auth = Authority(AuthorityKind::SecPolicy);
+    let auth = Authority {
+        kind: AuthorityKind::SecPolicy,
+    };
     let mut user = UserSec::empty();
     let mut exec = ExecSec::empty();
     let secid = SecId(42);
@@ -87,7 +89,9 @@ fn test_effective_permission() {
 
 #[test]
 fn test_same_secid_authorization() {
-    let auth = Authority(AuthorityKind::SecPolicy);
+    let auth = Authority {
+        kind: AuthorityKind::SecPolicy,
+    };
     let mut user = UserSec::empty();
     let mut exec = ExecSec::empty();
     let secid = SecId(10);
@@ -176,88 +180,86 @@ fn test_same_secid_authorization() {
 
 #[test]
 fn test_cross_secid_authorization() {
-    let auth = Authority(AuthorityKind::SecPolicy);
+    let auth = Authority {
+        kind: AuthorityKind::SecPolicy,
+    };
     let mut user = UserSec::empty();
     let mut exec = ExecSec::empty();
     let src = SecId(1);
     let dst = SecId(2);
 
-    // Both admin
-    user.mutate(src, SecPermission::Admin, &auth).unwrap();
-    exec.mutate(src, SecPermission::Admin, &auth).unwrap();
-    user.mutate(dst, SecPermission::Admin, &auth).unwrap();
-    exec.mutate(dst, SecPermission::Admin, &auth).unwrap();
+    let perms = [
+        SecPermission::Deny,
+        SecPermission::ReadOnly,
+        SecPermission::ReadWrite,
+        SecPermission::Admin,
+    ];
+    for &src_p in &perms {
+        for &dst_p in &perms {
+            user.mutate(src, src_p, &auth).unwrap();
+            exec.mutate(src, src_p, &auth).unwrap();
+            user.mutate(dst, dst_p, &auth).unwrap();
+            exec.mutate(dst, dst_p, &auth).unwrap();
 
-    assert_eq!(
-        authorize_cross_secid(CrossOperationClass::CrossCopy, &user, &exec, src, dst),
-        InternalDecision::Allow
-    );
-    assert_eq!(
-        authorize_cross_secid(CrossOperationClass::CrossMove, &user, &exec, src, dst),
-        InternalDecision::Allow
-    );
-    assert_eq!(
-        authorize_cross_secid(CrossOperationClass::Export, &user, &exec, src, dst),
-        InternalDecision::Allow
-    );
-    assert_eq!(
-        authorize_cross_secid(CrossOperationClass::Import, &user, &exec, src, dst),
-        InternalDecision::Allow
-    );
+            let is_src_admin = src_p == SecPermission::Admin;
+            let is_dst_admin = dst_p == SecPermission::Admin;
 
-    // Src Admin, Dst RO
-    user.mutate(dst, SecPermission::ReadOnly, &auth).unwrap();
-    exec.mutate(dst, SecPermission::ReadOnly, &auth).unwrap();
-    assert_eq!(
-        authorize_cross_secid(CrossOperationClass::CrossCopy, &user, &exec, src, dst),
-        InternalDecision::SuppressNoMutation
-    );
-    assert_eq!(
-        authorize_cross_secid(CrossOperationClass::CrossMove, &user, &exec, src, dst),
-        InternalDecision::SuppressNoMutation
-    );
-    assert_eq!(
-        authorize_cross_secid(CrossOperationClass::Export, &user, &exec, src, dst),
-        InternalDecision::Allow
-    );
-    assert_eq!(
-        authorize_cross_secid(CrossOperationClass::Import, &user, &exec, src, dst),
-        InternalDecision::SuppressNoMutation
-    );
+            let cross_cp_mv = if is_src_admin && is_dst_admin {
+                InternalDecision::Allow
+            } else {
+                InternalDecision::SuppressNoMutation
+            };
+            assert_eq!(
+                authorize_cross_secid(CrossOperationClass::CrossCopy, &user, &exec, src, dst),
+                cross_cp_mv
+            );
+            assert_eq!(
+                authorize_cross_secid(CrossOperationClass::CrossMove, &user, &exec, src, dst),
+                cross_cp_mv
+            );
 
-    // Src RO, Dst Admin
-    user.mutate(src, SecPermission::ReadOnly, &auth).unwrap();
-    exec.mutate(src, SecPermission::ReadOnly, &auth).unwrap();
-    user.mutate(dst, SecPermission::Admin, &auth).unwrap();
-    exec.mutate(dst, SecPermission::Admin, &auth).unwrap();
-    assert_eq!(
-        authorize_cross_secid(CrossOperationClass::CrossCopy, &user, &exec, src, dst),
-        InternalDecision::SuppressNoMutation
-    );
-    assert_eq!(
-        authorize_cross_secid(CrossOperationClass::CrossMove, &user, &exec, src, dst),
-        InternalDecision::SuppressNoMutation
-    );
-    assert_eq!(
-        authorize_cross_secid(CrossOperationClass::Export, &user, &exec, src, dst),
-        InternalDecision::SuppressNoMutation
-    );
-    assert_eq!(
-        authorize_cross_secid(CrossOperationClass::Import, &user, &exec, src, dst),
-        InternalDecision::Allow
-    );
+            let exp = if is_src_admin {
+                InternalDecision::Allow
+            } else {
+                InternalDecision::SuppressNoMutation
+            };
+            assert_eq!(
+                authorize_cross_secid(CrossOperationClass::Export, &user, &exec, src, dst),
+                exp
+            );
+
+            let imp = if is_dst_admin {
+                InternalDecision::Allow
+            } else {
+                InternalDecision::SuppressNoMutation
+            };
+            assert_eq!(
+                authorize_cross_secid(CrossOperationClass::Import, &user, &exec, src, dst),
+                imp
+            );
+        }
+    }
 }
 
 #[test]
 fn test_authority_mutation() {
     let mut user = UserSec::empty();
+    let mut exec = ExecSec::empty();
     let secid = SecId(10);
 
     let authorities = [
-        Authority(AuthorityKind::RootTopology),
-        Authority(AuthorityKind::SysMaintenance),
-        Authority(AuthorityKind::DevHardware),
-        Authority(AuthorityKind::UserManagement),
+        Authority {
+            kind: AuthorityKind::RootTopology,
+        },
+        Authority {
+            kind: AuthorityKind::SysMaintenance,
+        },
+        Authority {
+            kind: AuthorityKind::DevHardware,
+        },
+        Authority {
+            kind: AuthorityKind::UserManagement,
+        },
     ];
 
     for auth in authorities {
@@ -265,18 +267,27 @@ fn test_authority_mutation() {
             user.mutate(secid, SecPermission::Admin, &auth),
             Err("Unauthorized to mutate UserSec bitmap")
         );
+        assert_eq!(
+            exec.mutate(secid, SecPermission::Admin, &auth),
+            Err("Unauthorized to mutate ExecSec bitmap")
+        );
     }
 
     // Only SecPolicy can mutate
-    let sec_auth = Authority(AuthorityKind::SecPolicy);
+    let sec_auth = Authority {
+        kind: AuthorityKind::SecPolicy,
+    };
     assert!(user.mutate(secid, SecPermission::Admin, &sec_auth).is_ok());
+    assert!(exec.mutate(secid, SecPermission::Admin, &sec_auth).is_ok());
 }
 
 #[test]
 fn test_denied_no_mutation() {
     let mut callback_count = 0;
 
-    let auth = Authority(AuthorityKind::SecPolicy);
+    let auth = Authority {
+        kind: AuthorityKind::SecPolicy,
+    };
     let mut user = UserSec::empty();
     let mut exec = ExecSec::empty();
     let secid = SecId(0);

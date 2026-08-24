@@ -25,33 +25,35 @@ impl SecPermission {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SecBitmap(pub [u8; 64]);
+pub struct SecBitmap {
+    raw: [u8; 64],
+}
 
 impl SecBitmap {
     pub const fn empty() -> Self {
-        SecBitmap([0; 64])
+        SecBitmap { raw: [0; 64] }
     }
 
-    pub fn from_raw(bytes: [u8; 64]) -> Self {
-        SecBitmap(bytes)
+    pub(crate) fn from_raw(bytes: [u8; 64]) -> Self {
+        SecBitmap { raw: bytes }
     }
 
     pub fn as_raw(&self) -> &[u8; 64] {
-        &self.0
+        &self.raw
     }
 
     pub fn get(&self, secid: SecId) -> SecPermission {
         let byte_idx = (secid.0 / 4) as usize;
         let bit_shift = (secid.0 % 4) * 2;
-        let bits = (self.0[byte_idx] >> bit_shift) & 0b11;
+        let bits = (self.raw[byte_idx] >> bit_shift) & 0b11;
         SecPermission::from_bits(bits)
     }
 
     fn set(&mut self, secid: SecId, perm: SecPermission) {
         let byte_idx = (secid.0 / 4) as usize;
         let bit_shift = (secid.0 % 4) * 2;
-        self.0[byte_idx] &= !(0b11 << bit_shift);
-        self.0[byte_idx] |= (perm as u8) << bit_shift;
+        self.raw[byte_idx] &= !(0b11 << bit_shift);
+        self.raw[byte_idx] |= (perm as u8) << bit_shift;
     }
 }
 
@@ -62,7 +64,7 @@ impl UserSec {
     pub fn empty() -> Self {
         UserSec(SecBitmap::empty())
     }
-    pub fn from_raw(bytes: [u8; 64]) -> Self {
+    pub(crate) fn from_raw(bytes: [u8; 64]) -> Self {
         UserSec(SecBitmap::from_raw(bytes))
     }
     pub fn as_raw(&self) -> &[u8; 64] {
@@ -93,7 +95,7 @@ impl ExecSec {
     pub fn empty() -> Self {
         ExecSec(SecBitmap::empty())
     }
-    pub fn from_raw(bytes: [u8; 64]) -> Self {
+    pub(crate) fn from_raw(bytes: [u8; 64]) -> Self {
         ExecSec(SecBitmap::from_raw(bytes))
     }
     pub fn as_raw(&self) -> &[u8; 64] {
@@ -227,11 +229,17 @@ pub enum AuthorityKind {
 }
 
 #[derive(Debug, Clone)]
-pub struct Authority(pub AuthorityKind);
+pub struct Authority {
+    kind: AuthorityKind,
+}
 
 impl Authority {
+    pub fn kind(&self) -> AuthorityKind {
+        self.kind
+    }
+
     pub fn can_mutate_s_bitmap(&self) -> bool {
-        matches!(self.0, AuthorityKind::SecPolicy)
+        matches!(self.kind, AuthorityKind::SecPolicy)
     }
 }
 
