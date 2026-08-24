@@ -5,7 +5,11 @@ use linked_list_allocator::LockedHeap;
 pub const DESIRED_HEAP_SIZE: u64 = 32 * 1024 * 1024;
 pub const MIN_HEAP_SIZE: u64 = 4 * 1024 * 1024;
 
+#[cfg(target_os = "uefi")]
 #[global_allocator]
+static ALLOCATOR: LockedHeap = LockedHeap::empty();
+
+#[cfg(not(target_os = "uefi"))]
 static ALLOCATOR: LockedHeap = LockedHeap::empty();
 
 pub struct HeapInfo {
@@ -43,7 +47,6 @@ pub fn init() -> Result<HeapInfo, &'static str> {
             size: target_size,
         })
     } else {
-        // Reset state so it can be retried if this was somehow a transient error
         HEAP_INITIALIZED.store(false, Ordering::SeqCst);
         Err("Failed to allocate contiguous frames for heap")
     }

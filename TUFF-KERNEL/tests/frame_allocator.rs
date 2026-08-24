@@ -1,12 +1,16 @@
+#[path = "../src/memory/region_allocator.rs"]
+mod region_allocator;
+
 #[cfg(test)]
 mod tests {
-    use tuff_kernel::memory::frame_allocator::{CanonicalFrameAllocator, PAGE_SIZE};
+    use super::region_allocator::{RegionAllocator, PAGE_SIZE};
 
     #[test]
     fn test_allocator_basics() {
-        let mut alloc = CanonicalFrameAllocator::empty();
+        let mut alloc = RegionAllocator::empty();
+        
         let regions = [(10, 12), (20, 25)];
-        let stats = alloc.test_init(&regions, 0, 0).unwrap();
+        let stats = alloc.init_from_ranges(regions.into_iter(), 0, 0).unwrap();
         
         assert_eq!(stats.bootstrap_frames_under_4g, 7);
         assert_eq!(stats.extended_frames_above_4g, 0);
@@ -33,18 +37,17 @@ mod tests {
 
     #[test]
     fn test_extended_activation() {
-        let mut alloc = CanonicalFrameAllocator::empty();
+        let mut alloc = RegionAllocator::empty();
+        
         let regions = [(10, 15), (1048576, 1048580)];
-        let stats = alloc.test_init(&regions, 0, 0).unwrap();
+        let stats = alloc.init_from_ranges(regions.into_iter(), 0, 0).unwrap();
         
         assert_eq!(stats.bootstrap_frames_under_4g, 5);
         assert_eq!(stats.extended_frames_above_4g, 4);
         assert_eq!(stats.total_active_frames, 5);
         
         assert!(alloc.allocate_contiguous(6).is_none());
-        
         assert!(alloc.allocate_contiguous(5).is_some());
-        
         assert!(alloc.allocate_frame().is_none());
         
         let added = alloc.activate_extended_memory().unwrap();
