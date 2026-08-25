@@ -226,6 +226,7 @@ mod tests {
 
     #[test]
     fn test_generation_update_same_subject_non_admin_folder() {
+        // The same subject is an admin for folder 100, but not for folder 101.
         let subject = FakeSubject { id: 1 };
         let folder = 101;
         let resource = 200;
@@ -243,6 +244,7 @@ mod tests {
 
     #[test]
     fn test_executable_admin_cannot_satisfy_resolver_alone() {
+        // An executable/admin-like subject value alone cannot satisfy FolderAdmin.
         let subject_with_exec_admin_but_not_folder_owner = FakeSubject { id: 999 };
         let folder = 100;
         let resource = 200;
@@ -363,6 +365,7 @@ mod tests {
             outcome3,
             LogicalOutcome::Forwarded(Err(PipelineError::JGuarded(299)))
         ));
+        // J-1 rejection occurs before any J-2 generation backend interaction.
         assert_eq!(j2_backend.load_calls.load(Ordering::SeqCst), 0);
         assert_eq!(j2_backend.store_calls.load(Ordering::SeqCst), 0);
     }
