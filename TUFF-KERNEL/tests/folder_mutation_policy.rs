@@ -10,8 +10,10 @@ pub mod security {
     pub mod s {
         include!("../src/security/s.rs");
 
-        pub fn create_test_authority() -> Authority {
-            Authority {
+        type TestAuth = Authority;
+
+        pub fn create_test_authority() -> TestAuth {
+            Authority /* test-only mint */ {
                 kind: AuthorityKind::SecPolicy,
             }
         }
