@@ -68,6 +68,28 @@ impl LogicalIoBoundary {
         EnforcementWrapper::execute(decision, callback).into()
     }
 
+    fn apply_policy_stage<ReadFn>(
+        policy: FolderMutationPolicy,
+        incoming: &[u8],
+        read_current: ReadFn,
+    ) -> Result<Vec<u8>, PipelineError>
+    where
+        ReadFn: FnOnce() -> Result<Option<Vec<u8>>, ()>,
+    {
+        let existing = if policy == FolderMutationPolicy::AppendOnly {
+            match read_current() {
+                Ok(data) => data,
+                Err(_) => return Err(PipelineError::ReadCurrentFailed),
+            }
+        } else {
+            None
+        };
+
+        policy
+            .transform_payload(incoming, existing.as_deref())
+            .map_err(PipelineError::TransformError)
+    }
+
     pub fn execute_policy_secured_write<ReadFn, WriteFn>(
         ctx: &LogicalIoSecurityContext,
         resource_secid: SecId,
@@ -81,24 +103,8 @@ impl LogicalIoBoundary {
         WriteFn: FnOnce(Vec<u8>) -> Result<(), ()>,
     {
         Self::authorize_same(ctx, resource_secid, OperationClass::Write, || {
-            let existing = if policy == FolderMutationPolicy::AppendOnly {
-                match read_current() {
-                    Ok(data) => data,
-                    Err(_) => return Err(PipelineError::ReadCurrentFailed),
-                }
-            } else {
-                None
-            };
-
-            let transformed = match policy.transform_payload(incoming, existing.as_deref()) {
-                Ok(v) => v,
-                Err(e) => return Err(PipelineError::TransformError(e)),
-            };
-
-            match write_downstream(transformed) {
-                Ok(_) => Ok(()),
-                Err(_) => Err(PipelineError::DownstreamFailed),
-            }
+            let transformed = Self::apply_policy_stage(policy, incoming, read_current)?;
+            write_downstream(transformed).map_err(|_| PipelineError::DownstreamFailed)
         })
     }
 
@@ -124,20 +130,13 @@ impl LogicalIoBoundary {
     where
         ReadFn: FnOnce() -> Result<Option<Vec<u8>>, ()>,
     {
-        // incoming is request.payload. Wait, we need it as a slice.
-        // Then we can mutate request.payload.
-        let incoming = request.payload.clone();
-
-        Self::execute_policy_secured_write(
-            ctx,
-            resource_secid,
-            policy,
-            &incoming,
-            read_current,
-            |transformed| {
-                request.payload = transformed;
-                queue.enqueue(request).map_err(|_| ())
-            },
-        )
+        Self::authorize_same(ctx, resource_secid, OperationClass::Write, || {
+            let incoming = core::mem::take(&mut request.payload);
+            let transformed = Self::apply_policy_stage(policy, &incoming, read_current)?;
+            request.payload = transformed;
+            queue
+                .enqueue(request)
+                .map_err(|_| PipelineError::DownstreamFailed)
+        })
     }
 }

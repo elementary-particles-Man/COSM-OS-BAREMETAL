@@ -1,8 +1,7 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
 pub enum FolderMutationPolicy {
-    Normal = 0,
-    AppendOnly = 1,
+    Normal,
+    AppendOnly,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -17,15 +16,14 @@ impl FolderMutationPolicy {
         incoming: &[u8],
         existing_content: Option<&[u8]>,
     ) -> Result<alloc::vec::Vec<u8>, PolicyTransformError> {
-        match self {
-            FolderMutationPolicy::Normal => {
-                let mut vec = alloc::vec::Vec::new();
-                vec.try_reserve(incoming.len())
-                    .map_err(|_| PolicyTransformError::CapacityFailure)?;
-                vec.extend_from_slice(incoming);
-                Ok(vec)
-            }
-            FolderMutationPolicy::AppendOnly => match existing_content {
+        if self == FolderMutationPolicy::Normal {
+            let mut vec = alloc::vec::Vec::new();
+            vec.try_reserve(incoming.len())
+                .map_err(|_| PolicyTransformError::CapacityFailure)?;
+            vec.extend_from_slice(incoming);
+            Ok(vec)
+        } else {
+            match existing_content {
                 Some(old) => {
                     let total_len = old
                         .len()
@@ -45,7 +43,7 @@ impl FolderMutationPolicy {
                     vec.extend_from_slice(incoming);
                     Ok(vec)
                 }
-            },
+            }
         }
     }
 }
