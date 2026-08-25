@@ -6,4 +6,5 @@ pub mod j_generation;
 pub mod j_guard;
 pub mod logical_io;
 pub mod map_chunk;
+pub mod n_state;
 pub mod physical_rw_queue;
