@@ -35,7 +35,10 @@ impl<T> From<Result<T, InternalDecision>> for LogicalOutcome<T> {
 pub enum PipelineError {
     ReadCurrentFailed,
     TransformError(PolicyTransformError),
+    JGuardError(crate::storage::j_guard::JGuardError),
+    JGuarded(u64),
     DownstreamFailed,
+    JStoreFailed(crate::storage::j_guard::JGuardError),
 }
 
 pub struct LogicalIoBoundary;
@@ -137,6 +140,53 @@ impl LogicalIoBoundary {
             queue
                 .enqueue(request)
                 .map_err(|_| PipelineError::DownstreamFailed)
+        })
+    }
+
+    pub fn execute_j_secured_write<K, ReadFn, WriteFn, Clock, Backend>(
+        ctx: &LogicalIoSecurityContext,
+        resource_secid: SecId,
+        policy: FolderMutationPolicy,
+        j_policy: &crate::storage::j_guard::JWriteGuardPolicy,
+        j_key: &K,
+        clock: &Clock,
+        backend: &mut Backend,
+        incoming: &[u8],
+        read_current: ReadFn,
+        write_downstream: WriteFn,
+    ) -> LogicalOutcome<Result<(), PipelineError>>
+    where
+        ReadFn: FnOnce() -> Result<Option<Vec<u8>>, ()>,
+        WriteFn: FnOnce(Vec<u8>) -> Result<(), ()>,
+        Clock: crate::storage::j_guard::JClock,
+        Backend: crate::storage::j_guard::JStateBackend<K>,
+    {
+        Self::authorize_same(ctx, resource_secid, OperationClass::Write, || {
+            let transformed = Self::apply_policy_stage(policy, incoming, read_current)?;
+
+            let state = backend
+                .load_state(j_key)
+                .map_err(PipelineError::JGuardError)?;
+            let current_time = clock.now_seconds().map_err(PipelineError::JGuardError)?;
+
+            match j_policy.evaluate_guard(current_time, &state) {
+                Ok(crate::storage::j_guard::JDecision::Allow) => {}
+                Ok(crate::storage::j_guard::JDecision::Guarded { remaining_seconds }) => {
+                    return Err(PipelineError::JGuarded(remaining_seconds));
+                }
+                Err(e) => return Err(PipelineError::JGuardError(e)),
+            }
+
+            write_downstream(transformed).map_err(|_| PipelineError::DownstreamFailed)?;
+
+            let new_state = crate::storage::j_guard::JWriteGuardState {
+                last_mutation_stamp: Some(current_time),
+            };
+            backend
+                .store_state(j_key, new_state)
+                .map_err(PipelineError::JStoreFailed)?;
+
+            Ok(())
         })
     }
 }
