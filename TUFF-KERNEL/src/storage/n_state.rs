@@ -50,6 +50,12 @@ pub enum NAppendOutcome {
     CrRequired,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NTransitionOutcome<SetId> {
+    NoPending,
+    Applied { reclaim_candidates: Vec<SetId> },
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NStateError {
     InvalidPendingMax,
@@ -116,11 +122,44 @@ impl<SetId> NState<SetId> {
         self.pending.push(candidate);
         Ok(NAppendOutcome::Appended)
     }
+
+    pub fn transition_commit_latest(
+        &mut self,
+        policy: NCrPolicy,
+    ) -> Result<NTransitionOutcome<SetId>, NStateError> {
+        self.validate(policy)?;
+        if self.pending.is_empty() {
+            return Ok(NTransitionOutcome::NoPending);
+        }
+
+        self.pending
+            .try_reserve(1)
+            .map_err(|_| NStateError::AllocationFailure)?;
+        let latest = self.pending.pop().expect("pending was checked non-empty");
+        let old_committed = core::mem::replace(&mut self.committed, latest);
+        self.pending.push(old_committed);
+        let reclaim_candidates = core::mem::take(&mut self.pending);
+
+        Ok(NTransitionOutcome::Applied { reclaim_candidates })
+    }
+
+    pub fn transition_reject_pending(
+        &mut self,
+        policy: NCrPolicy,
+    ) -> Result<NTransitionOutcome<SetId>, NStateError> {
+        self.validate(policy)?;
+        if self.pending.is_empty() {
+            return Ok(NTransitionOutcome::NoPending);
+        }
+
+        let reclaim_candidates = core::mem::take(&mut self.pending);
+        Ok(NTransitionOutcome::Applied { reclaim_candidates })
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{NCrPolicy, NFactor, NState, NStateError, PendingMax};
+    use super::{NCrPolicy, NFactor, NState, NStateError, NTransitionOutcome, PendingMax};
 
     fn policy(max: u8) -> NCrPolicy {
         NCrPolicy {
@@ -151,5 +190,40 @@ mod tests {
         }
 
         assert_eq!(state.validate(policy(5)), Err(NStateError::StateCorrupt));
+    }
+
+    #[test]
+    fn transitions_validate_before_attempting_to_repair_corrupt_state() {
+        let mut state = NState::new(0_u8);
+        state.pending.try_reserve(2).unwrap();
+        state.pending.push(1);
+        state.pending.push(2);
+        let before = state.clone();
+
+        assert_eq!(
+            state.transition_commit_latest(policy(1)),
+            Err(NStateError::StateCorrupt)
+        );
+        assert_eq!(state, before);
+        assert_eq!(
+            state.transition_reject_pending(policy(1)),
+            Err(NStateError::StateCorrupt)
+        );
+        assert_eq!(state, before);
+    }
+
+    #[test]
+    fn transition_no_pending_does_not_change_state() {
+        let mut state = NState::new(0_u8);
+
+        assert_eq!(
+            state.transition_commit_latest(policy(1)),
+            Ok(NTransitionOutcome::NoPending)
+        );
+        assert_eq!(
+            state.transition_reject_pending(policy(1)),
+            Ok(NTransitionOutcome::NoPending)
+        );
+        assert_eq!(state, NState::new(0_u8));
     }
 }
