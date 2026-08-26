@@ -123,6 +123,21 @@ impl<SetId> NState<SetId> {
         Ok(NAppendOutcome::Appended)
     }
 
+    pub fn reserve_pending_slot(
+        &mut self,
+        policy: NCrPolicy,
+    ) -> Result<NWriteAdmission, NStateError> {
+        let admission = self.write_admission(policy)?;
+        if admission == NWriteAdmission::CrRequired {
+            return Ok(NWriteAdmission::CrRequired);
+        }
+
+        self.pending
+            .try_reserve(1)
+            .map_err(|_| NStateError::AllocationFailure)?;
+        Ok(NWriteAdmission::AcceptPending)
+    }
+
     pub fn transition_commit_latest(
         &mut self,
         policy: NCrPolicy,

@@ -41,6 +41,23 @@ pub enum PipelineError {
     JStoreFailed(crate::storage::j_guard::JGuardError),
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum JNWritePipelineError<SetId, NBackendError> {
+    ReadCurrentFailed,
+    TransformError(PolicyTransformError),
+    JGuardError(crate::storage::j_guard::JGuardError),
+    JGuarded(u64),
+    NLoadFailed(NBackendError),
+    NStateError(crate::storage::n_state::NStateError),
+    NCrRequired,
+    DownstreamFailed,
+    NStoreFailed {
+        error: NBackendError,
+        candidate: SetId,
+    },
+    JStoreFailedAfterNRegistered(crate::storage::j_guard::JGuardError),
+}
+
 pub struct LogicalIoBoundary;
 
 impl LogicalIoBoundary {
@@ -185,6 +202,107 @@ impl LogicalIoBoundary {
             backend
                 .store_state(j_key, new_state)
                 .map_err(PipelineError::JStoreFailed)?;
+
+            Ok(())
+        })
+    }
+
+    pub fn execute_j_n_secured_write<
+        JKey,
+        NKey,
+        SetId,
+        ReadFn,
+        WriteFn,
+        Clock,
+        JBackend,
+        NBackend,
+        NBackendError,
+    >(
+        ctx: &LogicalIoSecurityContext,
+        resource_secid: SecId,
+        folder_policy: FolderMutationPolicy,
+        j_policy: &crate::storage::j_guard::JWriteGuardPolicy,
+        j_key: &JKey,
+        n_policy: crate::storage::n_state::NCrPolicy,
+        n_key: &NKey,
+        clock: &Clock,
+        j_backend: &mut JBackend,
+        n_backend: &mut NBackend,
+        incoming: &[u8],
+        read_current: ReadFn,
+        write_verified_candidate: WriteFn,
+    ) -> LogicalOutcome<Result<(), JNWritePipelineError<SetId, NBackendError>>>
+    where
+        SetId: Clone,
+        ReadFn: FnOnce() -> Result<Option<Vec<u8>>, ()>,
+        WriteFn: FnOnce(Vec<u8>) -> Result<SetId, ()>,
+        Clock: crate::storage::j_guard::JClock,
+        JBackend: crate::storage::j_guard::JStateBackend<JKey>,
+        NBackend: crate::storage::n_state::NStateBackend<NKey, SetId, Error = NBackendError>,
+    {
+        Self::authorize_same(ctx, resource_secid, OperationClass::Write, || {
+            let transformed = Self::apply_policy_stage(folder_policy, incoming, read_current)
+                .map_err(|error| match error {
+                    PipelineError::ReadCurrentFailed => JNWritePipelineError::ReadCurrentFailed,
+                    PipelineError::TransformError(error) => {
+                        JNWritePipelineError::TransformError(error)
+                    }
+                    _ => unreachable!(),
+                })?;
+
+            let j_state = j_backend
+                .load_state(j_key)
+                .map_err(JNWritePipelineError::JGuardError)?;
+            let current_time = clock
+                .now_seconds()
+                .map_err(JNWritePipelineError::JGuardError)?;
+            match j_policy.evaluate_guard(current_time, &j_state) {
+                Ok(crate::storage::j_guard::JDecision::Allow) => {}
+                Ok(crate::storage::j_guard::JDecision::Guarded { remaining_seconds }) => {
+                    return Err(JNWritePipelineError::JGuarded(remaining_seconds));
+                }
+                Err(error) => return Err(JNWritePipelineError::JGuardError(error)),
+            }
+
+            let mut n_state = n_backend
+                .load_state(n_key)
+                .map_err(JNWritePipelineError::NLoadFailed)?;
+            match n_state
+                .reserve_pending_slot(n_policy)
+                .map_err(JNWritePipelineError::NStateError)?
+            {
+                crate::storage::n_state::NWriteAdmission::AcceptPending => {}
+                crate::storage::n_state::NWriteAdmission::CrRequired => {
+                    return Err(JNWritePipelineError::NCrRequired);
+                }
+            }
+
+            let candidate = write_verified_candidate(transformed)
+                .map_err(|_| JNWritePipelineError::DownstreamFailed)?;
+            let candidate_on_store_failure = candidate.clone();
+            match n_state.append_verified_pending(candidate, n_policy) {
+                Ok(crate::storage::n_state::NAppendOutcome::Appended) => {}
+                Ok(crate::storage::n_state::NAppendOutcome::CrRequired) => {
+                    return Err(JNWritePipelineError::NStateError(
+                        crate::storage::n_state::NStateError::StateCorrupt,
+                    ));
+                }
+                Err(error) => return Err(JNWritePipelineError::NStateError(error)),
+            }
+
+            n_backend.store_state(n_key, &n_state).map_err(|error| {
+                JNWritePipelineError::NStoreFailed {
+                    error,
+                    candidate: candidate_on_store_failure,
+                }
+            })?;
+
+            let new_j_state = crate::storage::j_guard::JWriteGuardState {
+                last_mutation_stamp: Some(current_time),
+            };
+            j_backend
+                .store_state(j_key, new_j_state)
+                .map_err(JNWritePipelineError::JStoreFailedAfterNRegistered)?;
 
             Ok(())
         })

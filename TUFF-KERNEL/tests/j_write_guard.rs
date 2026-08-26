@@ -28,6 +28,9 @@ pub mod storage {
     pub mod j_guard {
         include!("../src/storage/j_guard.rs");
     }
+    pub mod n_state {
+        include!("../src/storage/n_state.rs");
+    }
 }
 
 #[path = "../src/storage/logical_io.rs"]
