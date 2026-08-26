@@ -12,3 +12,4 @@ pub mod n_mode;
 pub mod n_state;
 pub mod physical_rw_queue;
 pub mod resource_glob;
+pub mod verified_candidate;
