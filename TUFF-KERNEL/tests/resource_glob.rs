@@ -60,3 +60,20 @@ fn rejects_invalid_patterns() {
         Err(GlobError::InvalidDoubleStar)
     );
 }
+
+#[test]
+fn many_segment_stars_do_not_change_matching_semantics() {
+    let pattern = "/secure/*a*a*a*a*a*a*a*a*a*b";
+
+    assert!(matches(pattern, "/secure/aaaaaaaaaaaaaaaaaaaaab"));
+    assert!(!matches(pattern, "/secure/aaaaaaaaaaaaaaaaaaaaac"));
+}
+
+#[test]
+fn many_globstars_do_not_change_recursive_component_semantics() {
+    let pattern = "/**/**/**/**/**/target";
+
+    assert!(matches(pattern, "/a/b/c/d/e/f/target"));
+    assert!(!matches(pattern, "/a/b/c/d/e/f/not-target"));
+    assert!(matches(pattern, "/target"));
+}

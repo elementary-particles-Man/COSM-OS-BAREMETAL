@@ -89,49 +89,95 @@ fn validate_class(class: &[char]) -> Result<(), GlobError> {
 }
 
 fn matches_components(pattern: &[&str], candidate: &[&str]) -> bool {
-    if pattern.is_empty() {
-        return candidate.is_empty();
+    let mut p = 0;
+    let mut c = 0;
+    let mut last_globstar = None;
+    let mut globstar_candidate_start = 0;
+
+    while c < candidate.len() {
+        if p < pattern.len() && pattern[p] == "**" {
+            last_globstar = Some(p);
+            globstar_candidate_start = c;
+            p += 1;
+            continue;
+        }
+        if p < pattern.len() && matches_segment(pattern[p], candidate[c]) {
+            p += 1;
+            c += 1;
+            continue;
+        }
+        if let Some(gs) = last_globstar {
+            if globstar_candidate_start >= candidate.len() {
+                return false;
+            }
+            globstar_candidate_start += 1;
+            c = globstar_candidate_start;
+            p = gs + 1;
+            continue;
+        }
+        return false;
     }
-    if pattern[0] == "**" {
-        return matches_components(&pattern[1..], candidate)
-            || (!candidate.is_empty() && matches_components(pattern, &candidate[1..]));
+
+    while p < pattern.len() && pattern[p] == "**" {
+        p += 1;
     }
-    !candidate.is_empty()
-        && matches_segment(pattern[0], candidate[0])
-        && matches_components(&pattern[1..], &candidate[1..])
+    p == pattern.len()
 }
 
 fn matches_segment(pattern: &str, candidate: &str) -> bool {
     let pattern: Vec<char> = pattern.chars().collect();
     let candidate: Vec<char> = candidate.chars().collect();
-    matches_segment_from(&pattern, 0, &candidate, 0)
+    let mut p = 0;
+    let mut c = 0;
+    let mut last_star = None;
+    let mut star_candidate_start = 0;
+
+    while c < candidate.len() {
+        if p < pattern.len() && pattern[p] == '*' {
+            last_star = Some(p);
+            star_candidate_start = c;
+            p += 1;
+            continue;
+        }
+        if let Some(next_p) = match_single_token(&pattern, p, candidate[c]) {
+            p = next_p;
+            c += 1;
+            continue;
+        }
+        if let Some(sp) = last_star {
+            if star_candidate_start >= candidate.len() {
+                return false;
+            }
+            star_candidate_start += 1;
+            c = star_candidate_start;
+            p = sp + 1;
+            continue;
+        }
+        return false;
+    }
+
+    while p < pattern.len() && pattern[p] == '*' {
+        p += 1;
+    }
+    p == pattern.len()
 }
 
-fn matches_segment_from(pattern: &[char], p: usize, candidate: &[char], c: usize) -> bool {
-    if p == pattern.len() {
-        return c == candidate.len();
+fn match_single_token(pattern: &[char], p: usize, candidate: char) -> Option<usize> {
+    if p >= pattern.len() {
+        return None;
     }
     match pattern[p] {
-        '*' => {
-            matches_segment_from(pattern, p + 1, candidate, c)
-                || (c < candidate.len() && matches_segment_from(pattern, p, candidate, c + 1))
-        }
-        '?' => c < candidate.len() && matches_segment_from(pattern, p + 1, candidate, c + 1),
+        '?' => Some(p + 1),
         '[' => {
             let mut end = p + 1;
             while end < pattern.len() && pattern[end] != ']' {
                 end += 1;
             }
-            end < pattern.len()
-                && c < candidate.len()
-                && class_matches(&pattern[p + 1..end], candidate[c])
-                && matches_segment_from(pattern, end + 1, candidate, c + 1)
+            (end < pattern.len() && class_matches(&pattern[p + 1..end], candidate))
+                .then_some(end + 1)
         }
-        literal => {
-            c < candidate.len()
-                && literal == candidate[c]
-                && matches_segment_from(pattern, p + 1, candidate, c + 1)
-        }
+        literal if literal == candidate => Some(p + 1),
+        _ => None,
     }
 }
 
