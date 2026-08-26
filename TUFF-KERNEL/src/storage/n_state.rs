@@ -138,6 +138,22 @@ impl<SetId> NState<SetId> {
         Ok(NWriteAdmission::AcceptPending)
     }
 
+    pub fn validate_auto_commit_ready(&self) -> Result<(), NStateError> {
+        if self.pending.is_empty() {
+            Ok(())
+        } else {
+            Err(NStateError::StateCorrupt)
+        }
+    }
+
+    pub fn transition_auto_commit_verified(
+        &mut self,
+        candidate: SetId,
+    ) -> Result<SetId, NStateError> {
+        self.validate_auto_commit_ready()?;
+        Ok(core::mem::replace(&mut self.committed, candidate))
+    }
+
     pub fn transition_commit_latest(
         &mut self,
         policy: NCrPolicy,
@@ -240,5 +256,27 @@ mod tests {
             Ok(NTransitionOutcome::NoPending)
         );
         assert_eq!(state, NState::new(0_u8));
+    }
+
+    #[test]
+    fn auto_commit_transition_replaces_committed_and_returns_old() {
+        let mut state = NState::new(100_u8);
+
+        assert_eq!(state.transition_auto_commit_verified(200), Ok(100));
+        assert_eq!(state.committed(), &200);
+        assert!(state.pending().is_empty());
+    }
+
+    #[test]
+    fn auto_commit_transition_rejects_nonempty_pending_without_mutation() {
+        let mut state = NState::new(100_u8);
+        state.pending.push(150);
+        let before = state.clone();
+
+        assert_eq!(
+            state.transition_auto_commit_verified(200),
+            Err(NStateError::StateCorrupt)
+        );
+        assert_eq!(state, before);
     }
 }
