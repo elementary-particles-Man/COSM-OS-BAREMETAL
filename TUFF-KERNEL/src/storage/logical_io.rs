@@ -58,6 +58,42 @@ pub enum JNWritePipelineError<SetId, NBackendError> {
     JStoreFailedAfterNRegistered(crate::storage::j_guard::JGuardError),
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum JNAutoCommitWriteSuccess<SetId> {
+    Committed { reclaim_old: SetId },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum JNAutoCommitPipelineError<SetId, NBackendError> {
+    ReadCurrentFailed,
+    TransformError(PolicyTransformError),
+    JGuardError(crate::storage::j_guard::JGuardError),
+    JGuarded(u64),
+    NLoadFailed(NBackendError),
+    NStateError(crate::storage::n_state::NStateError),
+    DownstreamFailed,
+    NStoreFailed {
+        error: NBackendError,
+        candidate: SetId,
+    },
+    JStoreFailedAfterNAutoCommit {
+        error: crate::storage::j_guard::JGuardError,
+        retained_old: SetId,
+    },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum NModeWriteSuccess<SetId> {
+    HumanPendingRegistered,
+    AutoCommitted { reclaim_old: SetId },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum NModeWritePipelineError<SetId, NBackendError> {
+    HumanCr(JNWritePipelineError<SetId, NBackendError>),
+    AutoCommit(JNAutoCommitPipelineError<SetId, NBackendError>),
+}
+
 pub struct LogicalIoBoundary;
 
 impl LogicalIoBoundary {
@@ -306,5 +342,204 @@ impl LogicalIoBoundary {
 
             Ok(())
         })
+    }
+
+    pub fn execute_j_n_auto_commit_secured_write<
+        JKey,
+        NKey,
+        SetId,
+        ReadFn,
+        WriteFn,
+        Clock,
+        JBackend,
+        NBackend,
+        NBackendError,
+    >(
+        ctx: &LogicalIoSecurityContext,
+        resource_secid: SecId,
+        folder_policy: FolderMutationPolicy,
+        j_policy: &crate::storage::j_guard::JWriteGuardPolicy,
+        j_key: &JKey,
+        n_policy: crate::storage::n_auto_commit::NAutoCommitPolicy,
+        n_key: &NKey,
+        clock: &Clock,
+        j_backend: &mut JBackend,
+        n_backend: &mut NBackend,
+        incoming: &[u8],
+        read_current: ReadFn,
+        write_verified_candidate: WriteFn,
+    ) -> LogicalOutcome<
+        Result<JNAutoCommitWriteSuccess<SetId>, JNAutoCommitPipelineError<SetId, NBackendError>>,
+    >
+    where
+        SetId: Clone,
+        ReadFn: FnOnce() -> Result<Option<Vec<u8>>, ()>,
+        WriteFn: FnOnce(Vec<u8>) -> Result<SetId, ()>,
+        Clock: crate::storage::j_guard::JClock,
+        JBackend: crate::storage::j_guard::JStateBackend<JKey>,
+        NBackend: crate::storage::n_state::NStateBackend<NKey, SetId, Error = NBackendError>,
+    {
+        Self::authorize_same(ctx, resource_secid, OperationClass::Write, || {
+            let transformed = Self::apply_policy_stage(folder_policy, incoming, read_current)
+                .map_err(|error| match error {
+                    PipelineError::ReadCurrentFailed => {
+                        JNAutoCommitPipelineError::ReadCurrentFailed
+                    }
+                    PipelineError::TransformError(error) => {
+                        JNAutoCommitPipelineError::TransformError(error)
+                    }
+                    _ => unreachable!(),
+                })?;
+
+            let j_state = j_backend
+                .load_state(j_key)
+                .map_err(JNAutoCommitPipelineError::JGuardError)?;
+            let current_time = clock
+                .now_seconds()
+                .map_err(JNAutoCommitPipelineError::JGuardError)?;
+            match j_policy.evaluate_guard(current_time, &j_state) {
+                Ok(crate::storage::j_guard::JDecision::Allow) => {}
+                Ok(crate::storage::j_guard::JDecision::Guarded { remaining_seconds }) => {
+                    return Err(JNAutoCommitPipelineError::JGuarded(remaining_seconds));
+                }
+                Err(error) => return Err(JNAutoCommitPipelineError::JGuardError(error)),
+            }
+
+            let result = crate::storage::n_auto_commit::execute_verified_auto_commit(
+                n_key,
+                n_policy,
+                n_backend,
+                |_: crate::storage::n_auto_commit::NAutoCommitPolicy| {
+                    write_verified_candidate(transformed).map_err(|_| ())
+                },
+            );
+            let reclaim_old = match result {
+                Ok(crate::storage::n_auto_commit::NAutoCommitDecision::Committed {
+                    reclaim_old,
+                }) => reclaim_old,
+                Err(crate::storage::n_auto_commit::NAutoCommitExecutionError::Load(error)) => {
+                    return Err(JNAutoCommitPipelineError::NLoadFailed(error));
+                }
+                Err(crate::storage::n_auto_commit::NAutoCommitExecutionError::State(error)) => {
+                    return Err(JNAutoCommitPipelineError::NStateError(error));
+                }
+                Err(crate::storage::n_auto_commit::NAutoCommitExecutionError::Prepare(())) => {
+                    return Err(JNAutoCommitPipelineError::DownstreamFailed);
+                }
+                Err(crate::storage::n_auto_commit::NAutoCommitExecutionError::Store {
+                    error,
+                    candidate,
+                }) => {
+                    return Err(JNAutoCommitPipelineError::NStoreFailed { error, candidate });
+                }
+            };
+
+            let new_j_state = crate::storage::j_guard::JWriteGuardState {
+                last_mutation_stamp: Some(current_time),
+            };
+            j_backend.store_state(j_key, new_j_state).map_err(|error| {
+                JNAutoCommitPipelineError::JStoreFailedAfterNAutoCommit {
+                    error,
+                    retained_old: reclaim_old.clone(),
+                }
+            })?;
+
+            Ok(JNAutoCommitWriteSuccess::Committed { reclaim_old })
+        })
+    }
+
+    pub fn execute_j_n_mode_secured_write<
+        JKey,
+        NKey,
+        SetId,
+        ReadFn,
+        WriteFn,
+        Clock,
+        JBackend,
+        NBackend,
+        NBackendError,
+    >(
+        ctx: &LogicalIoSecurityContext,
+        resource_secid: SecId,
+        folder_policy: FolderMutationPolicy,
+        j_policy: &crate::storage::j_guard::JWriteGuardPolicy,
+        j_key: &JKey,
+        n_mode: crate::storage::n_mode::NModePolicy,
+        n_key: &NKey,
+        clock: &Clock,
+        j_backend: &mut JBackend,
+        n_backend: &mut NBackend,
+        incoming: &[u8],
+        read_current: ReadFn,
+        write_verified_candidate: WriteFn,
+    ) -> LogicalOutcome<
+        Result<NModeWriteSuccess<SetId>, NModeWritePipelineError<SetId, NBackendError>>,
+    >
+    where
+        SetId: Clone,
+        ReadFn: FnOnce() -> Result<Option<Vec<u8>>, ()>,
+        WriteFn: FnOnce(Vec<u8>) -> Result<SetId, ()>,
+        Clock: crate::storage::j_guard::JClock,
+        JBackend: crate::storage::j_guard::JStateBackend<JKey>,
+        NBackend: crate::storage::n_state::NStateBackend<NKey, SetId, Error = NBackendError>,
+    {
+        match n_mode {
+            crate::storage::n_mode::NModePolicy::HumanCr(policy) => {
+                match Self::execute_j_n_secured_write(
+                    ctx,
+                    resource_secid,
+                    folder_policy,
+                    j_policy,
+                    j_key,
+                    policy,
+                    n_key,
+                    clock,
+                    j_backend,
+                    n_backend,
+                    incoming,
+                    read_current,
+                    write_verified_candidate,
+                ) {
+                    LogicalOutcome::Forwarded(Ok(())) => {
+                        LogicalOutcome::Forwarded(Ok(NModeWriteSuccess::HumanPendingRegistered))
+                    }
+                    LogicalOutcome::Forwarded(Err(error)) => {
+                        LogicalOutcome::Forwarded(Err(NModeWritePipelineError::HumanCr(error)))
+                    }
+                    LogicalOutcome::SuppressedNoMutation => LogicalOutcome::SuppressedNoMutation,
+                    LogicalOutcome::Invisible => LogicalOutcome::Invisible,
+                    LogicalOutcome::DenyNoData => LogicalOutcome::DenyNoData,
+                }
+            }
+            crate::storage::n_mode::NModePolicy::AutoCommit(policy) => {
+                match Self::execute_j_n_auto_commit_secured_write(
+                    ctx,
+                    resource_secid,
+                    folder_policy,
+                    j_policy,
+                    j_key,
+                    policy,
+                    n_key,
+                    clock,
+                    j_backend,
+                    n_backend,
+                    incoming,
+                    read_current,
+                    write_verified_candidate,
+                ) {
+                    LogicalOutcome::Forwarded(Ok(JNAutoCommitWriteSuccess::Committed {
+                        reclaim_old,
+                    })) => LogicalOutcome::Forwarded(Ok(NModeWriteSuccess::AutoCommitted {
+                        reclaim_old,
+                    })),
+                    LogicalOutcome::Forwarded(Err(error)) => {
+                        LogicalOutcome::Forwarded(Err(NModeWritePipelineError::AutoCommit(error)))
+                    }
+                    LogicalOutcome::SuppressedNoMutation => LogicalOutcome::SuppressedNoMutation,
+                    LogicalOutcome::Invisible => LogicalOutcome::Invisible,
+                    LogicalOutcome::DenyNoData => LogicalOutcome::DenyNoData,
+                }
+            }
+        }
     }
 }

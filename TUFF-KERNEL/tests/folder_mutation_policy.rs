@@ -27,6 +27,18 @@ pub mod storage {
     pub mod folder_policy {
         include!("../src/storage/folder_policy.rs");
     }
+    pub mod j_guard {
+        include!("../src/storage/j_guard.rs");
+    }
+    pub mod n_state {
+        include!("../src/storage/n_state.rs");
+    }
+    pub mod n_auto_commit {
+        include!("../src/storage/n_auto_commit.rs");
+    }
+    pub mod n_mode {
+        include!("../src/storage/n_mode.rs");
+    }
 }
 
 #[path = "../src/storage/logical_io.rs"]

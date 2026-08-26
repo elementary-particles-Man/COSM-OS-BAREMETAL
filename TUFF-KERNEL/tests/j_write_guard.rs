@@ -31,6 +31,12 @@ pub mod storage {
     pub mod n_state {
         include!("../src/storage/n_state.rs");
     }
+    pub mod n_auto_commit {
+        include!("../src/storage/n_auto_commit.rs");
+    }
+    pub mod n_mode {
+        include!("../src/storage/n_mode.rs");
+    }
 }
 
 #[path = "../src/storage/logical_io.rs"]
