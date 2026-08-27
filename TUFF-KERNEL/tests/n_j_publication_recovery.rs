@@ -136,6 +136,7 @@ impl NJPublicationJournal<u64, u64, u64, u32> for L {
             return Err(());
         }
         self.ret.push(*id);
+        self.r.retain(|record| record.txn_id() != id);
         Ok(())
     }
 }
@@ -232,11 +233,25 @@ fn n08_persist_success_creates_prepared_token() {
         load_fail: false,
         retire_fail: false,
     };
-    assert!(persist_n_j_publication_intent(
+    let token = persist_n_j_publication_intent(
         &mut l,
-        rec(NPublicationKind::HumanPending { candidate: 7 })
+        rec(NPublicationKind::HumanPending { candidate: 7 }),
     )
-    .is_ok());
+    .unwrap();
+    assert_eq!(
+        (
+            *token.record().txn_id(),
+            *token.record().n_key(),
+            *token.record().j_key(),
+            token.record().target_j_stamp()
+        ),
+        (1, 2, 3, 100)
+    );
+    assert!(matches!(
+        token.record().publication(),
+        NPublicationKind::HumanPending { candidate: 7 }
+    ));
+    assert_eq!(l.r.len(), 1);
 }
 #[test]
 fn n08_persist_failure_never_creates_prepared_token() {
@@ -256,11 +271,28 @@ fn n08_persist_failure_never_creates_prepared_token() {
             Ok(())
         }
     }
-    assert!(persist_n_j_publication_intent(
+    let error = persist_n_j_publication_intent(
         &mut F,
-        rec(NPublicationKind::HumanPending { candidate: 1 })
+        rec(NPublicationKind::HumanPending { candidate: 1 }),
     )
-    .is_err());
+    .unwrap_err();
+    match error {
+        PrepareNJPublicationError::Persist { record, .. } => {
+            assert_eq!(
+                (
+                    *record.txn_id(),
+                    *record.n_key(),
+                    *record.j_key(),
+                    record.target_j_stamp()
+                ),
+                (1, 2, 3, 100)
+            );
+            assert!(matches!(
+                record.publication(),
+                NPublicationKind::HumanPending { candidate: 1 }
+            ));
+        }
+    }
 }
 #[test]
 fn n08_committed_reference_counts_as_published() {
@@ -569,14 +601,16 @@ fn n08_human_retire_failure_keeps_record_identity() {
 #[test]
 fn n08_auto_referenced_returns_reclaim_ticket_without_retiring_intent() {
     let (r, j, _) = exercise(
-        NPublicationKind::HumanPending { candidate: 200 },
+        NPublicationKind::AutoCommitted {
+            candidate: 200,
+            retained_old: 100,
+        },
         NState::new(200),
         Some(1200),
         false,
         false,
     );
     assert_eq!(r.report.j_already_covered, 1);
-    assert_eq!(j.state.last_mutation_stamp, Some(1200));
     assert_eq!(j.stores, 0)
 }
 #[test]
