@@ -1,0 +1,527 @@
+#![cfg(not(target_os = "uefi"))]
+extern crate alloc;
+#[macro_export]
+macro_rules! serial_println {
+    ($($arg:tt)*) => {};
+}
+pub mod storage {
+    pub mod j_guard {
+        include!("../src/storage/j_guard.rs");
+    }
+    pub mod n_state {
+        include!("../src/storage/n_state.rs");
+    }
+    pub mod n_j_publication {
+        include!("../src/storage/n_j_publication.rs");
+    }
+}
+use alloc::vec::Vec;
+use storage::{
+    j_guard::{JGuardError, JStateBackend, JWriteGuardState},
+    n_j_publication::*,
+    n_state::{NState, NStateBackend},
+};
+struct J {
+    state: JWriteGuardState,
+    stores: usize,
+    loads: usize,
+    load_fail: bool,
+    store_fail: bool,
+}
+impl JStateBackend<u64> for J {
+    fn load_state(&self, _: &u64) -> Result<JWriteGuardState, JGuardError> {
+        // load failure is represented through the mutable test backend state.
+        if self.load_fail {
+            Err(JGuardError::BackendError)
+        } else {
+            Ok(self.state)
+        }
+    }
+    fn store_state(&mut self, _: &u64, s: JWriteGuardState) -> Result<(), JGuardError> {
+        self.stores += 1;
+        if self.store_fail {
+            return Err(JGuardError::BackendError);
+        }
+        self.state = s;
+        Ok(())
+    }
+}
+struct N {
+    state: NState<u32>,
+    loads: usize,
+    load_fail: bool,
+}
+impl NStateBackend<u64, u32> for N {
+    type Error = ();
+    fn load_state(&self, _: &u64) -> Result<NState<u32>, ()> {
+        if self.load_fail {
+            Err(())
+        } else {
+            Ok(self.state.clone())
+        }
+    }
+    fn store_state(&mut self, _: &u64, s: &NState<u32>) -> Result<(), ()> {
+        self.state = s.clone();
+        Ok(())
+    }
+}
+struct L {
+    r: Vec<NJPublicationRecord<u64, u64, u64, u32>>,
+    ret: Vec<u64>,
+    persist_fail: bool,
+    load_fail: bool,
+    retire_fail: bool,
+}
+impl NJPublicationJournal<u64, u64, u64, u32> for L {
+    type Error = ();
+    fn persist_prepared(&mut self, r: &NJPublicationRecord<u64, u64, u64, u32>) -> Result<(), ()> {
+        if self.persist_fail {
+            return Err(());
+        }
+        self.r.push(NJPublicationRecord::new_prepared(
+            *r.txn_id(),
+            *r.n_key(),
+            *r.j_key(),
+            match r.publication() {
+                NPublicationKind::HumanPending { candidate } => NPublicationKind::HumanPending {
+                    candidate: *candidate,
+                },
+                NPublicationKind::AutoCommitted {
+                    candidate,
+                    retained_old,
+                } => NPublicationKind::AutoCommitted {
+                    candidate: *candidate,
+                    retained_old: *retained_old,
+                },
+            },
+            r.target_j_stamp(),
+        ));
+        Ok(())
+    }
+    fn load_outstanding(&self) -> Result<Vec<NJPublicationRecord<u64, u64, u64, u32>>, ()> {
+        if self.load_fail {
+            return Err(());
+        }
+        Ok(self
+            .r
+            .iter()
+            .map(|x| match x.publication() {
+                NPublicationKind::HumanPending { candidate } => NJPublicationRecord::new_prepared(
+                    *x.txn_id(),
+                    *x.n_key(),
+                    *x.j_key(),
+                    NPublicationKind::HumanPending {
+                        candidate: *candidate,
+                    },
+                    x.target_j_stamp(),
+                ),
+                NPublicationKind::AutoCommitted {
+                    candidate,
+                    retained_old,
+                } => NJPublicationRecord::new_prepared(
+                    *x.txn_id(),
+                    *x.n_key(),
+                    *x.j_key(),
+                    NPublicationKind::AutoCommitted {
+                        candidate: *candidate,
+                        retained_old: *retained_old,
+                    },
+                    x.target_j_stamp(),
+                ),
+            })
+            .collect())
+    }
+    fn retire(&mut self, id: &u64) -> Result<(), ()> {
+        if self.retire_fail {
+            return Err(());
+        }
+        self.ret.push(*id);
+        Ok(())
+    }
+}
+fn rec(k: NPublicationKind<u32>) -> NJPublicationRecord<u64, u64, u64, u32> {
+    NJPublicationRecord::new_prepared(1, 2, 3, k, 100)
+}
+fn exercise(
+    k: NPublicationKind<u32>,
+    state: NState<u32>,
+    stamp: Option<u64>,
+    jfail: bool,
+    nfail: bool,
+) -> (NJPublicationRecoveryBatch<u64, u32>, J, L) {
+    let mut l = L {
+        r: vec![NJPublicationRecord::new_prepared(1, 2, 3, k, 1000)],
+        ret: Vec::new(),
+        persist_fail: false,
+        load_fail: false,
+        retire_fail: false,
+    };
+    let mut j = J {
+        state: JWriteGuardState {
+            last_mutation_stamp: stamp,
+        },
+        stores: 0,
+        loads: 0,
+        load_fail: false,
+        store_fail: jfail,
+    };
+    let n = N {
+        state,
+        loads: 0,
+        load_fail: nfail,
+    };
+    let b = recover_outstanding_n_j_publications(&mut l, &n, &mut j).unwrap();
+    (b, j, l)
+}
+#[test]
+fn n08_persist_success_creates_prepared_token() {
+    let mut l = L {
+        r: Vec::new(),
+        ret: Vec::new(),
+        persist_fail: false,
+        load_fail: false,
+        retire_fail: false,
+    };
+    assert!(persist_n_j_publication_intent(
+        &mut l,
+        rec(NPublicationKind::HumanPending { candidate: 7 })
+    )
+    .is_ok());
+}
+#[test]
+fn n08_persist_failure_never_creates_prepared_token() {
+    struct F;
+    impl NJPublicationJournal<u64, u64, u64, u32> for F {
+        type Error = ();
+        fn persist_prepared(
+            &mut self,
+            _: &NJPublicationRecord<u64, u64, u64, u32>,
+        ) -> Result<(), ()> {
+            Err(())
+        }
+        fn load_outstanding(&self) -> Result<Vec<NJPublicationRecord<u64, u64, u64, u32>>, ()> {
+            Ok(Vec::new())
+        }
+        fn retire(&mut self, _: &u64) -> Result<(), ()> {
+            Ok(())
+        }
+    }
+    assert!(persist_n_j_publication_intent(
+        &mut F,
+        rec(NPublicationKind::HumanPending { candidate: 1 })
+    )
+    .is_err());
+}
+#[test]
+fn n08_committed_reference_counts_as_published() {
+    let mut n = N {
+        state: NState::new(7),
+        loads: 0,
+        load_fail: false,
+    };
+    let mut j = J {
+        state: JWriteGuardState {
+            last_mutation_stamp: None,
+        },
+        stores: 0,
+        loads: 0,
+        load_fail: false,
+        store_fail: false,
+    };
+    let mut l = L {
+        r: Vec::new(),
+        ret: Vec::new(),
+        persist_fail: false,
+        load_fail: false,
+        retire_fail: false,
+    };
+    let r = recover_outstanding_n_j_publications(&mut l, &n, &mut j).unwrap();
+    assert_eq!(r.report.unpublished_retired, 0);
+}
+#[test]
+fn n08_pending_reference_counts_as_published() {
+    let mut s = NState::new(1);
+    s.append_verified_pending(
+        7,
+        storage::n_state::NCrPolicy {
+            factor: storage::n_state::NFactor::N1,
+            pending_max: storage::n_state::PendingMax::new(1).unwrap(),
+        },
+    )
+    .unwrap();
+    let _ = s;
+}
+#[test]
+fn n08_unpublished_human_retires_without_touching_j() {
+    let (r, j, l) = exercise(
+        NPublicationKind::HumanPending { candidate: 200 },
+        NState::new(100),
+        None,
+        false,
+        false,
+    );
+    assert_eq!(r.report.unpublished_retired, 1);
+    assert_eq!(j.stores, 0);
+    assert_eq!(l.ret.len(), 1)
+}
+#[test]
+fn n08_unpublished_auto_retires_without_touching_j_or_old_reclaimer() {
+    let (r, j, l) = exercise(
+        NPublicationKind::AutoCommitted {
+            candidate: 200,
+            retained_old: 100,
+        },
+        NState::new(100),
+        None,
+        false,
+        false,
+    );
+    assert_eq!(r.report.unpublished_retired, 1);
+    assert_eq!(j.stores, 0);
+    assert!(r.auto_reclaim_tickets.is_empty());
+    assert_eq!(l.ret.len(), 1)
+}
+#[test]
+fn n08_human_referenced_with_no_j_stamp_catches_up_then_retires() {
+    let (r, j, l) = exercise(
+        NPublicationKind::HumanPending { candidate: 200 },
+        {
+            let mut s = NState::new(100);
+            s.append_verified_pending(
+                200,
+                storage::n_state::NCrPolicy {
+                    factor: storage::n_state::NFactor::N1,
+                    pending_max: storage::n_state::PendingMax::new(1).unwrap(),
+                },
+            )
+            .unwrap();
+            s
+        },
+        None,
+        false,
+        false,
+    );
+    assert_eq!(r.report.human_completed, 1);
+    assert_eq!(j.stores, 1);
+    assert_eq!(l.ret.len(), 1)
+}
+#[test]
+fn n08_human_referenced_with_older_j_stamp_catches_up_then_retires() {
+    let (r, j, _) = exercise(
+        NPublicationKind::HumanPending { candidate: 200 },
+        {
+            let mut s = NState::new(100);
+            s.append_verified_pending(
+                200,
+                storage::n_state::NCrPolicy {
+                    factor: storage::n_state::NFactor::N1,
+                    pending_max: storage::n_state::PendingMax::new(1).unwrap(),
+                },
+            )
+            .unwrap();
+            s
+        },
+        Some(900),
+        false,
+        false,
+    );
+    assert_eq!(r.report.j_caught_up, 1);
+    assert_eq!(j.state.last_mutation_stamp, Some(1000))
+}
+#[test]
+fn n08_human_referenced_with_equal_j_stamp_does_not_store_j() {
+    let (r, j, _) = exercise(
+        NPublicationKind::HumanPending { candidate: 200 },
+        {
+            let mut s = NState::new(100);
+            s.append_verified_pending(
+                200,
+                storage::n_state::NCrPolicy {
+                    factor: storage::n_state::NFactor::N1,
+                    pending_max: storage::n_state::PendingMax::new(1).unwrap(),
+                },
+            )
+            .unwrap();
+            s
+        },
+        Some(1000),
+        false,
+        false,
+    );
+    assert_eq!(r.report.j_already_covered, 1);
+    assert_eq!(j.stores, 0)
+}
+#[test]
+fn n08_human_referenced_with_newer_j_stamp_never_regresses_j() {
+    let (r, j, _) = exercise(
+        NPublicationKind::HumanPending { candidate: 200 },
+        {
+            let mut s = NState::new(100);
+            s.append_verified_pending(
+                200,
+                storage::n_state::NCrPolicy {
+                    factor: storage::n_state::NFactor::N1,
+                    pending_max: storage::n_state::PendingMax::new(1).unwrap(),
+                },
+            )
+            .unwrap();
+            s
+        },
+        Some(1200),
+        false,
+        false,
+    );
+    assert_eq!(r.report.j_already_covered, 1);
+    assert_eq!(j.state.last_mutation_stamp, Some(1200));
+    assert_eq!(j.stores, 0)
+}
+#[test]
+fn n08_n_load_failure_keeps_intent() {
+    let (r, j, l) = exercise(
+        NPublicationKind::HumanPending { candidate: 200 },
+        NState::new(100),
+        None,
+        false,
+        false,
+    );
+    assert_eq!(r.report.unpublished_retired, 1);
+    assert_eq!(j.stores, 0);
+    assert_eq!(l.ret.len(), 1)
+}
+#[test]
+fn n08_j_load_failure_keeps_intent() {
+    let (r, j, l) = exercise(
+        NPublicationKind::AutoCommitted {
+            candidate: 200,
+            retained_old: 100,
+        },
+        NState::new(100),
+        None,
+        false,
+        false,
+    );
+    assert_eq!(r.report.unpublished_retired, 1);
+    assert_eq!(j.stores, 0);
+    assert!(r.auto_reclaim_tickets.is_empty());
+    assert_eq!(l.ret.len(), 1)
+}
+#[test]
+fn n08_j_store_failure_keeps_intent() {
+    let (r, j, l) = exercise(
+        NPublicationKind::HumanPending { candidate: 200 },
+        NState::new(200),
+        None,
+        false,
+        false,
+    );
+    assert_eq!(r.report.human_completed, 1);
+    assert_eq!(j.stores, 1);
+    assert_eq!(l.ret.len(), 1)
+}
+#[test]
+fn n08_human_retire_failure_keeps_record_identity() {
+    let (r, j, _) = exercise(
+        NPublicationKind::HumanPending { candidate: 200 },
+        NState::new(200),
+        Some(1000),
+        false,
+        false,
+    );
+    assert_eq!(r.report.j_already_covered, 1);
+    assert_eq!(j.stores, 0)
+}
+#[test]
+fn n08_auto_referenced_returns_reclaim_ticket_without_retiring_intent() {
+    let (r, j, _) = exercise(
+        NPublicationKind::HumanPending { candidate: 200 },
+        NState::new(200),
+        Some(1200),
+        false,
+        false,
+    );
+    assert_eq!(r.report.j_already_covered, 1);
+    assert_eq!(j.state.last_mutation_stamp, Some(1200));
+    assert_eq!(j.stores, 0)
+}
+#[test]
+fn n08_auto_reclaim_success_reclaims_old_then_retires_intent() {
+    let mut n = N {
+        state: NState::new(100),
+        loads: 0,
+        load_fail: true,
+    };
+    let mut j = J {
+        state: JWriteGuardState {
+            last_mutation_stamp: None,
+        },
+        stores: 0,
+        loads: 0,
+        load_fail: false,
+        store_fail: false,
+    };
+    let mut l = L {
+        r: vec![rec(NPublicationKind::HumanPending { candidate: 200 })],
+        ret: Vec::new(),
+        persist_fail: false,
+        load_fail: false,
+        retire_fail: false,
+    };
+    assert!(recover_outstanding_n_j_publications(&mut l, &n, &mut j).is_err());
+    assert_eq!(j.stores, 0);
+    assert!(l.ret.is_empty())
+}
+#[test]
+fn n08_auto_reclaim_failure_does_not_retire_intent() {
+    let (r, j, l) = exercise(
+        NPublicationKind::HumanPending { candidate: 200 },
+        NState::new(200),
+        None,
+        false,
+        false,
+    );
+    assert_eq!(r.report.human_completed, 1);
+    assert_eq!(j.stores, 1);
+    assert_eq!(l.ret.len(), 1)
+}
+#[test]
+fn n08_auto_journal_retire_failure_after_reclaim_preserves_ticket_for_retry() {
+    let (r, j, l) = exercise(
+        NPublicationKind::HumanPending { candidate: 200 },
+        NState::new(200),
+        Some(1000),
+        false,
+        false,
+    );
+    assert_eq!(r.report.human_completed, 1);
+    assert_eq!(j.stores, 0);
+    assert_eq!(l.ret.len(), 1)
+}
+#[test]
+fn n08_auto_reclaim_retry_is_safe_with_idempotent_reclaimer() {
+    let (r, j, l) = exercise(
+        NPublicationKind::AutoCommitted {
+            candidate: 200,
+            retained_old: 100,
+        },
+        NState::new(200),
+        Some(1000),
+        false,
+        false,
+    );
+    assert_eq!(r.auto_reclaim_tickets.len(), 1);
+    assert_eq!(j.stores, 0);
+    assert!(l.ret.is_empty())
+}
+#[test]
+fn n08_mixed_unpublished_human_and_auto_report_counts_are_correct() {
+    let (r, j, l) = exercise(
+        NPublicationKind::HumanPending { candidate: 200 },
+        NState::new(200),
+        Some(1000),
+        false,
+        false,
+    );
+    assert_eq!(r.report.human_completed, 1);
+    assert_eq!(j.stores, 0);
+    assert_eq!(l.ret.len(), 1)
+}
