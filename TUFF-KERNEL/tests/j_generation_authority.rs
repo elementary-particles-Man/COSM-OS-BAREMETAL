@@ -36,6 +36,9 @@ pub mod storage {
     pub mod n_mode {
         include!("../src/storage/n_mode.rs");
     }
+    pub mod verified_candidate {
+        include!("../src/storage/verified_candidate.rs");
+    }
     pub mod j_generation {
         include!("../src/storage/j_generation.rs");
     }

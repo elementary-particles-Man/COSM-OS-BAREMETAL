@@ -94,7 +94,113 @@ pub enum NModeWritePipelineError<SetId, NBackendError> {
     AutoCommit(JNAutoCommitPipelineError<SetId, NBackendError>),
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum RecoveryMarkerStatus<CatalogError, RecoveryId> {
+    Retired,
+    Deferred {
+        error: CatalogError,
+        recovery_id: RecoveryId,
+    },
+}
+#[derive(Debug, PartialEq, Eq)]
+pub enum UnreferencedCandidateCleanup<CatalogError, ReclaimError, SetId, RecoveryId> {
+    Abandoned,
+    RecoveryPending(
+        crate::storage::verified_candidate::CandidateAbandonError<
+            CatalogError,
+            ReclaimError,
+            SetId,
+            RecoveryId,
+        >,
+    ),
+}
+#[derive(Debug, PartialEq, Eq)]
+pub enum PublishedNModeState<SetId> {
+    HumanPendingRegistered,
+    AutoCommitted { retained_old: SetId },
+}
+#[derive(Debug, PartialEq, Eq)]
+pub enum VerifiedNModeWriteSuccess<SetId, CatalogError, RecoveryId> {
+    HumanPendingRegistered {
+        recovery: RecoveryMarkerStatus<CatalogError, RecoveryId>,
+    },
+    AutoCommitted {
+        reclaim_old: SetId,
+        recovery: RecoveryMarkerStatus<CatalogError, RecoveryId>,
+    },
+}
+#[derive(Debug, PartialEq, Eq)]
+pub enum VerifiedNModeWritePipelineError<
+    SetId,
+    RecoveryId,
+    ProducerError,
+    NBackendError,
+    CatalogError,
+    ReclaimError,
+> {
+    ReadCurrentFailed,
+    TransformError(PolicyTransformError),
+    JGuardError(crate::storage::j_guard::JGuardError),
+    JGuarded(u64),
+    NLoadFailed(NBackendError),
+    NStateError(crate::storage::n_state::NStateError),
+    NCrRequired,
+    ProducerFailed(ProducerError),
+    CandidateStateFailed {
+        error: crate::storage::n_state::NStateError,
+        cleanup: UnreferencedCandidateCleanup<CatalogError, ReclaimError, SetId, RecoveryId>,
+    },
+    NStoreFailed {
+        error: NBackendError,
+        cleanup: UnreferencedCandidateCleanup<CatalogError, ReclaimError, SetId, RecoveryId>,
+    },
+    JStoreFailedAfterNPublished {
+        error: crate::storage::j_guard::JGuardError,
+        recovery_id: RecoveryId,
+        published: PublishedNModeState<SetId>,
+    },
+}
+
 pub struct LogicalIoBoundary;
+
+fn cleanup_candidate<SetId, RecoveryId, Catalog, Reclaimer>(
+    catalog: &mut Catalog,
+    reclaimer: &mut Reclaimer,
+    candidate: crate::storage::verified_candidate::VerifiedCandidate<SetId, RecoveryId>,
+) -> UnreferencedCandidateCleanup<Catalog::Error, Reclaimer::Error, SetId, RecoveryId>
+where
+    Catalog: crate::storage::verified_candidate::CandidateRecoveryCatalog<SetId, RecoveryId>,
+    Reclaimer: crate::storage::verified_candidate::CandidateReclaimer<SetId, RecoveryId>,
+{
+    match crate::storage::verified_candidate::abandon_unreferenced_candidate(
+        catalog, reclaimer, candidate,
+    ) {
+        Ok(()) => UnreferencedCandidateCleanup::Abandoned,
+        Err(e) => UnreferencedCandidateCleanup::RecoveryPending(e),
+    }
+}
+
+fn finalize_candidate<SetId, RecoveryId, Catalog>(
+    catalog: &mut Catalog,
+    candidate: crate::storage::verified_candidate::VerifiedCandidate<SetId, RecoveryId>,
+) -> RecoveryMarkerStatus<Catalog::Error, RecoveryId>
+where
+    Catalog: crate::storage::verified_candidate::CandidateRecoveryCatalog<SetId, RecoveryId>,
+{
+    match crate::storage::verified_candidate::finalize_referenced_candidate(catalog, candidate) {
+        Ok(()) => RecoveryMarkerStatus::Retired,
+        Err(crate::storage::verified_candidate::CandidateFinalizeError::Retire {
+            error,
+            candidate,
+        }) => {
+            let (_, id) = candidate.into_parts();
+            RecoveryMarkerStatus::Deferred {
+                error,
+                recovery_id: id,
+            }
+        }
+    }
+}
 
 impl LogicalIoBoundary {
     pub fn authorize_same<F, R>(
@@ -541,5 +647,186 @@ impl LogicalIoBoundary {
                 }
             }
         }
+    }
+
+    pub fn execute_j_n_mode_verified_secured_write<
+        JKey,
+        NKey,
+        SetId,
+        RecoveryId,
+        ReadFn,
+        Clock,
+        JBackend,
+        NBackend,
+        NBackendError,
+        Producer,
+        Catalog,
+        Reclaimer,
+    >(
+        ctx: &LogicalIoSecurityContext,
+        resource_secid: SecId,
+        folder_policy: FolderMutationPolicy,
+        j_policy: &crate::storage::j_guard::JWriteGuardPolicy,
+        j_key: &JKey,
+        n_mode: crate::storage::n_mode::NModePolicy,
+        n_key: &NKey,
+        clock: &Clock,
+        j_backend: &mut JBackend,
+        n_backend: &mut NBackend,
+        producer: &mut Producer,
+        catalog: &mut Catalog,
+        reclaimer: &mut Reclaimer,
+        incoming: &[u8],
+        read_current: ReadFn,
+    ) -> LogicalOutcome<
+        Result<
+            VerifiedNModeWriteSuccess<SetId, Catalog::Error, RecoveryId>,
+            VerifiedNModeWritePipelineError<
+                SetId,
+                RecoveryId,
+                Producer::Error,
+                NBackendError,
+                Catalog::Error,
+                Reclaimer::Error,
+            >,
+        >,
+    >
+    where
+        SetId: Clone,
+        ReadFn: FnOnce() -> Result<Option<Vec<u8>>, ()>,
+        Clock: crate::storage::j_guard::JClock,
+        JBackend: crate::storage::j_guard::JStateBackend<JKey>,
+        NBackend: crate::storage::n_state::NStateBackend<NKey, SetId, Error = NBackendError>,
+        Producer: crate::storage::verified_candidate::VerifiedCandidateProducer<
+            Vec<u8>,
+            SetId,
+            RecoveryId,
+        >,
+        Catalog: crate::storage::verified_candidate::CandidateRecoveryCatalog<SetId, RecoveryId>,
+        Reclaimer: crate::storage::verified_candidate::CandidateReclaimer<SetId, RecoveryId>,
+    {
+        Self::authorize_same(ctx, resource_secid, OperationClass::Write, || {
+            let transformed = match Self::apply_policy_stage(folder_policy, incoming, read_current)
+            {
+                Ok(v) => v,
+                Err(PipelineError::ReadCurrentFailed) => {
+                    return Err(VerifiedNModeWritePipelineError::ReadCurrentFailed)
+                }
+                Err(PipelineError::TransformError(e)) => {
+                    return Err(VerifiedNModeWritePipelineError::TransformError(e))
+                }
+                Err(_) => unreachable!(),
+            };
+            let js = j_backend
+                .load_state(j_key)
+                .map_err(VerifiedNModeWritePipelineError::JGuardError)?;
+            let now = clock
+                .now_seconds()
+                .map_err(VerifiedNModeWritePipelineError::JGuardError)?;
+            match j_policy
+                .evaluate_guard(now, &js)
+                .map_err(VerifiedNModeWritePipelineError::JGuardError)?
+            {
+                crate::storage::j_guard::JDecision::Guarded {
+                    remaining_seconds: r,
+                } => return Err(VerifiedNModeWritePipelineError::JGuarded(r)),
+                crate::storage::j_guard::JDecision::Allow => {}
+            }
+            let (state, candidate, published) = match n_mode {
+                crate::storage::n_mode::NModePolicy::HumanCr(policy) => {
+                    let mut s = n_backend
+                        .load_state(n_key)
+                        .map_err(VerifiedNModeWritePipelineError::NLoadFailed)?;
+                    match s
+                        .reserve_pending_slot(policy)
+                        .map_err(VerifiedNModeWritePipelineError::NStateError)?
+                    {
+                        crate::storage::n_state::NWriteAdmission::CrRequired => {
+                            return Err(VerifiedNModeWritePipelineError::NCrRequired)
+                        }
+                        crate::storage::n_state::NWriteAdmission::AcceptPending => {}
+                    }
+                    let c = producer
+                        .prepare_verified_candidate(transformed, policy.factor)
+                        .map_err(VerifiedNModeWritePipelineError::ProducerFailed)?;
+                    let id = c.set_id().clone();
+                    match s.append_verified_pending(id, policy) {
+                        Ok(crate::storage::n_state::NAppendOutcome::Appended) => {}
+                        Ok(crate::storage::n_state::NAppendOutcome::CrRequired) => {
+                            let cl = cleanup_candidate(catalog, reclaimer, c);
+                            return Err(VerifiedNModeWritePipelineError::CandidateStateFailed {
+                                error: crate::storage::n_state::NStateError::StateCorrupt,
+                                cleanup: cl,
+                            });
+                        }
+                        Err(e) => {
+                            let cl = cleanup_candidate(catalog, reclaimer, c);
+                            return Err(VerifiedNModeWritePipelineError::CandidateStateFailed {
+                                error: e,
+                                cleanup: cl,
+                            });
+                        }
+                    }
+                    (s, c, PublishedNModeState::HumanPendingRegistered)
+                }
+                crate::storage::n_mode::NModePolicy::AutoCommit(policy) => {
+                    let mut s = n_backend
+                        .load_state(n_key)
+                        .map_err(VerifiedNModeWritePipelineError::NLoadFailed)?;
+                    s.validate_auto_commit_ready()
+                        .map_err(VerifiedNModeWritePipelineError::NStateError)?;
+                    let c = producer
+                        .prepare_verified_candidate(transformed, policy.factor)
+                        .map_err(VerifiedNModeWritePipelineError::ProducerFailed)?;
+                    let id = c.set_id().clone();
+                    let old = match s.transition_auto_commit_verified(id) {
+                        Ok(old) => old,
+                        Err(e) => {
+                            let cl = cleanup_candidate(catalog, reclaimer, c);
+                            return Err(VerifiedNModeWritePipelineError::CandidateStateFailed {
+                                error: e,
+                                cleanup: cl,
+                            });
+                        }
+                    };
+                    (
+                        s,
+                        c,
+                        PublishedNModeState::AutoCommitted { retained_old: old },
+                    )
+                }
+            };
+            if let Err(error) = n_backend.store_state(n_key, &state) {
+                let cl = cleanup_candidate(catalog, reclaimer, candidate);
+                return Err(VerifiedNModeWritePipelineError::NStoreFailed { error, cleanup: cl });
+            }
+            let old = match &published {
+                PublishedNModeState::AutoCommitted { retained_old } => Some(retained_old.clone()),
+                _ => None,
+            };
+            if let Err(error) = j_backend.store_state(
+                j_key,
+                crate::storage::j_guard::JWriteGuardState {
+                    last_mutation_stamp: Some(now),
+                },
+            ) {
+                let (_, rid) = candidate.into_parts();
+                return Err(
+                    VerifiedNModeWritePipelineError::JStoreFailedAfterNPublished {
+                        error,
+                        recovery_id: rid,
+                        published,
+                    },
+                );
+            }
+            let recovery = finalize_candidate(catalog, candidate);
+            match old {
+                Some(old) => Ok(VerifiedNModeWriteSuccess::AutoCommitted {
+                    reclaim_old: old,
+                    recovery,
+                }),
+                None => Ok(VerifiedNModeWriteSuccess::HumanPendingRegistered { recovery }),
+            }
+        })
     }
 }
