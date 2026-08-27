@@ -142,6 +142,56 @@ impl NJPublicationJournal<u64, u64, u64, u32> for L {
 fn rec(k: NPublicationKind<u32>) -> NJPublicationRecord<u64, u64, u64, u32> {
     NJPublicationRecord::new_prepared(1, 2, 3, k, 100)
 }
+struct Old {
+    calls: Vec<u32>,
+    fail: bool,
+}
+impl RetainedOldReclaimer<u32> for Old {
+    type Error = ();
+    fn reclaim_retained_old(&mut self, id: &u32) -> Result<(), ()> {
+        self.calls.push(*id);
+        if self.fail {
+            Err(())
+        } else {
+            Ok(())
+        }
+    }
+}
+fn auto_ticket(retire_fail: bool) -> (AutoCommitReclaimTicket<u64, u32>, L, Old) {
+    let mut l = L {
+        r: vec![rec(NPublicationKind::AutoCommitted {
+            candidate: 200,
+            retained_old: 100,
+        })],
+        ret: Vec::new(),
+        persist_fail: false,
+        load_fail: false,
+        retire_fail,
+    };
+    let n = N {
+        state: NState::new(200),
+        loads: 0,
+        load_fail: false,
+    };
+    let mut j = J {
+        state: JWriteGuardState {
+            last_mutation_stamp: Some(1000),
+        },
+        stores: 0,
+        loads: 0,
+        load_fail: false,
+        store_fail: false,
+    };
+    let b = recover_outstanding_n_j_publications(&mut l, &n, &mut j).unwrap();
+    (
+        b.auto_reclaim_tickets.into_iter().next().unwrap(),
+        l,
+        Old {
+            calls: Vec::new(),
+            fail: false,
+        },
+    )
+}
 fn exercise(
     k: NPublicationKind<u32>,
     state: NState<u32>,
@@ -249,7 +299,30 @@ fn n08_pending_reference_counts_as_published() {
         },
     )
     .unwrap();
-    let _ = s;
+    let mut l = L {
+        r: vec![rec(NPublicationKind::HumanPending { candidate: 7 })],
+        ret: Vec::new(),
+        persist_fail: false,
+        load_fail: false,
+        retire_fail: false,
+    };
+    let n = N {
+        state: s,
+        loads: 0,
+        load_fail: false,
+    };
+    let mut j = J {
+        state: JWriteGuardState {
+            last_mutation_stamp: None,
+        },
+        stores: 0,
+        loads: 0,
+        load_fail: false,
+        store_fail: false,
+    };
+    let r = recover_outstanding_n_j_publications(&mut l, &n, &mut j).unwrap();
+    assert_eq!(r.report.human_completed, 1);
+    assert_eq!(j.stores, 1);
 }
 #[test]
 fn n08_unpublished_human_retires_without_touching_j() {
@@ -377,58 +450,121 @@ fn n08_human_referenced_with_newer_j_stamp_never_regresses_j() {
 }
 #[test]
 fn n08_n_load_failure_keeps_intent() {
-    let (r, j, l) = exercise(
-        NPublicationKind::HumanPending { candidate: 200 },
-        NState::new(100),
-        None,
-        false,
-        false,
-    );
-    assert_eq!(r.report.unpublished_retired, 1);
-    assert_eq!(j.stores, 0);
-    assert_eq!(l.ret.len(), 1)
+    let mut l = L {
+        r: vec![rec(NPublicationKind::HumanPending { candidate: 200 })],
+        ret: Vec::new(),
+        persist_fail: false,
+        load_fail: false,
+        retire_fail: false,
+    };
+    let n = N {
+        state: NState::new(100),
+        loads: 0,
+        load_fail: true,
+    };
+    let mut j = J {
+        state: JWriteGuardState {
+            last_mutation_stamp: None,
+        },
+        stores: 0,
+        loads: 0,
+        load_fail: false,
+        store_fail: false,
+    };
+    assert!(matches!(
+        recover_outstanding_n_j_publications(&mut l, &n, &mut j),
+        Err(NJPublicationRecoveryError::NLoad { .. })
+    ));
+    assert!(l.ret.is_empty());
+    assert_eq!(j.stores, 0)
 }
 #[test]
 fn n08_j_load_failure_keeps_intent() {
-    let (r, j, l) = exercise(
-        NPublicationKind::AutoCommitted {
-            candidate: 200,
-            retained_old: 100,
+    let mut l = L {
+        r: vec![rec(NPublicationKind::HumanPending { candidate: 200 })],
+        ret: Vec::new(),
+        persist_fail: false,
+        load_fail: false,
+        retire_fail: false,
+    };
+    let n = N {
+        state: NState::new(200),
+        loads: 0,
+        load_fail: false,
+    };
+    let mut j = J {
+        state: JWriteGuardState {
+            last_mutation_stamp: None,
         },
-        NState::new(100),
-        None,
-        false,
-        false,
-    );
-    assert_eq!(r.report.unpublished_retired, 1);
-    assert_eq!(j.stores, 0);
-    assert!(r.auto_reclaim_tickets.is_empty());
-    assert_eq!(l.ret.len(), 1)
+        stores: 0,
+        loads: 0,
+        load_fail: true,
+        store_fail: false,
+    };
+    assert!(matches!(
+        recover_outstanding_n_j_publications(&mut l, &n, &mut j),
+        Err(NJPublicationRecoveryError::JLoad { .. })
+    ));
+    assert!(l.ret.is_empty())
 }
 #[test]
 fn n08_j_store_failure_keeps_intent() {
-    let (r, j, l) = exercise(
-        NPublicationKind::HumanPending { candidate: 200 },
-        NState::new(200),
-        None,
-        false,
-        false,
-    );
-    assert_eq!(r.report.human_completed, 1);
-    assert_eq!(j.stores, 1);
-    assert_eq!(l.ret.len(), 1)
+    let mut l = L {
+        r: vec![rec(NPublicationKind::HumanPending { candidate: 200 })],
+        ret: Vec::new(),
+        persist_fail: false,
+        load_fail: false,
+        retire_fail: false,
+    };
+    let n = N {
+        state: NState::new(200),
+        loads: 0,
+        load_fail: false,
+    };
+    let mut j = J {
+        state: JWriteGuardState {
+            last_mutation_stamp: None,
+        },
+        stores: 0,
+        loads: 0,
+        load_fail: false,
+        store_fail: true,
+    };
+    assert!(matches!(
+        recover_outstanding_n_j_publications(&mut l, &n, &mut j),
+        Err(NJPublicationRecoveryError::JStore { .. })
+    ));
+    assert!(l.ret.is_empty());
+    assert_eq!(j.stores, 1)
 }
 #[test]
 fn n08_human_retire_failure_keeps_record_identity() {
-    let (r, j, _) = exercise(
-        NPublicationKind::HumanPending { candidate: 200 },
-        NState::new(200),
-        Some(1000),
-        false,
-        false,
-    );
-    assert_eq!(r.report.j_already_covered, 1);
-    assert_eq!(j.stores, 0)
+    let mut l = L {
+        r: vec![rec(NPublicationKind::HumanPending { candidate: 200 })],
+        ret: Vec::new(),
+        persist_fail: false,
+        load_fail: false,
+        retire_fail: true,
+    };
+    let n = N {
+        state: NState::new(200),
+        loads: 0,
+        load_fail: false,
+    };
+    let mut j = J {
+        state: JWriteGuardState {
+            last_mutation_stamp: Some(1000),
+        },
+        stores: 0,
+        loads: 0,
+        load_fail: false,
+        store_fail: false,
+    };
+    assert!(matches!(
+        recover_outstanding_n_j_publications(&mut l, &n, &mut j),
+        Err(NJPublicationRecoveryError::RetireHuman { .. })
+    ));
+    assert!(l.ret.is_empty())
 }
 #[test]
 fn n08_auto_referenced_returns_reclaim_ticket_without_retiring_intent() {
@@ -445,6 +581,15 @@ fn n08_auto_referenced_returns_reclaim_ticket_without_retiring_intent() {
 }
 #[test]
 fn n08_auto_reclaim_success_reclaims_old_then_retires_intent() {
+    let (ticket, mut journal, mut old) = auto_ticket(false);
+    assert!(finalize_auto_commit_reclaim::<u64, u64, u64, u32, _, _>(
+        &mut journal,
+        &mut old,
+        ticket
+    )
+    .is_ok());
+    assert_eq!(old.calls, vec![100]);
+    assert_eq!(journal.ret, vec![1]);
     let mut n = N {
         state: NState::new(100),
         loads: 0,
@@ -472,6 +617,13 @@ fn n08_auto_reclaim_success_reclaims_old_then_retires_intent() {
 }
 #[test]
 fn n08_auto_reclaim_failure_does_not_retire_intent() {
+    let (ticket, mut journal, mut old) = auto_ticket(false);
+    old.fail = true;
+    assert!(matches!(
+        finalize_auto_commit_reclaim::<u64, u64, u64, u32, _, _>(&mut journal, &mut old, ticket),
+        Err(AutoCommitReclaimFinalizeError::Reclaim { .. })
+    ));
+    assert!(journal.ret.is_empty());
     let (r, j, l) = exercise(
         NPublicationKind::HumanPending { candidate: 200 },
         NState::new(200),
@@ -485,6 +637,12 @@ fn n08_auto_reclaim_failure_does_not_retire_intent() {
 }
 #[test]
 fn n08_auto_journal_retire_failure_after_reclaim_preserves_ticket_for_retry() {
+    let (ticket, mut journal, mut old) = auto_ticket(true);
+    let e =
+        finalize_auto_commit_reclaim::<u64, u64, u64, u32, _, _>(&mut journal, &mut old, ticket)
+            .unwrap_err();
+    assert!(matches!(e, AutoCommitReclaimFinalizeError::Retire { .. }));
+    assert_eq!(old.calls, vec![100]);
     let (r, j, l) = exercise(
         NPublicationKind::HumanPending { candidate: 200 },
         NState::new(200),
@@ -498,6 +656,22 @@ fn n08_auto_journal_retire_failure_after_reclaim_preserves_ticket_for_retry() {
 }
 #[test]
 fn n08_auto_reclaim_retry_is_safe_with_idempotent_reclaimer() {
+    let (ticket, mut journal, mut old) = auto_ticket(true);
+    let e =
+        finalize_auto_commit_reclaim::<u64, u64, u64, u32, _, _>(&mut journal, &mut old, ticket)
+            .unwrap_err();
+    journal.retire_fail = false;
+    let ticket = match e {
+        AutoCommitReclaimFinalizeError::Retire { ticket, .. } => ticket,
+        _ => unreachable!(),
+    };
+    assert!(finalize_auto_commit_reclaim::<u64, u64, u64, u32, _, _>(
+        &mut journal,
+        &mut old,
+        ticket
+    )
+    .is_ok());
+    assert_eq!(old.calls, vec![100, 100]);
     let (r, j, l) = exercise(
         NPublicationKind::AutoCommitted {
             candidate: 200,

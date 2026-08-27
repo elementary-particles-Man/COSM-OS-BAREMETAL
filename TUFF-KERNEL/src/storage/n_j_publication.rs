@@ -120,13 +120,21 @@ pub enum AutoCommitReclaimFinalizeError<R, J, T, S> {
         ticket: AutoCommitReclaimTicket<T, S>,
     },
 }
-pub fn finalize_auto_commit_reclaim<T, S, R, J, Journal, Reclaimer>(
+pub fn finalize_auto_commit_reclaim<T, N, J, S, Journal, Reclaimer>(
     journal: &mut Journal,
     reclaimer: &mut Reclaimer,
     ticket: AutoCommitReclaimTicket<T, S>,
-) -> Result<(), AutoCommitReclaimFinalizeError<Reclaimer::Error, Journal::Error, T, S>>
+) -> Result<
+    (),
+    AutoCommitReclaimFinalizeError<
+        Reclaimer::Error,
+        <Journal as NJPublicationJournal<T, N, J, S>>::Error,
+        T,
+        S,
+    >,
+>
 where
-    Journal: NJPublicationJournal<T, (), (), S>,
+    Journal: NJPublicationJournal<T, N, J, S>,
     Reclaimer: RetainedOldReclaimer<S>,
 {
     if let Err(error) = reclaimer.reclaim_retained_old(ticket.retained_old()) {
@@ -220,7 +228,11 @@ where
             Ok(state) => state,
             Err(error) => return Err(NJPublicationRecoveryError::JLoad { error, record }),
         };
-        if js.last_mutation_stamp.unwrap_or(0) < record.target_j_stamp {
+        let needs_j_store = match js.last_mutation_stamp {
+            None => true,
+            Some(existing) => existing < record.target_j_stamp,
+        };
+        if needs_j_store {
             if let Err(error) = j_backend.store_state(
                 record.j_key(),
                 JWriteGuardState {
