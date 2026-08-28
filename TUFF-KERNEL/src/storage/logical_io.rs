@@ -120,23 +120,31 @@ pub enum PublishedNModeState<SetId> {
     AutoCommitted { retained_old: SetId },
 }
 #[derive(Debug, PartialEq, Eq)]
-pub enum VerifiedNModeWriteSuccess<SetId, CatalogError, RecoveryId> {
+pub enum PublicationIntentStatus<JournalError, TxnId> {
+    Retired,
+    Deferred { error: JournalError, txn_id: TxnId },
+}
+#[derive(Debug, PartialEq, Eq)]
+pub enum VerifiedNModeWriteSuccess<TxnId, SetId, CatalogError, RecoveryId, JournalError> {
     HumanPendingRegistered {
         recovery: RecoveryMarkerStatus<CatalogError, RecoveryId>,
+        publication: PublicationIntentStatus<JournalError, TxnId>,
     },
     AutoCommitted {
-        reclaim_old: SetId,
+        reclaim: crate::storage::n_j_publication::AutoCommitReclaimTicket<TxnId, SetId>,
         recovery: RecoveryMarkerStatus<CatalogError, RecoveryId>,
     },
 }
 #[derive(Debug, PartialEq, Eq)]
 pub enum VerifiedNModeWritePipelineError<
+    TxnId,
     SetId,
     RecoveryId,
     ProducerError,
     NBackendError,
     CatalogError,
     ReclaimError,
+    JournalError,
 > {
     ReadCurrentFailed,
     TransformError(PolicyTransformError),
@@ -146,6 +154,10 @@ pub enum VerifiedNModeWritePipelineError<
     NStateError(crate::storage::n_state::NStateError),
     NCrRequired,
     ProducerFailed(ProducerError),
+    PublicationPersistFailed {
+        error: JournalError,
+        cleanup: UnreferencedCandidateCleanup<CatalogError, ReclaimError, SetId, RecoveryId>,
+    },
     CandidateStateFailed {
         error: crate::storage::n_state::NStateError,
         cleanup: UnreferencedCandidateCleanup<CatalogError, ReclaimError, SetId, RecoveryId>,
@@ -158,6 +170,7 @@ pub enum VerifiedNModeWritePipelineError<
         error: crate::storage::j_guard::JGuardError,
         recovery_id: RecoveryId,
         published: PublishedNModeState<SetId>,
+        publication_txn_id: TxnId,
     },
 }
 
@@ -650,6 +663,7 @@ impl LogicalIoBoundary {
     }
 
     pub fn execute_j_n_mode_verified_secured_write<
+        TxnId,
         JKey,
         NKey,
         SetId,
@@ -662,6 +676,7 @@ impl LogicalIoBoundary {
         Producer,
         Catalog,
         Reclaimer,
+        Journal,
     >(
         ctx: &LogicalIoSecurityContext,
         resource_secid: SecId,
@@ -673,6 +688,8 @@ impl LogicalIoBoundary {
         clock: &Clock,
         j_backend: &mut JBackend,
         n_backend: &mut NBackend,
+        txn_id: TxnId,
+        journal: &mut Journal,
         producer: &mut Producer,
         catalog: &mut Catalog,
         reclaimer: &mut Reclaimer,
@@ -680,14 +697,16 @@ impl LogicalIoBoundary {
         read_current: ReadFn,
     ) -> LogicalOutcome<
         Result<
-            VerifiedNModeWriteSuccess<SetId, Catalog::Error, RecoveryId>,
+            VerifiedNModeWriteSuccess<TxnId, SetId, Catalog::Error, RecoveryId, Journal::Error>,
             VerifiedNModeWritePipelineError<
+                TxnId,
                 SetId,
                 RecoveryId,
                 Producer::Error,
                 NBackendError,
                 Catalog::Error,
                 Reclaimer::Error,
+                Journal::Error,
             >,
         >,
     >
@@ -697,6 +716,10 @@ impl LogicalIoBoundary {
         Clock: crate::storage::j_guard::JClock,
         JBackend: crate::storage::j_guard::JStateBackend<JKey>,
         NBackend: crate::storage::n_state::NStateBackend<NKey, SetId, Error = NBackendError>,
+        Journal: crate::storage::n_j_publication::NJPublicationJournal<TxnId, NKey, JKey, SetId>,
+        TxnId: Clone,
+        JKey: Clone,
+        NKey: Clone,
         Producer: crate::storage::verified_candidate::VerifiedCandidateProducer<
             Vec<u8>,
             SetId,
@@ -796,6 +819,42 @@ impl LogicalIoBoundary {
                     )
                 }
             };
+            let candidate_id = candidate.set_id().clone();
+            let publication = match &published {
+                PublishedNModeState::HumanPendingRegistered => {
+                    crate::storage::n_j_publication::NPublicationKind::HumanPending {
+                        candidate: candidate_id,
+                    }
+                }
+                PublishedNModeState::AutoCommitted { retained_old } => {
+                    crate::storage::n_j_publication::NPublicationKind::AutoCommitted {
+                        candidate: candidate_id,
+                        retained_old: retained_old.clone(),
+                    }
+                }
+            };
+            let record = crate::storage::n_j_publication::NJPublicationRecord::new_prepared(
+                txn_id,
+                (*n_key).clone(),
+                (*j_key).clone(),
+                publication,
+                now,
+            );
+            let prepared = match crate::storage::n_j_publication::persist_n_j_publication_intent(
+                journal, record,
+            ) {
+                Ok(prepared) => prepared,
+                Err(crate::storage::n_j_publication::PrepareNJPublicationError::Persist {
+                    error,
+                    ..
+                }) => {
+                    let cleanup = cleanup_candidate(catalog, reclaimer, candidate);
+                    return Err(VerifiedNModeWritePipelineError::PublicationPersistFailed {
+                        error,
+                        cleanup,
+                    });
+                }
+            };
             if let Err(error) = n_backend.store_state(n_key, &state) {
                 let cl = cleanup_candidate(catalog, reclaimer, candidate);
                 return Err(VerifiedNModeWritePipelineError::NStoreFailed { error, cleanup: cl });
@@ -816,16 +875,29 @@ impl LogicalIoBoundary {
                         error,
                         recovery_id: rid,
                         published,
+                        publication_txn_id: prepared.record().txn_id().clone(),
                     },
                 );
             }
             let recovery = finalize_candidate(catalog, candidate);
             match old {
                 Some(old) => Ok(VerifiedNModeWriteSuccess::AutoCommitted {
-                    reclaim_old: old,
+                    reclaim: prepared.into_auto_commit_reclaim_ticket(old),
                     recovery,
                 }),
-                None => Ok(VerifiedNModeWriteSuccess::HumanPendingRegistered { recovery }),
+                None => {
+                    let publication = match journal.retire(prepared.record().txn_id()) {
+                        Ok(()) => PublicationIntentStatus::Retired,
+                        Err(error) => PublicationIntentStatus::Deferred {
+                            error,
+                            txn_id: prepared.record().txn_id().clone(),
+                        },
+                    };
+                    Ok(VerifiedNModeWriteSuccess::HumanPendingRegistered {
+                        recovery,
+                        publication,
+                    })
+                }
             }
         })
     }

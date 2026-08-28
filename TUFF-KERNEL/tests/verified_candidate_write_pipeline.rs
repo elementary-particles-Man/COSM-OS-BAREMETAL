@@ -36,6 +36,9 @@ pub mod storage {
     pub mod verified_candidate {
         include!("../src/storage/verified_candidate.rs");
     }
+    pub mod n_j_publication {
+        include!("../src/storage/n_j_publication.rs");
+    }
 }
 #[path = "../src/storage/logical_io.rs"]
 pub mod logical_io;
@@ -50,6 +53,7 @@ use storage::{
     folder_policy::FolderMutationPolicy,
     j_guard::{JClock, JGuardError, JStateBackend, JWriteGuardPolicy, JWriteGuardState},
     n_auto_commit::NAutoCommitPolicy,
+    n_j_publication::{NJPublicationJournal, NJPublicationRecord, NPublicationKind},
     n_mode::NModePolicy,
     n_state::{NCrPolicy, NFactor, NState, NStateBackend, PendingMax},
     verified_candidate::{
@@ -211,6 +215,79 @@ struct Reclaimer {
     fail_reclaim: bool,
     events: Option<Events>,
 }
+
+struct Journal {
+    records: Vec<NJPublicationRecord<u64, u64, u64, u32>>,
+    events: Option<Events>,
+}
+impl NJPublicationJournal<u64, u64, u64, u32> for Journal {
+    type Error = &'static str;
+    fn persist_prepared(
+        &mut self,
+        r: &NJPublicationRecord<u64, u64, u64, u32>,
+    ) -> Result<(), Self::Error> {
+        if let Some(events) = &self.events {
+            events.borrow_mut().push("publication_persist");
+        }
+        let publication = match r.publication() {
+            NPublicationKind::HumanPending { candidate } => NPublicationKind::HumanPending {
+                candidate: *candidate,
+            },
+            NPublicationKind::AutoCommitted {
+                candidate,
+                retained_old,
+            } => NPublicationKind::AutoCommitted {
+                candidate: *candidate,
+                retained_old: *retained_old,
+            },
+        };
+        self.records.push(NJPublicationRecord::new_prepared(
+            *r.txn_id(),
+            *r.n_key(),
+            *r.j_key(),
+            publication,
+            r.target_j_stamp(),
+        ));
+        Ok(())
+    }
+    fn load_outstanding(
+        &self,
+    ) -> Result<Vec<NJPublicationRecord<u64, u64, u64, u32>>, Self::Error> {
+        Ok(self
+            .records
+            .iter()
+            .map(|r| {
+                NJPublicationRecord::new_prepared(
+                    *r.txn_id(),
+                    *r.n_key(),
+                    *r.j_key(),
+                    match r.publication() {
+                        NPublicationKind::HumanPending { candidate } => {
+                            NPublicationKind::HumanPending {
+                                candidate: *candidate,
+                            }
+                        }
+                        NPublicationKind::AutoCommitted {
+                            candidate,
+                            retained_old,
+                        } => NPublicationKind::AutoCommitted {
+                            candidate: *candidate,
+                            retained_old: *retained_old,
+                        },
+                    },
+                    r.target_j_stamp(),
+                )
+            })
+            .collect())
+    }
+    fn retire(&mut self, txn: &u64) -> Result<(), Self::Error> {
+        if let Some(events) = &self.events {
+            events.borrow_mut().push("publication_retire");
+        }
+        self.records.retain(|r| r.txn_id() != txn);
+        Ok(())
+    }
+}
 impl CandidateReclaimer<u32, u64> for Reclaimer {
     type Error = &'static str;
     fn reclaim_unreferenced(&mut self, c: &VerifiedCandidate<u32, u64>) -> Result<(), Self::Error> {
@@ -272,10 +349,12 @@ fn rec(fail: bool, events: Option<Events>) -> Reclaimer {
 }
 type R = LogicalOutcome<
     Result<
-        VerifiedNModeWriteSuccess<u32, &'static str, u64>,
+        VerifiedNModeWriteSuccess<u64, u32, &'static str, u64, &'static str>,
         VerifiedNModeWritePipelineError<
+            u64,
             u32,
             u64,
+            &'static str,
             &'static str,
             &'static str,
             &'static str,
@@ -301,6 +380,10 @@ fn exec(
         calls: Cell::new(0),
         events: j.events.clone(),
     };
+    let mut journal = Journal {
+        records: Vec::new(),
+        events: j.events.clone(),
+    };
     LogicalIoBoundary::execute_j_n_mode_verified_secured_write(
         &sc,
         id,
@@ -312,6 +395,8 @@ fn exec(
         &clock,
         j,
         n,
+        1,
+        &mut journal,
         p,
         c,
         r,
@@ -521,7 +606,8 @@ fn n07_human_success_publishes_pending_then_j_then_retires_marker() {
     assert!(matches!(
         x,
         LogicalOutcome::Forwarded(Ok(VerifiedNModeWriteSuccess::HumanPendingRegistered {
-            recovery: RecoveryMarkerStatus::Retired
+            recovery: RecoveryMarkerStatus::Retired,
+            publication: PublicationIntentStatus::Retired
         }))
     ));
     assert_eq!(*n.state.borrow().committed(), 100);
@@ -530,7 +616,17 @@ fn n07_human_success_publishes_pending_then_j_then_retires_marker() {
     assert!(r.calls.is_empty());
     assert_eq!(
         &*e.borrow(),
-        &["j_load", "clock", "n_load", "producer", "n_store", "j_store", "retire"]
+        &[
+            "j_load",
+            "clock",
+            "n_load",
+            "producer",
+            "publication_persist",
+            "n_store",
+            "j_store",
+            "retire",
+            "publication_retire",
+        ]
     );
 }
 #[test]
@@ -547,7 +643,7 @@ fn n07_auto_success_commits_new_then_j_then_retires_marker() {
     assert!(matches!(
         x,
         LogicalOutcome::Forwarded(Ok(VerifiedNModeWriteSuccess::AutoCommitted {
-            reclaim_old: 100,
+            reclaim: ticket,
             recovery: RecoveryMarkerStatus::Retired
         }))
     ));
@@ -557,7 +653,16 @@ fn n07_auto_success_commits_new_then_j_then_retires_marker() {
     assert!(r.calls.is_empty());
     assert_eq!(
         &*e.borrow(),
-        &["j_load", "clock", "n_load", "producer", "n_store", "j_store", "retire"]
+        &[
+            "j_load",
+            "clock",
+            "n_load",
+            "producer",
+            "publication_persist",
+            "n_store",
+            "j_store",
+            "retire",
+        ]
     );
 }
 #[test]
@@ -584,7 +689,13 @@ fn n07_human_n_store_failure_reclaims_unreferenced_candidate_then_retires_marker
     assert_eq!(c.retire_calls, vec![900]);
     assert_eq!(
         &e.borrow()[3..],
-        &["producer", "n_store", "reclaim", "retire"]
+        &[
+            "producer",
+            "publication_persist",
+            "n_store",
+            "reclaim",
+            "retire"
+        ]
     );
 }
 #[test]
@@ -720,7 +831,8 @@ fn n07_marker_retire_failure_after_human_n_and_j_is_logical_success() {
             recovery: RecoveryMarkerStatus::Deferred {
                 error: "retire",
                 recovery_id: 900
-            }
+            },
+            publication: _
         }))
     ));
     assert_eq!(n.state.borrow().pending(), &[200]);
@@ -740,11 +852,12 @@ fn n07_marker_retire_failure_after_auto_n_and_j_is_logical_success() {
     assert!(matches!(
         x,
         LogicalOutcome::Forwarded(Ok(VerifiedNModeWriteSuccess::AutoCommitted {
-            reclaim_old: 100,
+            reclaim: _,
             recovery: RecoveryMarkerStatus::Deferred {
                 error: "retire",
                 recovery_id: 900
-            }
+            },
+            ..
         }))
     ));
     assert_eq!(*n.state.borrow().committed(), 200);
@@ -769,6 +882,10 @@ fn n07_append_only_payload_reaches_verified_producer_once_in_each_mode() {
             calls: Cell::new(0),
             events: None,
         };
+        let mut journal = Journal {
+            records: Vec::new(),
+            events: None,
+        };
         let x = LogicalIoBoundary::execute_j_n_mode_verified_secured_write(
             &sc,
             id,
@@ -780,6 +897,8 @@ fn n07_append_only_payload_reaches_verified_producer_once_in_each_mode() {
             &clock,
             &mut j,
             &mut n,
+            1,
+            &mut journal,
             &mut p,
             &mut c,
             &mut r,
@@ -810,6 +929,10 @@ fn n07_producer_receives_n_factor_without_replica_conversion() {
                 calls: Cell::new(0),
                 events: None,
             };
+            let mut journal = Journal {
+                records: Vec::new(),
+                events: None,
+            };
             let x = LogicalIoBoundary::execute_j_n_mode_verified_secured_write(
                 &sc,
                 id,
@@ -821,6 +944,8 @@ fn n07_producer_receives_n_factor_without_replica_conversion() {
                 &clock,
                 &mut j,
                 &mut n,
+                1,
+                &mut journal,
                 &mut p,
                 &mut c,
                 &mut r,

@@ -69,6 +69,16 @@ impl<T, N, J, S> PreparedNJPublication<T, N, J, S> {
     pub(crate) fn into_record(self) -> NJPublicationRecord<T, N, J, S> {
         self.record
     }
+
+    pub(crate) fn into_auto_commit_reclaim_ticket(
+        self,
+        retained_old: S,
+    ) -> AutoCommitReclaimTicket<T, S> {
+        AutoCommitReclaimTicket {
+            txn_id: self.record.txn_id,
+            retained_old,
+        }
+    }
 }
 #[derive(Debug, PartialEq, Eq)]
 pub enum PrepareNJPublicationError<E, T, N, J, S> {
