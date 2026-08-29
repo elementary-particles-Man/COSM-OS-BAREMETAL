@@ -5,7 +5,6 @@ use core::arch::asm;
 use tuff_kernel::boot::boot_info::BootInfo;
 use tuff_kernel::cpu;
 use tuff_kernel::memory::{frame_allocator::FRAME_ALLOCATOR, heap, paging};
-use tuff_kernel::simd;
 
 fn fatal_halt(reason: &str) -> ! {
     serial_println!("TUFF-KERNEL: FATAL: {}", reason);
@@ -128,8 +127,6 @@ pub fn enter(boot_info: &BootInfo) -> ! {
 
     let features = cpu::detect();
     cpu::log_features(&features);
-    cpu::enable_simd(&features);
-    simd::dispatch::SimdDispatch::init(&features);
 
     serial_println!("TUFF-KERNEL: Asserting absolute control over CPU (GDT/IDT)...");
     gdt::init();
