@@ -5,6 +5,9 @@ set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$DIR"
+QEMU_MEMORY="${QEMU_MEMORY:-512M}"
+QEMU_TIMEOUT="${QEMU_TIMEOUT:-15}"
+QEMU_SERIAL_LOG="${QEMU_SERIAL_LOG:-$DIR/qemu_serial_${QEMU_MEMORY}.log}"
 
 # 1. ビルド
 echo "Building TUFF-KERNEL..."
@@ -39,17 +42,17 @@ echo "Starting QEMU..."
 exec qemu-system-x86_64 \
     "${QEMU_ACCEL[@]}" \
     -machine q35 \
-    -m 512M \
+    -m "$QEMU_MEMORY" \
     -vga std \
     -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" \
     -drive if=pflash,format=raw,file="$OVMF_VARS" \
     -drive format=raw,file=fat:rw:"$ESP_DIR" \
     -net none \
     -nographic \
-    -serial file:"$DIR/qemu_serial.log" &
+    -serial file:"$QEMU_SERIAL_LOG" &
 
 QEMU_PID=$!
-sleep 15
+sleep "$QEMU_TIMEOUT"
 kill $QEMU_PID || true
 wait $QEMU_PID 2>/dev/null || true
-echo "QEMU run finished. Serial output captured in qemu_serial.log."
+echo "QEMU run finished. Serial output captured in $QEMU_SERIAL_LOG."

@@ -20,14 +20,18 @@ impl Executor {
         }
     }
 
-    pub fn spawn(&mut self, task: Task) {
+    pub fn spawn(&mut self, task: Task) -> Result<(), &'static str> {
         let task_id = task.id;
-        if self.tasks.insert(task_id, task).is_some() {
-            panic!("task with same ID already in tasks");
+        if self.tasks.contains_key(&task_id) {
+            return Err("task with same ID already in tasks");
         }
+        self.tasks.insert(task_id, task);
         if self.task_queue.push(task_id).is_err() {
+            self.tasks.remove(&task_id);
             serial_println!("WARNING: Executor task queue full on spawn!");
+            return Err("executor task queue full");
         }
+        Ok(())
     }
 
     fn run_ready_tasks(&mut self) {
@@ -69,10 +73,11 @@ impl Executor {
     }
 
     fn sleep_if_idle(&self) {
+        x86_64::instructions::interrupts::disable();
         if self.task_queue.is_empty() {
-            // 安全に割り込みを許可して待機
             x86_64::instructions::interrupts::enable_and_hlt();
-            x86_64::instructions::interrupts::disable();
+        } else {
+            x86_64::instructions::interrupts::enable();
         }
     }
 }

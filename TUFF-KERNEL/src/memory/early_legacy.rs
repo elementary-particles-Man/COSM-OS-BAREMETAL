@@ -4,6 +4,7 @@ use uefi::table::boot::MemoryType;
 const PAGE_SIZE: u64 = 4096;
 const DESIRED_HEAP_SIZE: u64 = 32 * 1024 * 1024;
 const MIN_HEAP_SIZE: u64 = 4 * 1024 * 1024;
+const LOWER_4G_LIMIT: u64 = 0x1_0000_0000;
 
 #[global_allocator]
 static ALLOCATOR: LockedHeap = LockedHeap::empty();
@@ -17,13 +18,24 @@ static mut PMM: Option<PhysicalMemoryManager> = None;
 
 use crate::boot::boot_info::BootInfo;
 
-pub fn init_memory(boot_info: &BootInfo) {
+pub fn init_memory(boot_info: &BootInfo) -> Result<(), &'static str> {
     serial_println!("TUFF-COMMANDER [MEM-02]: Asserting Sovereignty over Memory...");
 
     if !boot_info.memory_map_captured || boot_info.memory_map_addr == 0 {
         serial_println!("=> PMM: FATAL: Captured memory map is missing or invalid!");
-        return;
+        return Err("captured memory map is missing or invalid");
     }
+    if boot_info.memory_map_entry_count > 512 {
+        return Err("captured memory map has too many descriptors");
+    }
+    let map_bytes = boot_info
+        .memory_map_entry_count
+        .checked_mul(core::mem::size_of::<uefi::table::boot::MemoryDescriptor>() as u64)
+        .ok_or("memory map byte size overflow")?;
+    boot_info
+        .memory_map_addr
+        .checked_add(map_bytes)
+        .ok_or("memory map address range overflow")?;
 
     let descriptors = unsafe {
         core::slice::from_raw_parts(
@@ -36,18 +48,30 @@ pub fn init_memory(boot_info: &BootInfo) {
     let mut largest_region_pages = 0;
 
     for desc in descriptors {
-        if desc.ty == MemoryType::CONVENTIONAL && desc.page_count > largest_region_pages {
-            largest_region_start = desc.phys_start;
-            largest_region_pages = desc.page_count;
+        if desc.ty == MemoryType::CONVENTIONAL && desc.phys_start % PAGE_SIZE == 0 {
+            let region_size = desc
+                .page_count
+                .checked_mul(PAGE_SIZE)
+                .ok_or("conventional region size overflow")?;
+            let region_end = desc
+                .phys_start
+                .checked_add(region_size)
+                .ok_or("conventional region end overflow")?;
+            if region_end <= LOWER_4G_LIMIT && desc.page_count > largest_region_pages {
+                largest_region_start = desc.phys_start;
+                largest_region_pages = desc.page_count;
+            }
         }
     }
 
     if largest_region_pages == 0 {
         serial_println!("=> PMM: FATAL: No conventional memory found in captured map!");
-        return;
+        return Err("no aligned conventional memory below 4GiB");
     }
 
-    let region_size = largest_region_pages.saturating_mul(PAGE_SIZE);
+    let region_size = largest_region_pages
+        .checked_mul(PAGE_SIZE)
+        .ok_or("region size overflow")?;
     let heap_size = core::cmp::min(DESIRED_HEAP_SIZE, region_size);
 
     if heap_size < MIN_HEAP_SIZE {
@@ -55,7 +79,16 @@ pub fn init_memory(boot_info: &BootInfo) {
             "=> PMM: FATAL: Largest conventional region too small: {} bytes",
             region_size
         );
-        return;
+        return Err("largest conventional region too small");
+    }
+    let heap_end = largest_region_start
+        .checked_add(heap_size)
+        .ok_or("heap end address overflow")?;
+    let region_end = largest_region_start
+        .checked_add(region_size)
+        .ok_or("region end address overflow")?;
+    if heap_end > region_end || heap_end > LOWER_4G_LIMIT {
+        return Err("heap range exceeds validated region");
     }
 
     serial_println!(
@@ -68,7 +101,7 @@ pub fn init_memory(boot_info: &BootInfo) {
     unsafe {
         PMM = Some(PhysicalMemoryManager {
             next_free_phys_addr: largest_region_start,
-            end_phys_addr: largest_region_start + region_size,
+            end_phys_addr: region_end,
         });
 
         ALLOCATOR
@@ -76,7 +109,7 @@ pub fn init_memory(boot_info: &BootInfo) {
             .init(largest_region_start as *mut u8, heap_size as usize);
 
         if let Some(ref mut pmm) = PMM {
-            pmm.next_free_phys_addr = pmm.next_free_phys_addr.saturating_add(heap_size);
+            pmm.next_free_phys_addr = heap_end;
         }
     }
 
@@ -84,15 +117,18 @@ pub fn init_memory(boot_info: &BootInfo) {
         "=> Heap: {} MB Sovereign Heap established.",
         heap_size / (1024 * 1024)
     );
+    Ok(())
 }
 
 pub fn allocate_page() -> Option<u64> {
     unsafe {
         if let Some(ref mut pmm) = PMM {
-            if pmm.next_free_phys_addr + PAGE_SIZE <= pmm.end_phys_addr {
-                let addr = pmm.next_free_phys_addr;
-                pmm.next_free_phys_addr += PAGE_SIZE;
-                return Some(addr);
+            if let Some(next) = pmm.next_free_phys_addr.checked_add(PAGE_SIZE) {
+                if next <= pmm.end_phys_addr {
+                    let addr = pmm.next_free_phys_addr;
+                    pmm.next_free_phys_addr = next;
+                    return Some(addr);
+                }
             }
         }
     }
