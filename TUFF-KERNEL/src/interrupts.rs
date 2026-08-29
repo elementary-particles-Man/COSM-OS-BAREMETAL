@@ -65,12 +65,13 @@ extern "x86-interrupt" fn page_fault_handler(
     stack_frame: InterruptStackFrame,
     error_code: x86_64::structures::idt::PageFaultErrorCode,
 ) {
+    x86_64::instructions::interrupts::disable();
     use x86_64::registers::control::Cr2;
     serial_println!("EXCEPTION: PAGE FAULT at {:?}", Cr2::read());
     serial_println!("Error Code: {:?}\n{:#?}", error_code, stack_frame);
     loop {
         unsafe {
-            core::arch::asm!("hlt");
+            core::arch::asm!("cli; hlt");
         }
     }
 }
@@ -79,6 +80,7 @@ extern "x86-interrupt" fn general_protection_handler(
     stack_frame: InterruptStackFrame,
     error_code: u64,
 ) {
+    x86_64::instructions::interrupts::disable();
     serial_println!(
         "EXCEPTION: GENERAL PROTECTION FAULT, Error Code: 0x{:x}",
         error_code
@@ -86,7 +88,7 @@ extern "x86-interrupt" fn general_protection_handler(
     serial_println!("{:#?}", stack_frame);
     loop {
         unsafe {
-            core::arch::asm!("hlt");
+            core::arch::asm!("cli; hlt");
         }
     }
 }
@@ -95,10 +97,11 @@ extern "x86-interrupt" fn double_fault_handler(
     stack_frame: InterruptStackFrame,
     _error_code: u64,
 ) -> ! {
+    x86_64::instructions::interrupts::disable();
     serial_println!("!!!! CRITICAL: DOUBLE FAULT !!!!\n{:#?}", stack_frame);
     loop {
         unsafe {
-            core::arch::asm!("hlt");
+            core::arch::asm!("cli; hlt");
         }
     }
 }

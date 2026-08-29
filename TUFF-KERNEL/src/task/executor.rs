@@ -1,12 +1,13 @@
 use super::{Task, TaskId};
 use alloc::{collections::BTreeMap, sync::Arc};
+use core::sync::atomic::{AtomicBool, Ordering};
 use core::task::{Context, Poll, Waker};
 use crossbeam_queue::ArrayQueue;
 
 pub struct Executor {
     tasks: BTreeMap<TaskId, Task>,
     task_queue: Arc<ArrayQueue<TaskId>>,
-    waker_cache: BTreeMap<TaskId, Waker>,
+    waker_cache: BTreeMap<TaskId, Arc<TaskWaker>>,
     pub wake_drops: Arc<core::sync::atomic::AtomicU64>,
 }
 
@@ -22,9 +23,10 @@ impl Executor {
 
     pub fn spawn(&mut self, task: Task) -> Result<(), &'static str> {
         let task_id = task.id;
-        if self.tasks.insert(task_id, task).is_some() {
+        if self.tasks.contains_key(&task_id) {
             return Err("task with same ID already in tasks");
         }
+        self.tasks.insert(task_id, task);
         if self.task_queue.push(task_id).is_err() {
             self.tasks.remove(&task_id);
             return Err("executor task queue full");
@@ -47,10 +49,19 @@ impl Executor {
                 Some(task) => task,
                 None => continue,
             };
-            let waker = waker_cache
+            let task_waker = waker_cache
                 .entry(task_id)
-                .or_insert_with(|| TaskWaker::new(task_id, task_queue.clone(), wake_drops.clone()));
-            let mut context = Context::from_waker(waker);
+                .or_insert_with(|| {
+                    Arc::new(TaskWaker::new(
+                        task_id,
+                        task_queue.clone(),
+                        wake_drops.clone(),
+                    ))
+                })
+                .clone();
+            task_waker.queued.store(false, Ordering::Release);
+            let waker = Waker::from(task_waker);
+            let mut context = Context::from_waker(&waker);
             match task.poll(&mut context) {
                 Poll::Ready(()) => {
                     tasks.remove(&task_id);
@@ -86,6 +97,7 @@ struct TaskWaker {
     task_id: TaskId,
     task_queue: Arc<ArrayQueue<TaskId>>,
     wake_drops: Arc<core::sync::atomic::AtomicU64>,
+    queued: AtomicBool,
 }
 
 impl TaskWaker {
@@ -93,16 +105,21 @@ impl TaskWaker {
         task_id: TaskId,
         task_queue: Arc<ArrayQueue<TaskId>>,
         wake_drops: Arc<core::sync::atomic::AtomicU64>,
-    ) -> Waker {
-        Waker::from(Arc::new(TaskWaker {
+    ) -> TaskWaker {
+        TaskWaker {
             task_id,
             task_queue,
             wake_drops,
-        }))
+            queued: AtomicBool::new(false),
+        }
     }
 
     fn wake_task(&self) {
+        if self.queued.swap(true, Ordering::AcqRel) {
+            return;
+        }
         if self.task_queue.push(self.task_id).is_err() {
+            self.queued.store(false, Ordering::Release);
             // Increment drop counter instead of panicking
             self.wake_drops
                 .fetch_add(1, core::sync::atomic::Ordering::Relaxed);

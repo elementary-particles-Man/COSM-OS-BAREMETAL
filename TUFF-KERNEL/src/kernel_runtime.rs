@@ -1,6 +1,6 @@
 use crate::gdt;
+use crate::interrupts;
 use crate::task::executor::Executor;
-use crate::{interrupts, kernel_security};
 use core::arch::asm;
 use tuff_kernel::boot::boot_info::BootInfo;
 use tuff_kernel::cpu;
@@ -15,8 +15,6 @@ fn fatal_halt(reason: &str) -> ! {
 
 pub fn enter(boot_info: &BootInfo) -> ! {
     serial_println!("TUFF-KERNEL: Entering canonical kernel runtime...");
-
-    kernel_security::assert_secret_fd_boundary_sealed();
 
     if !boot_info.boot_services_exited {
         fatal_halt("boot_services_exited is false.");
@@ -72,7 +70,13 @@ pub fn enter(boot_info: &BootInfo) -> ! {
 
     unsafe {
         match paging::init_paging(boot_info) {
-            Ok(_) => {}
+            Ok(info) => serial_println!(
+                "=> Paging leaves: 2MiB={}, 4KiB={}, page-table frames={}, highest physical end=0x{:x}",
+                info.mapped_2mib_leaves,
+                info.mapped_4kib_pages,
+                info.page_table_frames,
+                info.highest_mapped_phys_end
+            ),
             Err(e) => fatal_halt(e),
         }
     };
@@ -141,7 +145,9 @@ pub fn enter(boot_info: &BootInfo) -> ! {
 
     serial_println!("TUFF-KERNEL: Sovereign Executive Stable. Releasing Interrupt Seals...");
     x86_64::instructions::interrupts::enable();
-    serial_println!("TUFF-KERNEL: OS Tick Active. Entering Async Executor loop.");
+    serial_println!(
+        "TUFF-KERNEL: EXECUTOR_ENTERED; interrupts enabled; timer source not yet canonicalized."
+    );
 
     executor.run();
 }

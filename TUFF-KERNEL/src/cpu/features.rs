@@ -40,34 +40,43 @@ impl CpuFeatures {
 pub fn detect() -> CpuFeatures {
     let mut features = CpuFeatures::default();
 
+    let max_basic_leaf = unsafe { __cpuid(0).eax };
+
     // Leaf 1: Basic features (EDX for MMX/SSE, ECX for SSE3-SSE4.2/AVX/AES)
-    let res1 = unsafe { __cpuid(1) };
-    features.has_mmx = (res1.edx & (1 << 23)) != 0;
-    features.has_sse = (res1.edx & (1 << 25)) != 0;
-    features.has_sse2 = (res1.edx & (1 << 26)) != 0;
-    features.has_sse3 = (res1.ecx & (1 << 0)) != 0;
-    features.has_ssse3 = (res1.ecx & (1 << 9)) != 0;
-    features.has_fma3 = (res1.ecx & (1 << 12)) != 0;
-    features.has_sse4_1 = (res1.ecx & (1 << 19)) != 0;
-    features.has_sse4_2 = (res1.ecx & (1 << 20)) != 0;
-    features.has_aes = (res1.ecx & (1 << 25)) != 0;
-    features.has_xsave = (res1.ecx & (1 << 26)) != 0;
-    features.has_osxsave = (res1.ecx & (1 << 27)) != 0;
-    features.has_avx = (res1.ecx & (1 << 28)) != 0;
-    features.has_rdrand = (res1.ecx & (1 << 30)) != 0;
+    if max_basic_leaf >= 1 {
+        let res1 = unsafe { __cpuid(1) };
+        features.has_mmx = (res1.edx & (1 << 23)) != 0;
+        features.has_sse = (res1.edx & (1 << 25)) != 0;
+        features.has_sse2 = (res1.edx & (1 << 26)) != 0;
+        features.has_sse3 = (res1.ecx & (1 << 0)) != 0;
+        features.has_ssse3 = (res1.ecx & (1 << 9)) != 0;
+        features.has_fma3 = (res1.ecx & (1 << 12)) != 0;
+        features.has_sse4_1 = (res1.ecx & (1 << 19)) != 0;
+        features.has_sse4_2 = (res1.ecx & (1 << 20)) != 0;
+        features.has_aes = (res1.ecx & (1 << 25)) != 0;
+        features.has_xsave = (res1.ecx & (1 << 26)) != 0;
+        features.has_osxsave = (res1.ecx & (1 << 27)) != 0;
+        features.has_avx = (res1.ecx & (1 << 28)) != 0;
+        features.has_rdrand = (res1.ecx & (1 << 30)) != 0;
+    }
 
     // Leaf 7, Subleaf 0: Extended features (EBX for BMI1/BMI2/AVX2, ECX for SHA)
-    let res7 = unsafe { __cpuid_count(7, 0) };
-    features.has_bmi1 = (res7.ebx & (1 << 3)) != 0;
-    features.has_avx2 = (res7.ebx & (1 << 5)) != 0;
-    features.has_bmi2 = (res7.ebx & (1 << 8)) != 0;
-    features.has_avx512f = (res7.ebx & (1 << 16)) != 0;
-    features.has_sha = (res7.ebx & (1 << 29)) != 0;
+    if max_basic_leaf >= 7 {
+        let res7 = unsafe { __cpuid_count(7, 0) };
+        features.has_bmi1 = (res7.ebx & (1 << 3)) != 0;
+        features.has_avx2 = (res7.ebx & (1 << 5)) != 0;
+        features.has_bmi2 = (res7.ebx & (1 << 8)) != 0;
+        features.has_avx512f = (res7.ebx & (1 << 16)) != 0;
+        features.has_sha = (res7.ebx & (1 << 29)) != 0;
+    }
 
     // Extended Leaf 0x80000001: AMD-specific features (SSE4a) and AMD-V
-    let res81 = unsafe { __cpuid(0x80000001) };
-    features.has_sse4a = (res81.ecx & (1 << 6)) != 0;
-    features.has_amdv = (res81.ecx & (1 << 2)) != 0;
+    let max_extended_leaf = unsafe { __cpuid(0x8000_0000).eax };
+    if max_extended_leaf >= 0x8000_0001 {
+        let res81 = unsafe { __cpuid(0x8000_0001) };
+        features.has_sse4a = (res81.ecx & (1 << 6)) != 0;
+        features.has_amdv = (res81.ecx & (1 << 2)) != 0;
+    }
 
     features
 }

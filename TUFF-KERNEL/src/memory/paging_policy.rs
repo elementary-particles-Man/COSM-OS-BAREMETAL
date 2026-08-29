@@ -9,6 +9,8 @@ pub const WRITE_THROUGH: u64 = 1 << 3;
 pub const NORMAL_MEMORY: u64 = PRESENT | WRITABLE | NO_EXECUTE;
 pub const UNCACHEABLE: u64 = PRESENT | WRITABLE | CACHE_DISABLE | WRITE_THROUGH | NO_EXECUTE;
 pub const KERNEL_TEXT: u64 = PRESENT;
+pub const PAGE_SIZE_4KIB: u64 = 4096;
+pub const PAGE_SIZE_2MIB: u64 = 2 * 1024 * 1024;
 
 #[derive(Clone, Copy)]
 pub enum GenericMemoryType {
@@ -17,6 +19,12 @@ pub enum GenericMemoryType {
     RuntimeServicesCode,
     Mmio,
     Other,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeafSize {
+    FourKiB,
+    TwoMiB,
 }
 
 pub fn generic_mapping_flags(memory_type: GenericMemoryType) -> u64 {
@@ -40,16 +48,49 @@ pub fn ranges_overlap(
     Ok(a_start < b_end && b_start < a_end)
 }
 
-pub fn range_covered<I>(descriptors: I, start: u64, len: u64) -> Result<bool, &'static str>
-where
-    I: IntoIterator<Item = (u64, u64)>,
-{
+pub fn range_covered(
+    descriptors: &[(u64, u64)],
+    start: u64,
+    len: u64,
+) -> Result<bool, &'static str> {
     let end = start.checked_add(len).ok_or("live range overflow")?;
-    Ok(descriptors
-        .into_iter()
-        .any(|(descriptor_start, descriptor_end)| {
-            start >= descriptor_start && end <= descriptor_end
-        }))
+    let mut cursor = start;
+    while cursor < end {
+        let mut next = cursor;
+        for &(descriptor_start, descriptor_end) in descriptors {
+            if descriptor_start <= cursor && cursor < descriptor_end {
+                next = next.max(descriptor_end.min(end));
+            }
+        }
+        if next == cursor {
+            return Ok(false);
+        }
+        cursor = next;
+    }
+    Ok(true)
+}
+
+pub fn leaf_size_for(
+    leaf_start: u64,
+    descriptor_start: u64,
+    descriptor_end: u64,
+    kernel_range: Option<(u64, u64)>,
+    framebuffer_range: Option<(u64, u64)>,
+) -> LeafSize {
+    let leaf_end = leaf_start.saturating_add(PAGE_SIZE_2MIB);
+    let special = |range: Option<(u64, u64)>| {
+        range.is_some_and(|(start, end)| start < leaf_end && leaf_start < end)
+    };
+    if leaf_start % PAGE_SIZE_2MIB == 0
+        && descriptor_start <= leaf_start
+        && leaf_end <= descriptor_end
+        && !special(kernel_range)
+        && !special(framebuffer_range)
+    {
+        LeafSize::TwoMiB
+    } else {
+        LeafSize::FourKiB
+    }
 }
 
 pub fn nx_capability_supported(max_extended_leaf: u32, feature_edx: u32) -> bool {

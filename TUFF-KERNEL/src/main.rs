@@ -118,12 +118,13 @@ fn main(image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
 
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo) -> ! {
+    x86_64::instructions::interrupts::disable();
     serial_println!("\n[!!!] TUFF-KERNEL SOVEREIGN PANIC [!!!]");
     serial_println!("Nature: {}", info);
     serial_println!("System halted. The core remains pure.");
     loop {
         unsafe {
-            core::arch::asm!("hlt");
+            core::arch::asm!("cli; hlt");
         }
     }
 }

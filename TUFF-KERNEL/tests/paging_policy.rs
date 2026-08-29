@@ -5,6 +5,7 @@ use paging_policy::{
     generic_mapping_flags, nx_capability_supported, range_covered, ranges_overlap,
     GenericMemoryType, CACHE_DISABLE, KERNEL_TEXT, NO_EXECUTE, UNCACHEABLE, WRITE_THROUGH,
 };
+use paging_policy::{leaf_size_for, LeafSize, PAGE_SIZE_2MIB};
 
 #[test]
 fn generic_loader_code_is_nx() {
@@ -61,13 +62,13 @@ fn kernel_framebuffer_overlap_is_rejected() {
 #[test]
 fn kernel_image_coverage_failure_is_rejected() {
     let descriptors = [(0x1000, 0x2000)];
-    assert!(!range_covered(descriptors, 0x1000, 0x2000).unwrap());
+    assert!(!range_covered(&descriptors, 0x1000, 0x2000).unwrap());
 }
 
 #[test]
 fn rsp_coverage_failure_is_rejected() {
     let descriptors = [(0x1000, 0x2000)];
-    assert!(!range_covered(descriptors, 0x3000, 1).unwrap());
+    assert!(!range_covered(&descriptors, 0x3000, 1).unwrap());
 }
 
 #[test]
@@ -75,4 +76,51 @@ fn nx_unsupported_capability_is_rejected() {
     assert!(!nx_capability_supported(0x8000_0001, 0));
     assert!(!nx_capability_supported(0x8000_0000, 1 << 20));
     assert!(nx_capability_supported(0x8000_0001, 1 << 20));
+}
+
+#[test]
+fn adjacent_ranges_cover_target() {
+    assert!(range_covered(&[(0x1000, 0x2000), (0x2000, 0x4000)], 0x1000, 0x3000).unwrap());
+}
+
+#[test]
+fn overlapping_ranges_cover_target() {
+    assert!(range_covered(&[(0x1000, 0x2800), (0x2000, 0x4000)], 0x1000, 0x3000).unwrap());
+}
+
+#[test]
+fn one_page_gap_breaks_coverage() {
+    assert!(!range_covered(&[(0x1000, 0x2000), (0x3000, 0x4000)], 0x1000, 0x3000).unwrap());
+}
+
+#[test]
+fn full_aligned_non_special_leaf_selects_2mib() {
+    assert_eq!(
+        leaf_size_for(0, 0, PAGE_SIZE_2MIB * 2, None, None),
+        LeafSize::TwoMiB
+    );
+}
+
+#[test]
+fn descriptor_edge_selects_4kib() {
+    assert_eq!(
+        leaf_size_for(0, 0x1000, PAGE_SIZE_2MIB, None, None),
+        LeafSize::FourKiB
+    );
+}
+
+#[test]
+fn kernel_intersection_selects_4kib() {
+    assert_eq!(
+        leaf_size_for(0, 0, PAGE_SIZE_2MIB, Some((0x1000, 0x2000)), None),
+        LeafSize::FourKiB
+    );
+}
+
+#[test]
+fn framebuffer_intersection_selects_4kib() {
+    assert_eq!(
+        leaf_size_for(0, 0, PAGE_SIZE_2MIB, None, Some((0x1000, 0x2000))),
+        LeafSize::FourKiB
+    );
 }

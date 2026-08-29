@@ -29,9 +29,8 @@ if [[ ! -f "$OVMF_CODE" ]]; then
     exit 1
 fi
 
-if [[ ! -f "$OVMF_VARS" ]]; then
-    cp "$OVMF_VARS_TEMPLATE" "$OVMF_VARS"
-fi
+rm -f "$QEMU_SERIAL_LOG"
+cp "$OVMF_VARS_TEMPLATE" "$OVMF_VARS"
 
 # QEMU KVMの有効化確認
 QEMU_ACCEL=()
@@ -40,7 +39,7 @@ if [[ -e /dev/kvm && -r /dev/kvm && -w /dev/kvm ]]; then
 fi
 
 echo "Starting QEMU..."
-exec qemu-system-x86_64 \
+qemu-system-x86_64 \
     "${QEMU_ACCEL[@]}" \
     -machine q35 \
     -m "$QEMU_MEMORY" \
@@ -54,6 +53,11 @@ exec qemu-system-x86_64 \
 
 QEMU_PID=$!
 sleep "$QEMU_TIMEOUT"
-kill $QEMU_PID || true
-wait $QEMU_PID 2>/dev/null || true
+if kill -0 "$QEMU_PID" 2>/dev/null; then
+    kill "$QEMU_PID" || true
+    wait "$QEMU_PID" 2>/dev/null || true
+else
+    wait "$QEMU_PID"
+fi
+test -s "$QEMU_SERIAL_LOG"
 echo "QEMU run finished. Serial output captured in $QEMU_SERIAL_LOG."
