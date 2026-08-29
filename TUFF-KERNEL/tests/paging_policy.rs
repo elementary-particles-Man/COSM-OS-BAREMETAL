@@ -1,0 +1,78 @@
+#[path = "../src/memory/paging_policy.rs"]
+mod paging_policy;
+
+use paging_policy::{
+    generic_mapping_flags, nx_capability_supported, range_covered, ranges_overlap,
+    GenericMemoryType, CACHE_DISABLE, KERNEL_TEXT, NO_EXECUTE, UNCACHEABLE, WRITE_THROUGH,
+};
+
+#[test]
+fn generic_loader_code_is_nx() {
+    assert_ne!(
+        generic_mapping_flags(GenericMemoryType::LoaderCode) & NO_EXECUTE,
+        0
+    );
+}
+
+#[test]
+fn generic_boot_services_code_is_nx() {
+    assert_ne!(
+        generic_mapping_flags(GenericMemoryType::BootServicesCode) & NO_EXECUTE,
+        0
+    );
+}
+
+#[test]
+fn generic_runtime_services_code_is_nx() {
+    assert_ne!(
+        generic_mapping_flags(GenericMemoryType::RuntimeServicesCode) & NO_EXECUTE,
+        0
+    );
+}
+
+#[test]
+fn kernel_image_leaf_is_executable() {
+    assert_eq!(KERNEL_TEXT & NO_EXECUTE, 0);
+}
+
+#[test]
+fn mmio_leaf_is_nx_uncacheable() {
+    assert_eq!(
+        generic_mapping_flags(GenericMemoryType::Mmio)
+            & (NO_EXECUTE | CACHE_DISABLE | WRITE_THROUGH),
+        NO_EXECUTE | CACHE_DISABLE | WRITE_THROUGH
+    );
+}
+
+#[test]
+fn framebuffer_leaf_is_nx_uncacheable() {
+    assert_eq!(
+        UNCACHEABLE & (NO_EXECUTE | CACHE_DISABLE | WRITE_THROUGH),
+        NO_EXECUTE | CACHE_DISABLE | WRITE_THROUGH
+    );
+}
+
+#[test]
+fn kernel_framebuffer_overlap_is_rejected() {
+    assert!(ranges_overlap(0x2000, 0x2000, 0x3000, 0x1000).unwrap());
+    assert!(!ranges_overlap(0x2000, 0x1000, 0x3000, 0x1000).unwrap());
+}
+
+#[test]
+fn kernel_image_coverage_failure_is_rejected() {
+    let descriptors = [(0x1000, 0x2000)];
+    assert!(!range_covered(descriptors, 0x1000, 0x2000).unwrap());
+}
+
+#[test]
+fn rsp_coverage_failure_is_rejected() {
+    let descriptors = [(0x1000, 0x2000)];
+    assert!(!range_covered(descriptors, 0x3000, 1).unwrap());
+}
+
+#[test]
+fn nx_unsupported_capability_is_rejected() {
+    assert!(!nx_capability_supported(0x8000_0001, 0));
+    assert!(!nx_capability_supported(0x8000_0000, 1 << 20));
+    assert!(nx_capability_supported(0x8000_0001, 1 << 20));
+}
