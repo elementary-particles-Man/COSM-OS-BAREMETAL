@@ -154,6 +154,8 @@ pub enum VerifiedNModeWritePipelineError<
     NStateError(crate::storage::n_state::NStateError),
     NCrRequired,
     ProducerFailed(ProducerError),
+    PublicationBarrierLoadFailed(JournalError),
+    PublicationRecoveryRequired,
     PublicationPersistFailed {
         error: JournalError,
         cleanup: UnreferencedCandidateCleanup<CatalogError, ReclaimError, SetId, RecoveryId>,
@@ -720,6 +722,8 @@ impl LogicalIoBoundary {
         TxnId: Clone,
         JKey: Clone,
         NKey: Clone,
+        NKey: PartialEq,
+        JKey: PartialEq,
         Producer: crate::storage::verified_candidate::VerifiedCandidateProducer<
             Vec<u8>,
             SetId,
@@ -729,6 +733,17 @@ impl LogicalIoBoundary {
         Reclaimer: crate::storage::verified_candidate::CandidateReclaimer<SetId, RecoveryId>,
     {
         Self::authorize_same(ctx, resource_secid, OperationClass::Write, || {
+            match journal.has_outstanding_for_resource(n_key, j_key) {
+                Ok(false) => {}
+                Ok(true) => {
+                    return Err(VerifiedNModeWritePipelineError::PublicationRecoveryRequired)
+                }
+                Err(error) => {
+                    return Err(
+                        VerifiedNModeWritePipelineError::PublicationBarrierLoadFailed(error),
+                    )
+                }
+            }
             let transformed = match Self::apply_policy_stage(folder_policy, incoming, read_current)
             {
                 Ok(v) => v,

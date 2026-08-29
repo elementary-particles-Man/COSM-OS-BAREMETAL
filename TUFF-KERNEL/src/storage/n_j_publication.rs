@@ -57,6 +57,16 @@ pub trait NJPublicationJournal<T, N, J, S> {
     fn persist_prepared(&mut self, r: &NJPublicationRecord<T, N, J, S>) -> Result<(), Self::Error>;
     fn load_outstanding(&self) -> Result<Vec<NJPublicationRecord<T, N, J, S>>, Self::Error>;
     fn retire(&mut self, id: &T) -> Result<(), Self::Error>;
+    fn has_outstanding_for_resource(&self, n_key: &N, j_key: &J) -> Result<bool, Self::Error>
+    where
+        N: PartialEq,
+        J: PartialEq,
+    {
+        Ok(self
+            .load_outstanding()?
+            .iter()
+            .any(|record| record.n_key() == n_key || record.j_key() == j_key))
+    }
 }
 #[derive(Debug, PartialEq, Eq)]
 pub struct PreparedNJPublication<T, N, J, S> {

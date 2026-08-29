@@ -87,11 +87,12 @@ fn jp() -> JWriteGuardPolicy {
 }
 struct Clock {
     events: E,
+    now: Cell<u64>,
 }
 impl JClock for Clock {
     fn now_seconds(&self) -> Result<u64, JGuardError> {
         self.events.borrow_mut().push("clock");
-        Ok(1000)
+        Ok(self.now.get())
     }
 }
 struct JB {
@@ -140,6 +141,8 @@ impl NStateBackend<u64, u32> for NB {
 }
 struct P {
     events: E,
+    next_set_id: Cell<u32>,
+    next_recovery_id: Cell<u64>,
 }
 impl VerifiedCandidateProducer<Vec<u8>, u32, u64> for P {
     type Error = &'static str;
@@ -149,7 +152,10 @@ impl VerifiedCandidateProducer<Vec<u8>, u32, u64> for P {
         _: NFactor,
     ) -> Result<VerifiedCandidate<u32, u64>, Self::Error> {
         self.events.borrow_mut().push("producer");
-        Ok(VerifiedCandidate::from_verified_parts(200, 900))
+        Ok(VerifiedCandidate::from_verified_parts(
+            self.next_set_id.get(),
+            self.next_recovery_id.get(),
+        ))
     }
 }
 struct C {
@@ -213,6 +219,29 @@ impl J {
             r.target_j_stamp(),
         )
     }
+
+    fn auto_record(txn: u64, n_key: u64, j_key: u64) -> NJPublicationRecord<u64, u64, u64, u32> {
+        NJPublicationRecord::new_prepared(
+            txn,
+            n_key,
+            j_key,
+            NPublicationKind::AutoCommitted {
+                candidate: 200,
+                retained_old: 100,
+            },
+            1000,
+        )
+    }
+
+    fn human_record(txn: u64, n_key: u64, j_key: u64) -> NJPublicationRecord<u64, u64, u64, u32> {
+        NJPublicationRecord::new_prepared(
+            txn,
+            n_key,
+            j_key,
+            NPublicationKind::HumanPending { candidate: 200 },
+            1000,
+        )
+    }
 }
 impl NJPublicationJournal<u64, u64, u64, u32> for J {
     type Error = &'static str;
@@ -261,6 +290,7 @@ fn n09_human_j_failure_is_caught_up_and_retired_by_n08() {
     };
     let clock = Clock {
         events: events.clone(),
+        now: Cell::new(1000),
     };
     let mut journal = J {
         records: Vec::new(),
@@ -269,6 +299,8 @@ fn n09_human_j_failure_is_caught_up_and_retired_by_n08() {
     };
     let mut p = P {
         events: events.clone(),
+        next_set_id: Cell::new(200),
+        next_recovery_id: Cell::new(900),
     };
     let mut c = C {
         events: events.clone(),
@@ -336,6 +368,7 @@ fn n09_human_retire_deferred_is_completed_by_n08() {
     };
     let clock = Clock {
         events: events.clone(),
+        now: Cell::new(1000),
     };
     let mut journal = J {
         records: Vec::new(),
@@ -344,6 +377,8 @@ fn n09_human_retire_deferred_is_completed_by_n08() {
     };
     let mut p = P {
         events: events.clone(),
+        next_set_id: Cell::new(200),
+        next_recovery_id: Cell::new(900),
     };
     let mut c = C {
         events: events.clone(),
@@ -411,6 +446,7 @@ fn n09_n_store_failure_is_retired_by_n08_as_unpublished() {
     };
     let clock = Clock {
         events: events.clone(),
+        now: Cell::new(1000),
     };
     let mut journal = J {
         records: Vec::new(),
@@ -419,6 +455,8 @@ fn n09_n_store_failure_is_retired_by_n08_as_unpublished() {
     };
     let mut p = P {
         events: events.clone(),
+        next_set_id: Cell::new(200),
+        next_recovery_id: Cell::new(900),
     };
     let mut c = C {
         events: events.clone(),
@@ -503,6 +541,7 @@ fn n09_auto_j_failure_recovers_exact_reclaim_ticket() {
     };
     let clock = Clock {
         events: events.clone(),
+        now: Cell::new(1000),
     };
     let mut journal = J {
         records: Vec::new(),
@@ -511,6 +550,8 @@ fn n09_auto_j_failure_recovers_exact_reclaim_ticket() {
     };
     let mut p = P {
         events: events.clone(),
+        next_set_id: Cell::new(200),
+        next_recovery_id: Cell::new(900),
     };
     let mut c = C {
         events: events.clone(),
@@ -596,6 +637,7 @@ fn n09_auto_success_ticket_finalizes_same_journal_intent() {
     };
     let clock = Clock {
         events: events.clone(),
+        now: Cell::new(1000),
     };
     let mut journal = J {
         records: Vec::new(),
@@ -604,6 +646,8 @@ fn n09_auto_success_ticket_finalizes_same_journal_intent() {
     };
     let mut p = P {
         events: events.clone(),
+        next_set_id: Cell::new(200),
+        next_recovery_id: Cell::new(900),
     };
     let mut c = C {
         events: events.clone(),
@@ -670,4 +714,406 @@ fn n09_auto_success_ticket_finalizes_same_journal_intent() {
     assert!(journal.records.is_empty());
     assert_eq!(*n.state.borrow().committed(), 200);
     assert_eq!(j.state.borrow().last_mutation_stamp, Some(1000));
+}
+
+#[test]
+fn n10_auto_outstanding_publication_blocks_superseding_write() {
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let (u, e, id) = context();
+    let sc = LogicalIoSecurityContext { user: &u, exec: &e };
+    let mut j = JB {
+        state: RefCell::new(JWriteGuardState {
+            last_mutation_stamp: None,
+        }),
+        fail: false,
+        stores: Cell::new(0),
+        events: events.clone(),
+    };
+    let mut n = NB {
+        state: RefCell::new(NState::new(200)),
+        fail: false,
+        stores: Cell::new(0),
+        events: events.clone(),
+    };
+    let clock = Clock {
+        events: events.clone(),
+        now: Cell::new(1000),
+    };
+    let mut journal = J {
+        records: vec![J::auto_record(1, 2, 1)],
+        fail_retire: false,
+        events: events.clone(),
+    };
+    let mut p = P {
+        events: events.clone(),
+        next_set_id: Cell::new(200),
+        next_recovery_id: Cell::new(900),
+    };
+    let mut c = C {
+        events: events.clone(),
+    };
+    let mut r = R;
+    let reads = Cell::new(0);
+    let result = LogicalIoBoundary::execute_j_n_mode_verified_secured_write(
+        &sc,
+        id,
+        FolderMutationPolicy::Normal,
+        &jp(),
+        &1,
+        NModePolicy::AutoCommit(storage::n_auto_commit::NAutoCommitPolicy {
+            factor: NFactor::N1,
+        }),
+        &2,
+        &clock,
+        &mut j,
+        &mut n,
+        2,
+        &mut journal,
+        &mut p,
+        &mut c,
+        &mut r,
+        b"x",
+        || {
+            reads.set(reads.get() + 1);
+            Ok(None)
+        },
+    );
+    assert!(matches!(
+        result,
+        LogicalOutcome::Forwarded(Err(
+            VerifiedNModeWritePipelineError::PublicationRecoveryRequired
+        ))
+    ));
+    assert_eq!(*n.state.borrow().committed(), 200);
+    assert_eq!(n.stores.get(), 0);
+    assert_eq!(j.stores.get(), 0);
+    assert!(events.borrow().is_empty());
+    assert_eq!(reads.get(), 0);
+    assert_eq!(p.events.borrow().len(), 0);
+    assert_eq!(journal.records.len(), 1);
+    assert_eq!(journal.records[0].txn_id(), &1);
+    assert_eq!(
+        journal.records[0].publication(),
+        &NPublicationKind::AutoCommitted {
+            candidate: 200,
+            retained_old: 100
+        }
+    );
+}
+
+#[test]
+fn n10_human_outstanding_publication_blocks_next_write_before_j_guard() {
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let (u, e, id) = context();
+    let sc = LogicalIoSecurityContext { user: &u, exec: &e };
+    let mut j = JB {
+        state: RefCell::new(JWriteGuardState {
+            last_mutation_stamp: None,
+        }),
+        fail: false,
+        stores: Cell::new(0),
+        events: events.clone(),
+    };
+    let mut state = NState::new(100);
+    assert_eq!(
+        state.append_verified_pending(200, policy()).unwrap(),
+        storage::n_state::NAppendOutcome::Appended
+    );
+    let mut n = NB {
+        state: RefCell::new(state),
+        fail: false,
+        stores: Cell::new(0),
+        events: events.clone(),
+    };
+    let clock = Clock {
+        events: events.clone(),
+        now: Cell::new(1000),
+    };
+    let mut journal = J {
+        records: vec![J::human_record(1, 2, 1)],
+        fail_retire: false,
+        events: events.clone(),
+    };
+    let mut p = P {
+        events: events.clone(),
+        next_set_id: Cell::new(200),
+        next_recovery_id: Cell::new(900),
+    };
+    let mut c = C {
+        events: events.clone(),
+    };
+    let mut r = R;
+    let result = LogicalIoBoundary::execute_j_n_mode_verified_secured_write(
+        &sc,
+        id,
+        FolderMutationPolicy::Normal,
+        &jp(),
+        &1,
+        NModePolicy::HumanCr(policy()),
+        &2,
+        &clock,
+        &mut j,
+        &mut n,
+        2,
+        &mut journal,
+        &mut p,
+        &mut c,
+        &mut r,
+        b"x",
+        || Ok(None),
+    );
+    assert!(matches!(
+        result,
+        LogicalOutcome::Forwarded(Err(
+            VerifiedNModeWritePipelineError::PublicationRecoveryRequired
+        ))
+    ));
+    assert_eq!(n.state.borrow().pending(), &[200]);
+    assert_eq!(n.stores.get(), 0);
+    assert!(events.borrow().is_empty());
+    assert_eq!(journal.records.len(), 1);
+}
+
+#[test]
+fn n10_unrelated_outstanding_publication_does_not_block_write() {
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let (u, e, id) = context();
+    let sc = LogicalIoSecurityContext { user: &u, exec: &e };
+    let mut j = JB {
+        state: RefCell::new(JWriteGuardState {
+            last_mutation_stamp: None,
+        }),
+        fail: false,
+        stores: Cell::new(0),
+        events: events.clone(),
+    };
+    let mut n = NB {
+        state: RefCell::new(NState::new(100)),
+        fail: false,
+        stores: Cell::new(0),
+        events: events.clone(),
+    };
+    let clock = Clock {
+        events: events.clone(),
+        now: Cell::new(1000),
+    };
+    let mut journal = J {
+        records: vec![J::auto_record(9, 20, 10)],
+        fail_retire: false,
+        events: events.clone(),
+    };
+    let mut p = P {
+        events: events.clone(),
+        next_set_id: Cell::new(200),
+        next_recovery_id: Cell::new(900),
+    };
+    let mut c = C {
+        events: events.clone(),
+    };
+    let mut r = R;
+    let result = LogicalIoBoundary::execute_j_n_mode_verified_secured_write(
+        &sc,
+        id,
+        FolderMutationPolicy::Normal,
+        &jp(),
+        &1,
+        NModePolicy::HumanCr(policy()),
+        &2,
+        &clock,
+        &mut j,
+        &mut n,
+        2,
+        &mut journal,
+        &mut p,
+        &mut c,
+        &mut r,
+        b"x",
+        || Ok(None),
+    );
+    assert!(matches!(
+        result,
+        LogicalOutcome::Forwarded(Ok(VerifiedNModeWriteSuccess::HumanPendingRegistered { .. }))
+    ));
+    assert_eq!(journal.records.len(), 1);
+    assert_eq!(journal.records[0].txn_id(), &9);
+    assert!(events.borrow().contains(&"producer"));
+    assert!(!matches!(
+        result,
+        LogicalOutcome::Forwarded(Err(
+            VerifiedNModeWritePipelineError::PublicationRecoveryRequired
+        ))
+    ));
+}
+
+#[test]
+fn n10_auto_recovery_barrier_releases_only_after_reclaim_finalize() {
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let (u, e, id) = context();
+    let sc = LogicalIoSecurityContext { user: &u, exec: &e };
+    let mut j = JB {
+        state: RefCell::new(JWriteGuardState {
+            last_mutation_stamp: None,
+        }),
+        fail: true,
+        stores: Cell::new(0),
+        events: events.clone(),
+    };
+    let mut n = NB {
+        state: RefCell::new(NState::new(100)),
+        fail: false,
+        stores: Cell::new(0),
+        events: events.clone(),
+    };
+    let clock = Clock {
+        events: events.clone(),
+        now: Cell::new(1000),
+    };
+    let mut journal = J {
+        records: Vec::new(),
+        fail_retire: false,
+        events: events.clone(),
+    };
+    let mut p = P {
+        events: events.clone(),
+        next_set_id: Cell::new(200),
+        next_recovery_id: Cell::new(900),
+    };
+    let mut c = C {
+        events: events.clone(),
+    };
+    let mut r = R;
+
+    let first = LogicalIoBoundary::execute_j_n_mode_verified_secured_write(
+        &sc,
+        id,
+        FolderMutationPolicy::Normal,
+        &jp(),
+        &1,
+        NModePolicy::AutoCommit(storage::n_auto_commit::NAutoCommitPolicy {
+            factor: NFactor::N1,
+        }),
+        &2,
+        &clock,
+        &mut j,
+        &mut n,
+        1,
+        &mut journal,
+        &mut p,
+        &mut c,
+        &mut r,
+        b"x",
+        || Ok(None),
+    );
+    assert!(matches!(
+        first,
+        LogicalOutcome::Forwarded(Err(
+            VerifiedNModeWritePipelineError::JStoreFailedAfterNPublished {
+                publication_txn_id: 1,
+                ..
+            }
+        ))
+    ));
+    assert_eq!(*n.state.borrow().committed(), 200);
+    assert_eq!(journal.records.len(), 1);
+
+    j.fail = false;
+    let batch = recover_outstanding_n_j_publications(&mut journal, &n, &mut j).unwrap();
+    assert_eq!(batch.report.j_caught_up, 1);
+    assert_eq!(batch.auto_reclaim_tickets.len(), 1);
+    let ticket = batch.auto_reclaim_tickets.into_iter().next().unwrap();
+    assert_eq!(ticket.txn_id(), &1);
+    assert_eq!(ticket.retained_old(), &100);
+    assert_eq!(journal.records.len(), 1);
+
+    p.next_set_id.set(300);
+    p.next_recovery_id.set(901);
+    let reads = Cell::new(0);
+    let n_stores_before = n.stores.get();
+    let j_stores_before = j.stores.get();
+    events.borrow_mut().clear();
+    let blocked = LogicalIoBoundary::execute_j_n_mode_verified_secured_write(
+        &sc,
+        id,
+        FolderMutationPolicy::Normal,
+        &jp(),
+        &1,
+        NModePolicy::AutoCommit(storage::n_auto_commit::NAutoCommitPolicy {
+            factor: NFactor::N1,
+        }),
+        &2,
+        &clock,
+        &mut j,
+        &mut n,
+        2,
+        &mut journal,
+        &mut p,
+        &mut c,
+        &mut r,
+        b"x",
+        || {
+            reads.set(reads.get() + 1);
+            Ok(None)
+        },
+    );
+    assert!(matches!(
+        blocked,
+        LogicalOutcome::Forwarded(Err(
+            VerifiedNModeWritePipelineError::PublicationRecoveryRequired
+        ))
+    ));
+    assert_eq!(*n.state.borrow().committed(), 200);
+    assert_eq!(n.stores.get(), n_stores_before);
+    assert_eq!(j.stores.get(), j_stores_before);
+    assert!(events.borrow().is_empty());
+    assert_eq!(reads.get(), 0);
+    assert_eq!(journal.records.len(), 1);
+
+    let mut old = OldReclaimer {
+        calls: Vec::new(),
+        events: events.clone(),
+    };
+    events.borrow_mut().clear();
+    finalize_auto_commit_reclaim(&mut journal, &mut old, ticket).unwrap();
+    assert_eq!(old.calls, vec![100]);
+    assert_eq!(
+        events.borrow().as_slice(),
+        &["old_reclaim", "publication_retire"]
+    );
+    assert!(journal.records.is_empty());
+
+    clock.now.set(1400);
+    events.borrow_mut().clear();
+    let second = LogicalIoBoundary::execute_j_n_mode_verified_secured_write(
+        &sc,
+        id,
+        FolderMutationPolicy::Normal,
+        &jp(),
+        &1,
+        NModePolicy::AutoCommit(storage::n_auto_commit::NAutoCommitPolicy {
+            factor: NFactor::N1,
+        }),
+        &2,
+        &clock,
+        &mut j,
+        &mut n,
+        2,
+        &mut journal,
+        &mut p,
+        &mut c,
+        &mut r,
+        b"x",
+        || Ok(None),
+    );
+    match second {
+        LogicalOutcome::Forwarded(Ok(VerifiedNModeWriteSuccess::AutoCommitted {
+            reclaim, ..
+        })) => {
+            assert_eq!(reclaim.txn_id(), &2);
+            assert_eq!(reclaim.retained_old(), &200);
+        }
+        other => panic!("unexpected second write result: {other:?}"),
+    }
+    assert_eq!(*n.state.borrow().committed(), 300);
+    assert_eq!(journal.records.len(), 1);
+    assert_eq!(journal.records[0].txn_id(), &2);
 }
