@@ -33,7 +33,6 @@ fn main(image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
 
     // Construct kernel-owned BootInfo boundary
     let mut _k_boot_info = boot::boot_info::BootInfo::new();
-    _k_boot_info.boot_services_exited = false;
     serial_println!("TUFF-BOOT: Kernel-owned BootInfo boundary initialized (SKELETON).");
 
     let bt = system_table.boot_services();
@@ -74,9 +73,12 @@ fn main(image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
         }
     }
 
-    const MAX_DESCRIPTORS: usize = 1024;
-    static mut BOOT_MEMORY_MAP: [core::mem::MaybeUninit<uefi::table::boot::MemoryDescriptor>;
-        MAX_DESCRIPTORS] = [core::mem::MaybeUninit::uninit(); MAX_DESCRIPTORS];
+    use boot::boot_info::{
+        BootMemoryDescriptorV1, BOOT_HANDOFF_REQUIRED_FLAGS, MAX_BOOT_MEMORY_DESCRIPTORS,
+    };
+    static mut BOOT_MEMORY_MAP: [core::mem::MaybeUninit<BootMemoryDescriptorV1>;
+        MAX_BOOT_MEMORY_DESCRIPTORS as usize] =
+        [core::mem::MaybeUninit::uninit(); MAX_BOOT_MEMORY_DESCRIPTORS as usize];
 
     serial_println!("TUFF-BOOT: Attempting to exit UEFI Boot Services...");
     let (_runtime_system_table, mmap) = system_table.exit_boot_services();
@@ -84,10 +86,10 @@ fn main(image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
 
     let mut count = 0;
     for desc in mmap.entries() {
-        if count >= MAX_DESCRIPTORS {
+        if count >= MAX_BOOT_MEMORY_DESCRIPTORS as usize {
             serial_println!(
                 "TUFF-BOOT: FATAL: Memory map exceeds maximum descriptor capacity of {}.",
-                MAX_DESCRIPTORS
+                MAX_BOOT_MEMORY_DESCRIPTORS
             );
             loop {
                 unsafe {
@@ -96,15 +98,21 @@ fn main(image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
             }
         }
         unsafe {
-            BOOT_MEMORY_MAP[count].write(*desc);
+            BOOT_MEMORY_MAP[count].write(BootMemoryDescriptorV1 {
+                memory_type: desc.ty.0,
+                reserved: 0,
+                phys_start: desc.phys_start,
+                virt_start: desc.virt_start,
+                page_count: desc.page_count,
+                attributes: desc.att.bits(),
+            });
         }
         count += 1;
     }
 
     _k_boot_info.memory_map_addr = unsafe { BOOT_MEMORY_MAP.as_ptr() as u64 };
     _k_boot_info.memory_map_entry_count = count as u64;
-    _k_boot_info.memory_map_captured = true;
-    _k_boot_info.boot_services_exited = true;
+    _k_boot_info.handoff_flags = BOOT_HANDOFF_REQUIRED_FLAGS;
 
     serial_println!(
         "TUFF-BOOT: Final memory map captured ({} descriptors copied to static buffer)",

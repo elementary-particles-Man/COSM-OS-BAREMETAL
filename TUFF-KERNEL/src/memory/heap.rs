@@ -5,11 +5,11 @@ use linked_list_allocator::LockedHeap;
 pub const DESIRED_HEAP_SIZE: u64 = 32 * 1024 * 1024;
 pub const MIN_HEAP_SIZE: u64 = 4 * 1024 * 1024;
 
-#[cfg(target_os = "uefi")]
+#[cfg(any(target_os = "uefi", target_os = "none"))]
 #[global_allocator]
 static ALLOCATOR: LockedHeap = LockedHeap::empty();
 
-#[cfg(not(target_os = "uefi"))]
+#[cfg(not(any(target_os = "uefi", target_os = "none")))]
 static ALLOCATOR: LockedHeap = LockedHeap::empty();
 
 pub struct HeapInfo {

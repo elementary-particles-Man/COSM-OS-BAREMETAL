@@ -2,7 +2,10 @@ use crate::gdt;
 use crate::interrupts;
 use crate::task::executor::Executor;
 use core::arch::asm;
-use tuff_kernel::boot::boot_info::BootInfo;
+use tuff_kernel::boot::boot_info::{
+    BootInfo, BootMemoryDescriptorV1, BOOT_HANDOFF_REQUIRED_FLAGS, BOOT_MEMORY_DESCRIPTOR_V1_SIZE,
+    MAX_BOOT_MEMORY_DESCRIPTORS,
+};
 use tuff_kernel::cpu;
 use tuff_kernel::memory::{frame_allocator::FRAME_ALLOCATOR, heap, paging};
 
@@ -16,11 +19,17 @@ fn fatal_halt(reason: &str) -> ! {
 pub fn enter(boot_info: &BootInfo) -> ! {
     serial_println!("TUFF-KERNEL: Entering canonical kernel runtime...");
 
-    if !boot_info.boot_services_exited {
-        fatal_halt("boot_services_exited is false.");
+    if let Err(e) = boot_info.validate_abi() {
+        fatal_halt(e);
     }
-    if !boot_info.memory_map_captured {
-        fatal_halt("memory_map_captured is false.");
+    if boot_info.handoff_flags & BOOT_HANDOFF_REQUIRED_FLAGS != BOOT_HANDOFF_REQUIRED_FLAGS {
+        fatal_halt("required boot handoff flags are missing.");
+    }
+    if !boot_info.boot_services_exited() {
+        fatal_halt("boot services have not exited.");
+    }
+    if !boot_info.memory_map_captured() {
+        fatal_halt("memory map has not been captured.");
     }
     if boot_info.memory_map_addr == 0 {
         fatal_halt("memory_map_addr is 0.");
@@ -29,8 +38,16 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         fatal_halt("memory_map_entry_count is 0.");
     }
 
-    let desc_size = core::mem::size_of::<uefi::table::boot::MemoryDescriptor>() as u64;
-    let map_byte_size = match boot_info.memory_map_entry_count.checked_mul(desc_size) {
+    if boot_info.memory_map_entry_count > MAX_BOOT_MEMORY_DESCRIPTORS {
+        fatal_halt("memory_map_entry_count exceeds ABI capacity.");
+    }
+    if boot_info.memory_map_addr % core::mem::align_of::<BootMemoryDescriptorV1>() as u64 != 0 {
+        fatal_halt("memory_map_addr is misaligned.");
+    }
+    let map_byte_size = match boot_info
+        .memory_map_entry_count
+        .checked_mul(BOOT_MEMORY_DESCRIPTOR_V1_SIZE as u64)
+    {
         Some(size) => size,
         None => fatal_halt("memory map size overflow"),
     };

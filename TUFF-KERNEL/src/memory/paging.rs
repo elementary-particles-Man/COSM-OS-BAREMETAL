@@ -1,5 +1,10 @@
 use super::frame_allocator::{CanonicalFrameAllocator, FRAME_ALLOCATOR};
-use crate::boot::boot_info::BootInfo;
+use crate::boot::boot_info::{
+    BootInfo, BootMemoryDescriptorV1, BOOT_MEMORY_DESCRIPTOR_V1_SIZE,
+    BOOT_MEMORY_TYPE_BOOT_SERVICES_CODE, BOOT_MEMORY_TYPE_LOADER_CODE, BOOT_MEMORY_TYPE_MMIO,
+    BOOT_MEMORY_TYPE_MMIO_PORT_SPACE, BOOT_MEMORY_TYPE_RUNTIME_SERVICES_CODE,
+    MAX_BOOT_MEMORY_DESCRIPTORS,
+};
 use core::arch::asm;
 use core::arch::x86_64::__cpuid;
 
@@ -63,9 +68,7 @@ unsafe fn get_or_allocate_table(
     Ok(new_table_phys)
 }
 
-fn descriptor_range(
-    desc: &uefi::table::boot::MemoryDescriptor,
-) -> Result<Option<(u64, u64)>, &'static str> {
+fn descriptor_range(desc: &BootMemoryDescriptorV1) -> Result<Option<(u64, u64)>, &'static str> {
     if desc.page_count == 0 {
         return Ok(None);
     }
@@ -77,21 +80,21 @@ fn descriptor_range(
         .phys_start
         .checked_add(len)
         .ok_or("memory descriptor end overflow")?;
-    if desc.phys_start % 4096 != 0 || end % 4096 != 0 {
+    if desc.reserved != 0 || desc.phys_start % 4096 != 0 || end % 4096 != 0 {
         return Err("memory descriptor is not 4KiB aligned");
     }
     Ok(Some((desc.phys_start, end)))
 }
 
 fn range_covered(
-    descriptors: &[uefi::table::boot::MemoryDescriptor],
+    descriptors: &[BootMemoryDescriptorV1],
     start: u64,
     len: u64,
 ) -> Result<bool, &'static str> {
     for desc in descriptors {
         descriptor_range(desc)?;
     }
-    let mut ranges = [(0, 0); 1024];
+    let mut ranges = [(0, 0); MAX_BOOT_MEMORY_DESCRIPTORS as usize];
     let mut count = 0;
     for desc in descriptors {
         if let Some(range) = descriptor_range(desc)? {
@@ -111,16 +114,14 @@ fn ranges_overlap(
     paging_policy::ranges_overlap(a_start, a_len, b_start, b_len)
 }
 
-fn generic_mapping_flags(memory_type: uefi::table::boot::MemoryType) -> u64 {
+fn generic_mapping_flags(memory_type: u32) -> u64 {
     let policy_type = match memory_type {
-        uefi::table::boot::MemoryType::LOADER_CODE => paging_policy::GenericMemoryType::LoaderCode,
-        uefi::table::boot::MemoryType::BOOT_SERVICES_CODE => {
-            paging_policy::GenericMemoryType::BootServicesCode
-        }
-        uefi::table::boot::MemoryType::RUNTIME_SERVICES_CODE => {
+        BOOT_MEMORY_TYPE_LOADER_CODE => paging_policy::GenericMemoryType::LoaderCode,
+        BOOT_MEMORY_TYPE_BOOT_SERVICES_CODE => paging_policy::GenericMemoryType::BootServicesCode,
+        BOOT_MEMORY_TYPE_RUNTIME_SERVICES_CODE => {
             paging_policy::GenericMemoryType::RuntimeServicesCode
         }
-        uefi::table::boot::MemoryType::MMIO | uefi::table::boot::MemoryType::MMIO_PORT_SPACE => {
+        BOOT_MEMORY_TYPE_MMIO | BOOT_MEMORY_TYPE_MMIO_PORT_SPACE => {
             paging_policy::GenericMemoryType::Mmio
         }
         _ => paging_policy::GenericMemoryType::Other,
@@ -292,15 +293,18 @@ unsafe fn override_special_range(
 
 pub unsafe fn init_paging(boot_info: &BootInfo) -> Result<PagingInfo, &'static str> {
     serial_println!("TUFF-COMMANDER [PAG-OPT]: Initializing dynamic sparse Paging...");
-    if !boot_info.memory_map_captured || boot_info.memory_map_addr == 0 {
+    boot_info.validate_abi()?;
+    if !boot_info.memory_map_captured() || boot_info.memory_map_addr == 0 {
         return Err("memory map not captured");
     }
-    if boot_info.memory_map_entry_count == 0 || boot_info.memory_map_entry_count > 1024 {
+    if boot_info.memory_map_entry_count == 0
+        || boot_info.memory_map_entry_count > MAX_BOOT_MEMORY_DESCRIPTORS
+    {
         return Err("invalid memory map descriptor count");
     }
     let map_bytes = boot_info
         .memory_map_entry_count
-        .checked_mul(core::mem::size_of::<uefi::table::boot::MemoryDescriptor>() as u64)
+        .checked_mul(BOOT_MEMORY_DESCRIPTOR_V1_SIZE as u64)
         .ok_or("memory map size overflow")?;
     boot_info
         .memory_map_addr
@@ -308,7 +312,7 @@ pub unsafe fn init_paging(boot_info: &BootInfo) -> Result<PagingInfo, &'static s
         .ok_or("memory map address overflow")?;
 
     let descriptors = core::slice::from_raw_parts(
-        boot_info.memory_map_addr as *const uefi::table::boot::MemoryDescriptor,
+        boot_info.memory_map_addr as *const BootMemoryDescriptorV1,
         boot_info.memory_map_entry_count as usize,
     );
     let kernel_start = boot_info.kernel_image_addr;
@@ -383,7 +387,7 @@ pub unsafe fn init_paging(boot_info: &BootInfo) -> Result<PagingInfo, &'static s
             continue;
         }
         let mapped_end = core::cmp::min(end, IDENTITY_LIMIT);
-        let flags = generic_mapping_flags(desc.ty);
+        let flags = generic_mapping_flags(desc.memory_type);
         map_descriptor(
             pml4_phys,
             start,

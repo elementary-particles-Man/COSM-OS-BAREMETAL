@@ -1,6 +1,6 @@
 use crate::boot::boot_info::BootInfo;
+use crate::boot::boot_info::{BootMemoryDescriptorV1, BOOT_MEMORY_TYPE_CONVENTIONAL};
 use spin::Mutex;
-use uefi::table::boot::{MemoryDescriptor, MemoryType};
 
 // Provide the pure core implementation
 #[path = "region_allocator.rs"]
@@ -42,21 +42,21 @@ impl CanonicalFrameAllocator {
 
         let descriptors = unsafe {
             ::core::slice::from_raw_parts(
-                boot_info.memory_map_addr as *const MemoryDescriptor,
+                boot_info.memory_map_addr as *const BootMemoryDescriptorV1,
                 boot_info.memory_map_entry_count as usize,
             )
         };
 
         // First pass: validate all CONVENTIONAL regions and fail-closed if any malformed
         for desc in descriptors {
-            if desc.ty == MemoryType::CONVENTIONAL {
+            if desc.memory_type == BOOT_MEMORY_TYPE_CONVENTIONAL {
                 region_allocator::checked_frame_range(desc.phys_start, desc.page_count)?;
             }
         }
 
         // Second pass: extract valid frame ranges. unwrap is safe because we just validated above.
         let conventional_iter = descriptors.iter().filter_map(|desc| {
-            if desc.ty == MemoryType::CONVENTIONAL {
+            if desc.memory_type == BOOT_MEMORY_TYPE_CONVENTIONAL {
                 region_allocator::checked_frame_range(desc.phys_start, desc.page_count).unwrap()
             } else {
                 None
