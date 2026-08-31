@@ -24,6 +24,7 @@ pub mod storage {
     pub mod physical_rw_queue {
         include!("../src/storage/physical_rw_queue.rs");
     }
+    pub mod j_guard { include!("../src/storage/j_guard.rs"); }
     pub mod folder_policy {
         include!("../src/storage/folder_policy.rs");
     }
