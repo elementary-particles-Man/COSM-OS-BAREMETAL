@@ -4,3 +4,11 @@ target = "x86_64-unknown-uefi"
 [unstable]
 build-std = ["core", "compiler_builtins", "alloc"]
 build-std-features = ["compiler-builtins-mem"]
+
+[target.x86_64-unknown-none]
+rustflags = [
+    "-C", "relocation-model=static",
+    "-C", "link-arg=-Tlinker/kernel.ld",
+    "-C", "link-arg=-z",
+    "-C", "link-arg=max-page-size=0x1000"
+]

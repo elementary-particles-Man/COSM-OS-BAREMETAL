@@ -28,12 +28,20 @@ debug = false
 [features]
 default = []
 legacy-poc = []
+elf-entry = []
 
 [[bin]]
 name = "tuff-kernel"
 path = "src/main.rs"
 test = false
 bench = false
+
+[[bin]]
+name = "tuff-baremetal"
+path = "src/elf_main.rs"
+test = false
+bench = false
+required-features = ["elf-entry"]
 
 [lib]
 test = false

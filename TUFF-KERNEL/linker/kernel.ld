@@ -1,38 +1,48 @@
 ENTRY(_start)
 
-SECTIONS
-{
-    /* 1MB or higher for kernel */
-    . = 1M;
+PHDRS {
+    text PT_LOAD FLAGS(5);
+    rodata PT_LOAD FLAGS(4);
+    data PT_LOAD FLAGS(6);
+}
+
+SECTIONS {
+    . = 0x100000;
     __kernel_start = .;
 
-    .text :
-    {
-        __text_start = .;
+    . = ALIGN(4096);
+    __text_start = .;
+    .text : {
         KEEP(*(.text.boot))
         *(.text .text.*)
-        __text_end = .;
-    }
+    } :text
+    __text_end = .;
 
-    .rodata :
-    {
-        __rodata_start = .;
+    . = ALIGN(4096);
+    __rodata_start = .;
+    .rodata : {
         *(.rodata .rodata.*)
-        __rodata_end = .;
-    }
+        *(.eh_frame .eh_frame.*)
+    } :rodata
+    __rodata_end = .;
 
-    .data :
-    {
-        __data_start = .;
+    . = ALIGN(4096);
+    __data_start = .;
+    .data : {
         *(.data .data.*)
-        __data_end = .;
-    }
+        *(.data.rel.ro .data.rel.ro.*)
+        *(.got .got.*)
+    } :data
+    __data_end = .;
 
-    .bss :
-    {
-        __bss_start = .;
+    . = ALIGN(4096);
+    __bss_start = .;
+    .bss (NOLOAD) : {
         *(.bss .bss.*)
-        __bss_end = .;
-    }
+        *(COMMON)
+    } :data
+    __bss_end = .;
+
+    . = ALIGN(4096);
     __kernel_end = .;
 }

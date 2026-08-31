@@ -6,7 +6,7 @@ KERNEL_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 REPO_ROOT="$(cd "${KERNEL_DIR}/../.." && pwd)"
 TARGET="${TARGET:-x86_64-unknown-none}"
 PROFILE="${BUILD_PROFILE:-debug}"
-OUT_DIR="${REPO_ROOT}/BOOT-TUFF/out"
+OUT_DIR="${KERNEL_OUT_DIR:-${REPO_ROOT}/BOOT-TUFF/out}"
 
 case "${PROFILE}" in
   debug|release) ;;
@@ -42,12 +42,14 @@ else
   echo "[WARN] rustup not found. Assuming target/toolchain are already available."
 fi
 
+CARGO_TARGET_ROOT="${CARGO_TARGET_DIR:-${KERNEL_DIR}/target}"
+
 if [ "${PROFILE}" = "release" ]; then
-  cargo build --target "${TARGET}" --release
-  BUILT_ELF="${KERNEL_DIR}/target/${TARGET}/release/tuff-kernel"
+  cargo build --target "${TARGET}" --bin tuff-baremetal --features elf-entry --release
+  BUILT_ELF="${CARGO_TARGET_ROOT}/${TARGET}/release/tuff-baremetal"
 else
-  cargo build --target "${TARGET}"
-  BUILT_ELF="${KERNEL_DIR}/target/${TARGET}/debug/tuff-kernel"
+  cargo build --target "${TARGET}" --bin tuff-baremetal --features elf-entry
+  BUILT_ELF="${CARGO_TARGET_ROOT}/${TARGET}/debug/tuff-baremetal"
 fi
 
 if [ ! -f "${BUILT_ELF}" ]; then
