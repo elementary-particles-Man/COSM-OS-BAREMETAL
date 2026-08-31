@@ -23,7 +23,7 @@ use tuff_kernel::serial;
 #[link_section = ".text.boot"]
 pub extern "sysv64" fn _start(boot_info: *const BootInfo) -> ! {
     unsafe {
-        asm!("cli", options(nomem, nostack, preserves_flags));
+        asm!("cli", options(nomem, nostack));
     }
     unsafe {
         serial::COM1.lock().init();
@@ -33,7 +33,7 @@ pub extern "sysv64" fn _start(boot_info: *const BootInfo) -> ! {
         serial_println!("FATAL: boot_info is null");
         loop {
             unsafe {
-                asm!("cli; hlt", options(nomem, nostack, preserves_flags));
+                asm!("cli; hlt", options(nomem, nostack));
             }
         }
     }
@@ -42,7 +42,7 @@ pub extern "sysv64" fn _start(boot_info: *const BootInfo) -> ! {
         serial_println!("FATAL: boot_info is misaligned");
         loop {
             unsafe {
-                asm!("cli; hlt", options(nomem, nostack, preserves_flags));
+                asm!("cli; hlt", options(nomem, nostack));
             }
         }
     }
@@ -53,7 +53,7 @@ pub extern "sysv64" fn _start(boot_info: *const BootInfo) -> ! {
         serial_println!("FATAL: BootInfo validation failed: {:?}", e);
         loop {
             unsafe {
-                asm!("cli; hlt", options(nomem, nostack, preserves_flags));
+                asm!("cli; hlt", options(nomem, nostack));
             }
         }
     }
@@ -66,12 +66,12 @@ pub extern "sysv64" fn _start(boot_info: *const BootInfo) -> ! {
 #[panic_handler]
 fn panic(info: &PanicInfo) -> ! {
     unsafe {
-        asm!("cli", options(nomem, nostack, preserves_flags));
+        asm!("cli", options(nomem, nostack));
     }
     serial_println!("{}", info);
     loop {
         unsafe {
-            asm!("cli; hlt", options(nomem, nostack, preserves_flags));
+            asm!("cli; hlt", options(nomem, nostack));
         }
     }
 }
@@ -79,12 +79,12 @@ fn panic(info: &PanicInfo) -> ! {
 #[alloc_error_handler]
 fn alloc_error(layout: Layout) -> ! {
     unsafe {
-        asm!("cli", options(nomem, nostack, preserves_flags));
+        asm!("cli", options(nomem, nostack));
     }
     serial_println!("Allocation error: {:?}", layout);
     loop {
         unsafe {
-            asm!("cli; hlt", options(nomem, nostack, preserves_flags));
+            asm!("cli; hlt", options(nomem, nostack));
         }
     }
 }
