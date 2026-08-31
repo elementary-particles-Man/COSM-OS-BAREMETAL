@@ -62,10 +62,20 @@ fn boot_info_v1_offsets_are_frozen() {
         48
     );
     assert_eq!(
+        offset::<BootInfo>(|p| unsafe { core::ptr::addr_of!((*p).framebuffer_size) as *const u8 }),
+        56
+    );
+    assert_eq!(
         offset::<BootInfo>(|p| unsafe {
             core::ptr::addr_of!((*p).kernel_cmdline_addr) as *const u8
         }),
         64
+    );
+    assert_eq!(
+        offset::<BootInfo>(|p| unsafe {
+            core::ptr::addr_of!((*p).kernel_cmdline_len) as *const u8
+        }),
+        72
     );
     assert_eq!(
         offset::<BootInfo>(|p| unsafe {
@@ -74,8 +84,20 @@ fn boot_info_v1_offsets_are_frozen() {
         80
     );
     assert_eq!(
+        offset::<BootInfo>(|p| unsafe {
+            core::ptr::addr_of!((*p).verified_manifest_digest_len) as *const u8
+        }),
+        88
+    );
+    assert_eq!(
         offset::<BootInfo>(|p| unsafe { core::ptr::addr_of!((*p).gpgpu_abi_version) as *const u8 }),
         96
+    );
+    assert_eq!(
+        offset::<BootInfo>(|p| unsafe {
+            core::ptr::addr_of!((*p).gpgpu_policy_flags) as *const u8
+        }),
+        100
     );
     assert_eq!(
         offset::<BootInfo>(|p| unsafe {
@@ -85,15 +107,33 @@ fn boot_info_v1_offsets_are_frozen() {
     );
     assert_eq!(
         offset::<BootInfo>(|p| unsafe {
+            core::ptr::addr_of!((*p).gpgpu_policy_hash_len) as *const u8
+        }),
+        112
+    );
+    assert_eq!(
+        offset::<BootInfo>(|p| unsafe {
             core::ptr::addr_of!((*p).tuff_gpgpu_hash_addr) as *const u8
         }),
         120
     );
     assert_eq!(
         offset::<BootInfo>(|p| unsafe {
+            core::ptr::addr_of!((*p).tuff_gpgpu_hash_len) as *const u8
+        }),
+        128
+    );
+    assert_eq!(
+        offset::<BootInfo>(|p| unsafe {
             core::ptr::addr_of!((*p).shader_policy_hash_addr) as *const u8
         }),
         136
+    );
+    assert_eq!(
+        offset::<BootInfo>(|p| unsafe {
+            core::ptr::addr_of!((*p).shader_policy_hash_len) as *const u8
+        }),
+        144
     );
     assert_eq!(
         offset::<BootInfo>(|p| unsafe { core::ptr::addr_of!((*p).kernel_image_addr) as *const u8 }),
@@ -201,4 +241,21 @@ fn handoff_flag_accessors_require_exact_bits() {
     info.handoff_flags = BOOT_HANDOFF_REQUIRED_FLAGS;
     assert!(info.boot_services_exited());
     assert!(info.memory_map_captured());
+}
+
+#[test]
+fn boot_memory_descriptor_v1_reserved_zero_is_canonical() {
+    let desc = BootMemoryDescriptorV1 {
+        memory_type: BOOT_MEMORY_TYPE_CONVENTIONAL,
+        reserved: 0,
+        phys_start: 0x1000,
+        virt_start: 0,
+        page_count: 1,
+        attributes: 0,
+    };
+    assert_eq!(desc.reserved, 0);
+    assert_eq!(
+        BOOT_MEMORY_DESCRIPTOR_V1_SIZE,
+        size_of::<BootMemoryDescriptorV1>() as u32
+    );
 }
