@@ -51,8 +51,7 @@ mod tests {
     };
     use alloc::vec::Vec;
     use std::cell::RefCell;
-    use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct FakeSubject {
         pub id: u32,
@@ -70,8 +69,6 @@ mod tests {
             if self.error_on_call {
                 return Err(GenerationUpdateError::ResolverError);
             }
-            // Executable/Admin-like value does not matter here; only the subject ID vs Folder ownership logic
-            // We simulate: subject.id == 1 is admin for folder 100
             if subject.id == 1 && *folder_key == 100 {
                 Ok(true)
             } else {
@@ -124,7 +121,6 @@ mod tests {
 
     #[test]
     fn test_generation_update_admin_success() {
-        // FolderAdmin=true, generation=12 => store generation=13, load=1, store=1
         let subject = FakeSubject { id: 1 };
         let folder = 100;
         let resource = 200;
@@ -143,8 +139,7 @@ mod tests {
 
     #[test]
     fn test_generation_update_not_admin() {
-        // FolderAdmin=false => NotFolderAdmin, generation load=0, store=0
-        let subject = FakeSubject { id: 2 }; // Not admin for folder 100
+        let subject = FakeSubject { id: 2 };
         let folder = 100;
         let resource = 200;
         let resolver = FakeFolderAdminResolver {
@@ -161,7 +156,6 @@ mod tests {
 
     #[test]
     fn test_generation_update_resolver_error() {
-        // FolderAdmin resolver error => generation load=0, store=0
         let subject = FakeSubject { id: 1 };
         let folder = 100;
         let resource = 200;
@@ -179,7 +173,6 @@ mod tests {
 
     #[test]
     fn test_generation_update_load_error() {
-        // generation load error => store=0
         let subject = FakeSubject { id: 1 };
         let folder = 100;
         let resource = 200;
@@ -198,7 +191,6 @@ mod tests {
 
     #[test]
     fn test_generation_update_overflow() {
-        // generation=u64::MAX => overflow error, store=0
         let subject = FakeSubject { id: 1 };
         let folder = 100;
         let resource = 200;
@@ -216,7 +208,6 @@ mod tests {
 
     #[test]
     fn test_generation_update_store_error() {
-        // generation store error => explicit backend error
         let subject = FakeSubject { id: 1 };
         let folder = 100;
         let resource = 200;
@@ -235,9 +226,9 @@ mod tests {
 
     #[test]
     fn test_generation_update_same_subject_non_admin_folder() {
-        // same subject with non-admin folder cannot update another folder
-        let subject = FakeSubject { id: 1 }; // Admin for 100
-        let folder = 101; // Not admin for 101
+        // The same subject is an admin for folder 100, but not for folder 101.
+        let subject = FakeSubject { id: 1 };
+        let folder = 101;
         let resource = 200;
         let resolver = FakeFolderAdminResolver {
             error_on_call: false,
@@ -247,6 +238,32 @@ mod tests {
         let result =
             request_generation_update(&subject, &folder, &resource, &resolver, &mut backend);
         assert_eq!(result, Ok(GenerationDecision::NotFolderAdmin));
+        assert_eq!(backend.load_calls.load(Ordering::SeqCst), 0);
+        assert_eq!(backend.store_calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn test_executable_admin_cannot_satisfy_resolver_alone() {
+        // An executable/admin-like subject value alone cannot satisfy FolderAdmin.
+        let subject_with_exec_admin_but_not_folder_owner = FakeSubject { id: 999 };
+        let folder = 100;
+        let resource = 200;
+        let resolver = FakeFolderAdminResolver {
+            error_on_call: false,
+        };
+        let mut backend = FakeGenerationBackend::new(12);
+
+        let result = request_generation_update(
+            &subject_with_exec_admin_but_not_folder_owner,
+            &folder,
+            &resource,
+            &resolver,
+            &mut backend,
+        );
+
+        assert_eq!(result, Ok(GenerationDecision::NotFolderAdmin));
+        assert_eq!(backend.load_calls.load(Ordering::SeqCst), 0);
+        assert_eq!(backend.store_calls.load(Ordering::SeqCst), 0);
     }
 
     // Harness for J-1 Guard mock
@@ -258,11 +275,14 @@ mod tests {
             Ok(self.time)
         }
     }
-    struct FakeJ1Backend;
-    impl JStateBackend<u64> for FakeJ1Backend {
+
+    struct FakeJ1BackendLocal {
+        last: Option<u64>,
+    }
+    impl JStateBackend<u64> for FakeJ1BackendLocal {
         fn load_state(&self, _key: &u64) -> Result<JWriteGuardState, JGuardError> {
             Ok(JWriteGuardState {
-                last_mutation_stamp: None,
+                last_mutation_stamp: self.last,
             })
         }
         fn store_state(&mut self, _key: &u64, _state: JWriteGuardState) -> Result<(), JGuardError> {
@@ -289,11 +309,7 @@ mod tests {
             guard_window_seconds: 300,
         };
         let clock = FakeClock { time: 1000 };
-        let mut j1_backend = FakeJ1Backend;
-
-        // Ensure generation backend isn't magically connected to logical_io
-        // ordinary Data Write and Generation Update are separate callable APIs.
-        // We track a mock generation backend that should NOT be called by execute_j_secured_write.
+        let mut j1_backend = FakeJ1BackendLocal { last: None };
         let mut j2_backend = FakeGenerationBackend::new(5);
 
         // normal execute_j_secured_write success leaves JGenerationBackend load/store=0
@@ -329,50 +345,28 @@ mod tests {
         assert!(matches!(outcome2, LogicalOutcome::Forwarded(Ok(()))));
         assert_eq!(j2_backend.load_calls.load(Ordering::SeqCst), 0);
         assert_eq!(j2_backend.store_calls.load(Ordering::SeqCst), 0);
-    }
-}
 
-#[test]
-fn test_executable_admin_cannot_satisfy_resolver_alone() {
-    // Executable/Admin-like test value alone cannot satisfy FolderAdmin resolver
-    // We simulate a subject that has "admin" executable privileges (e.g. id=999)
-    // but since it's not the owner of folder 100, it fails.
-    let subject_with_exec_admin_but_not_folder_owner = FakeSubject { id: 999 };
-    let folder = 100;
-    let resource = 200;
-    let resolver = FakeFolderAdminResolver {
-        error_on_call: false,
-    };
-    let mut backend = FakeGenerationBackend::new(12);
-
-    let result = request_generation_update(
-        &subject_with_exec_admin_but_not_folder_owner,
-        &folder,
-        &resource,
-        &resolver,
-        &mut backend,
-    );
-
-    assert_eq!(result, Ok(GenerationDecision::NotFolderAdmin));
-
-    #[test]
-    fn test_executable_admin_cannot_satisfy_resolver_alone() {
-        let subject_with_exec_admin_but_not_folder_owner = FakeSubject { id: 999 };
-        let folder = 100;
-        let resource = 200;
-        let resolver = FakeFolderAdminResolver {
-            error_on_call: false,
-        };
-        let mut backend = FakeGenerationBackend::new(12);
-
-        let result = request_generation_update(
-            &subject_with_exec_admin_but_not_folder_owner,
-            &folder,
-            &resource,
-            &resolver,
-            &mut backend,
+        // J-1 Guarded operation leaves generation untouched
+        let clock_guarded = FakeClock { time: 1001 };
+        let mut j1_backend_guarded = FakeJ1BackendLocal { last: Some(1000) };
+        let outcome3 = LogicalIoBoundary::execute_j_secured_write(
+            &ctx,
+            secid,
+            FolderMutationPolicy::Normal,
+            &j_policy,
+            &42u64,
+            &clock_guarded,
+            &mut j1_backend_guarded,
+            b"DATA",
+            || Ok(None),
+            |_| Ok(()),
         );
-
-        assert_eq!(result, Ok(GenerationDecision::NotFolderAdmin));
+        assert!(matches!(
+            outcome3,
+            LogicalOutcome::Forwarded(Err(PipelineError::JGuarded(299)))
+        ));
+        // J-1 rejection occurs before any J-2 generation backend interaction.
+        assert_eq!(j2_backend.load_calls.load(Ordering::SeqCst), 0);
+        assert_eq!(j2_backend.store_calls.load(Ordering::SeqCst), 0);
     }
 }
