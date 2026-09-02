@@ -44,6 +44,18 @@ SECTIONS {
     __bss_end = .;
 
     . = ALIGN(4096);
+    __double_fault_stack_guard_bottom = .;
+    .double_fault_stack_guard (NOLOAD) : {
+        . += 0x1000;
+    } :data
+    __double_fault_stack_guard_top = .;
+    __double_fault_stack_bottom = __double_fault_stack_guard_top;
+    .double_fault_stack (NOLOAD) : {
+        . += 0x5000;
+    } :data
+    __double_fault_stack_top = .;
+
+    . = ALIGN(4096);
     __bootstrap_stack_guard_bottom = .;
     .bootstrap_stack_guard (NOLOAD) : {
         . += 0x1000;

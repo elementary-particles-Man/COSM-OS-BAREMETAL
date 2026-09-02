@@ -3,8 +3,9 @@ mod paging_policy;
 
 use paging_policy::{
     generic_mapping_flags, native_data_page_kind, nx_capability_supported, range_covered,
-    ranges_overlap, writable_executable, GenericMemoryType, NativeDataPageKind, CACHE_DISABLE,
-    KERNEL_DATA, KERNEL_RODATA, KERNEL_TEXT, NO_EXECUTE, UNCACHEABLE, WRITABLE, WRITE_THROUGH,
+    ranges_overlap, writable_executable, GenericMemoryType, NativeDataPageKind, NativeGuardKind,
+    NativeGuardRange, CACHE_DISABLE, KERNEL_DATA, KERNEL_RODATA, KERNEL_TEXT, NO_EXECUTE,
+    UNCACHEABLE, WRITABLE, WRITE_THROUGH,
 };
 use paging_policy::{leaf_size_for, LeafSize, PAGE_SIZE_2MIB};
 
@@ -74,34 +75,82 @@ fn framebuffer_leaf_is_nx_uncacheable() {
     );
 }
 
+fn native_guards() -> [NativeGuardRange; 2] {
+    [
+        NativeGuardRange {
+            start: 0x11d000,
+            end: 0x11e000,
+            kind: NativeGuardKind::DoubleFaultIst,
+        },
+        NativeGuardRange {
+            start: 0x121000,
+            end: 0x122000,
+            kind: NativeGuardKind::BootstrapStack,
+        },
+    ]
+}
+
 #[test]
-fn native_data_page_before_guard_is_data() {
+fn native_data_page_before_guards_is_data() {
+    let guards = native_guards();
     assert_eq!(
-        native_data_page_kind(0x113000, 0x113000, 0x124000, 0x11d000, 0x11e000),
+        native_data_page_kind(0x113000, 0x113000, 0x124000, &guards),
         Ok(NativeDataPageKind::Data)
     );
 }
 
 #[test]
-fn native_data_guard_page_is_guard() {
+fn native_double_fault_guard_page_is_guard() {
+    let guards = native_guards();
     assert_eq!(
-        native_data_page_kind(0x11d000, 0x113000, 0x124000, 0x11d000, 0x11e000),
-        Ok(NativeDataPageKind::Guard)
+        native_data_page_kind(0x11d000, 0x113000, 0x124000, &guards),
+        Ok(NativeDataPageKind::Guard(NativeGuardKind::DoubleFaultIst))
     );
 }
 
 #[test]
-fn native_data_page_after_guard_is_data() {
+fn native_data_page_between_guards_is_data() {
+    let guards = native_guards();
     assert_eq!(
-        native_data_page_kind(0x11e000, 0x113000, 0x124000, 0x11d000, 0x11e000),
+        native_data_page_kind(0x11e000, 0x113000, 0x124000, &guards),
+        Ok(NativeDataPageKind::Data)
+    );
+}
+
+#[test]
+fn native_bootstrap_guard_page_is_guard() {
+    let guards = native_guards();
+    assert_eq!(
+        native_data_page_kind(0x121000, 0x113000, 0x124000, &guards),
+        Ok(NativeDataPageKind::Guard(NativeGuardKind::BootstrapStack))
+    );
+}
+
+#[test]
+fn native_data_page_after_guards_is_data() {
+    let guards = native_guards();
+    assert_eq!(
+        native_data_page_kind(0x122000, 0x113000, 0x124000, &guards),
         Ok(NativeDataPageKind::Data)
     );
 }
 
 #[test]
 fn native_data_invalid_guard_layout_is_rejected() {
-    assert!(native_data_page_kind(0x11d000, 0x113000, 0x124000, 0x11d000, 0x11f000).is_err());
-    assert!(native_data_page_kind(0x11d000, 0x113000, 0x124000, 0x112000, 0x113000).is_err());
+    let mut guards = native_guards();
+    guards[0].end += 4096;
+    assert!(native_data_page_kind(0x11d000, 0x113000, 0x124000, &guards).is_err());
+    guards = native_guards();
+    guards[1].kind = NativeGuardKind::DoubleFaultIst;
+    assert!(native_data_page_kind(0x11d000, 0x113000, 0x124000, &guards).is_err());
+}
+
+#[test]
+fn native_data_overlapping_guards_are_rejected() {
+    let mut guards = native_guards();
+    guards[1].start = 0x11d000;
+    guards[1].end = 0x11e000;
+    assert!(native_data_page_kind(0x11d000, 0x113000, 0x124000, &guards).is_err());
 }
 
 #[test]

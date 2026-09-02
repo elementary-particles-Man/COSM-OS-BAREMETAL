@@ -12,8 +12,8 @@ use core::arch::x86_64::__cpuid;
 mod paging_policy;
 
 use paging_policy::{
-    NativeDataPageKind, CACHE_DISABLE, KERNEL_DATA, KERNEL_RODATA, KERNEL_TEXT, NO_EXECUTE,
-    PRESENT, UNCACHEABLE, WRITABLE,
+    NativeDataPageKind, NativeGuardKind, NativeGuardRange, CACHE_DISABLE, KERNEL_DATA,
+    KERNEL_RODATA, KERNEL_TEXT, NO_EXECUTE, PRESENT, UNCACHEABLE, WRITABLE,
 };
 
 const HUGE_PAGE: u64 = 1 << 7;
@@ -32,6 +32,10 @@ extern "C" {
     static __bootstrap_stack_guard_top: u8;
     static __bootstrap_stack_bottom: u8;
     static __bootstrap_stack_top: u8;
+    static __double_fault_stack_guard_bottom: u8;
+    static __double_fault_stack_guard_top: u8;
+    static __double_fault_stack_bottom: u8;
+    static __double_fault_stack_top: u8;
 }
 
 #[cfg(feature = "elf-entry")]
@@ -47,6 +51,10 @@ struct NativeKernelLayout {
     guard_end: u64,
     stack_bottom: u64,
     stack_top: u64,
+    double_fault_guard_start: u64,
+    double_fault_guard_end: u64,
+    double_fault_stack_bottom: u64,
+    double_fault_stack_top: u64,
 }
 
 pub struct PagingInfo {
@@ -345,6 +353,18 @@ fn native_kernel_layout(boot_info: &BootInfo) -> Result<NativeKernelLayout, &'st
         guard_end: unsafe { linker_symbol_address(&__bootstrap_stack_guard_top as *const u8) },
         stack_bottom: unsafe { linker_symbol_address(&__bootstrap_stack_bottom as *const u8) },
         stack_top: unsafe { linker_symbol_address(&__bootstrap_stack_top as *const u8) },
+        double_fault_guard_start: unsafe {
+            linker_symbol_address(&__double_fault_stack_guard_bottom as *const u8)
+        },
+        double_fault_guard_end: unsafe {
+            linker_symbol_address(&__double_fault_stack_guard_top as *const u8)
+        },
+        double_fault_stack_bottom: unsafe {
+            linker_symbol_address(&__double_fault_stack_bottom as *const u8)
+        },
+        double_fault_stack_top: unsafe {
+            linker_symbol_address(&__double_fault_stack_top as *const u8)
+        },
     };
     if layout.text_start != kernel_start {
         return Err("native linker text start does not match kernel start");
@@ -368,6 +388,10 @@ fn native_kernel_layout(boot_info: &BootInfo) -> Result<NativeKernelLayout, &'st
         layout.guard_end,
         layout.stack_bottom,
         layout.stack_top,
+        layout.double_fault_guard_start,
+        layout.double_fault_guard_end,
+        layout.double_fault_stack_bottom,
+        layout.double_fault_stack_top,
     ]
     .iter()
     .any(|address| address % 4096 != 0)
@@ -379,6 +403,12 @@ fn native_kernel_layout(boot_info: &BootInfo) -> Result<NativeKernelLayout, &'st
         || layout.stack_top - layout.stack_bottom != 65536
         || layout.guard_start < layout.data_start
         || layout.stack_top > layout.data_end
+        || layout.double_fault_guard_end - layout.double_fault_guard_start != 4096
+        || layout.double_fault_stack_bottom != layout.double_fault_guard_end
+        || layout.double_fault_stack_top - layout.double_fault_stack_bottom != 20480
+        || layout.double_fault_guard_start < layout.data_start
+        || layout.double_fault_stack_top > layout.data_end
+        || layout.guard_start != layout.double_fault_stack_top
     {
         return Err("native bootstrap stack guard layout is invalid");
     }
@@ -387,6 +417,10 @@ fn native_kernel_layout(boot_info: &BootInfo) -> Result<NativeKernelLayout, &'st
         layout.guard_end,
         layout.stack_bottom,
         layout.stack_top,
+        layout.double_fault_guard_start,
+        layout.double_fault_guard_end,
+        layout.double_fault_stack_bottom,
+        layout.double_fault_stack_top,
     ]
     .iter()
     .any(|address| address % 4096 != 0)
@@ -435,6 +469,18 @@ unsafe fn verify_native_kernel_wx(
     root: u64,
     layout: NativeKernelLayout,
 ) -> Result<(u64, u64, u64), &'static str> {
+    let guards = [
+        NativeGuardRange {
+            start: layout.double_fault_guard_start,
+            end: layout.double_fault_guard_end,
+            kind: NativeGuardKind::DoubleFaultIst,
+        },
+        NativeGuardRange {
+            start: layout.guard_start,
+            end: layout.guard_end,
+            kind: NativeGuardKind::BootstrapStack,
+        },
+    ];
     let mut text_pages = 0;
     let mut page = layout.text_start;
     while page < layout.text_end {
@@ -466,13 +512,8 @@ unsafe fn verify_native_kernel_wx(
     let mut data_pages = 0;
     page = layout.data_start;
     while page < layout.data_end {
-        if paging_policy::native_data_page_kind(
-            page,
-            layout.data_start,
-            layout.data_end,
-            layout.guard_start,
-            layout.guard_end,
-        )? == NativeDataPageKind::Guard
+        if paging_policy::native_data_page_kind(page, layout.data_start, layout.data_end, &guards)?
+            != NativeDataPageKind::Data
         {
             page += 4096;
             continue;
@@ -487,9 +528,11 @@ unsafe fn verify_native_kernel_wx(
         data_pages += 1;
         page += 4096;
     }
-    let guard_pte = read_identity_4k_slot(root, layout.guard_start)?;
-    if *guard_pte & PRESENT != 0 {
-        return Err("native bootstrap stack guard page is present");
+    for guard in guards {
+        let guard_pte = read_identity_4k_slot(root, guard.start)?;
+        if *guard_pte & PRESENT != 0 {
+            return Err("native kernel guard page is present");
+        }
     }
     Ok((text_pages, rodata_pages, data_pages))
 }
@@ -632,6 +675,18 @@ pub unsafe fn init_paging(boot_info: &BootInfo) -> Result<PagingInfo, &'static s
     }
     #[cfg(feature = "elf-entry")]
     {
+        let guards = [
+            NativeGuardRange {
+                start: native_layout.double_fault_guard_start,
+                end: native_layout.double_fault_guard_end,
+                kind: NativeGuardKind::DoubleFaultIst,
+            },
+            NativeGuardRange {
+                start: native_layout.guard_start,
+                end: native_layout.guard_end,
+                kind: NativeGuardKind::BootstrapStack,
+            },
+        ];
         override_special_range(
             pml4_phys,
             native_layout.text_start,
@@ -660,8 +715,7 @@ pub unsafe fn init_paging(boot_info: &BootInfo) -> Result<PagingInfo, &'static s
                 page,
                 native_layout.data_start,
                 native_layout.data_end,
-                native_layout.guard_start,
-                native_layout.guard_end,
+                &guards,
             )? {
                 NativeDataPageKind::Data => map_one_4kib(
                     pml4_phys,
@@ -673,7 +727,7 @@ pub unsafe fn init_paging(boot_info: &BootInfo) -> Result<PagingInfo, &'static s
                     &mut mapped_pages,
                     &mut highest_mapped,
                 )?,
-                NativeDataPageKind::Guard => {
+                NativeDataPageKind::Guard(_) => {
                     map_one_4kib(
                         pml4_phys,
                         page,
@@ -745,6 +799,13 @@ pub unsafe fn init_paging(boot_info: &BootInfo) -> Result<PagingInfo, &'static s
             native_layout.guard_end,
             native_layout.stack_bottom,
             native_layout.stack_top
+        );
+        serial_println!(
+            "TUFF-KERNEL: DOUBLE_FAULT_IST_GUARD_ACTIVE guard=0x{:x}-0x{:x} stack=0x{:x}-0x{:x}",
+            native_layout.double_fault_guard_start,
+            native_layout.double_fault_guard_end,
+            native_layout.double_fault_stack_bottom,
+            native_layout.double_fault_stack_top
         );
         serial_println!(
             "TUFF-KERNEL: W^X_ACTIVE page=4096 text=RX rodata=R+NX data=RW+NX cr0.wp=1."

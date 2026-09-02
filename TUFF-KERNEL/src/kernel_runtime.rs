@@ -171,7 +171,21 @@ pub fn enter(boot_info: &BootInfo) -> ! {
     cpu::log_features(&features);
 
     serial_println!("TUFF-KERNEL: Asserting absolute control over CPU (GDT/IDT)...");
-    gdt::init();
+    let double_fault_ist = match gdt::init() {
+        Ok(info) => info,
+        Err(e) => fatal_halt(e),
+    };
+    if double_fault_ist.ist_top != double_fault_ist.stack_top {
+        fatal_halt("double-fault IST top does not match stack top");
+    }
+    serial_println!(
+        "TUFF-KERNEL: DOUBLE_FAULT_IST_OWNED guard=0x{:x}-0x{:x} stack=0x{:x}-0x{:x} ist_top=0x{:x}",
+        double_fault_ist.guard_start,
+        double_fault_ist.guard_end,
+        double_fault_ist.stack_bottom,
+        double_fault_ist.stack_top,
+        double_fault_ist.ist_top
+    );
     interrupts::init_idt();
     unsafe {
         let mut pics = interrupts::PICS.lock();

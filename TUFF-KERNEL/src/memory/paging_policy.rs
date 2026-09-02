@@ -15,19 +15,31 @@ pub const PAGE_SIZE_4KIB: u64 = 4096;
 pub const PAGE_SIZE_2MIB: u64 = 2 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NativeGuardKind {
+    BootstrapStack,
+    DoubleFaultIst,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NativeDataPageKind {
     Data,
-    Guard,
+    Guard(NativeGuardKind),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NativeGuardRange {
+    pub start: u64,
+    pub end: u64,
+    pub kind: NativeGuardKind,
 }
 
 pub fn native_data_page_kind(
     page: u64,
     data_start: u64,
     data_end: u64,
-    guard_start: u64,
-    guard_end: u64,
+    guards: &[NativeGuardRange],
 ) -> Result<NativeDataPageKind, &'static str> {
-    if [page, data_start, data_end, guard_start, guard_end]
+    if [page, data_start, data_end]
         .iter()
         .any(|address| address % PAGE_SIZE_4KIB != 0)
     {
@@ -36,20 +48,44 @@ pub fn native_data_page_kind(
     if data_start >= data_end {
         return Err("native data range is invalid");
     }
-    if guard_end.checked_sub(guard_start) != Some(PAGE_SIZE_4KIB) {
-        return Err("native guard range is not one 4KiB page");
+    if guards.len() != 2 {
+        return Err("native data requires exactly two guard ranges");
     }
-    if data_start > guard_start || guard_end > data_end {
-        return Err("native guard range is outside data range");
+    let mut bootstrap = false;
+    let mut double_fault = false;
+    for guard in guards {
+        if guard.start % PAGE_SIZE_4KIB != 0 || guard.end % PAGE_SIZE_4KIB != 0 {
+            return Err("native guard boundary is not 4KiB aligned");
+        }
+        if guard.end.checked_sub(guard.start) != Some(PAGE_SIZE_4KIB) {
+            return Err("native guard range is not one 4KiB page");
+        }
+        if data_start > guard.start || guard.end > data_end {
+            return Err("native guard range is outside data range");
+        }
+        match guard.kind {
+            NativeGuardKind::BootstrapStack if bootstrap => {
+                return Err("duplicate native bootstrap guard kind")
+            }
+            NativeGuardKind::BootstrapStack => bootstrap = true,
+            NativeGuardKind::DoubleFaultIst if double_fault => {
+                return Err("duplicate native double-fault guard kind")
+            }
+            NativeGuardKind::DoubleFaultIst => double_fault = true,
+        }
+    }
+    if guards[0].start < guards[1].end && guards[1].start < guards[0].end {
+        return Err("native guard ranges overlap");
     }
     if page < data_start || page >= data_end {
         return Err("native data page is outside data range");
     }
-    if page >= guard_start && page < guard_end {
-        Ok(NativeDataPageKind::Guard)
-    } else {
-        Ok(NativeDataPageKind::Data)
+    for guard in guards {
+        if page >= guard.start && page < guard.end {
+            return Ok(NativeDataPageKind::Guard(guard.kind));
+        }
     }
+    Ok(NativeDataPageKind::Data)
 }
 
 #[derive(Clone, Copy)]
