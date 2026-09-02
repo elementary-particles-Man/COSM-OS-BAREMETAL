@@ -44,7 +44,12 @@ SECTIONS {
     __bss_end = .;
 
     . = ALIGN(4096);
-    __bootstrap_stack_bottom = .;
+    __bootstrap_stack_guard_bottom = .;
+    .bootstrap_stack_guard (NOLOAD) : {
+        . += 0x1000;
+    } :data
+    __bootstrap_stack_guard_top = .;
+    __bootstrap_stack_bottom = __bootstrap_stack_guard_top;
     .bootstrap_stack (NOLOAD) : {
         . += 0x10000;
     } :data

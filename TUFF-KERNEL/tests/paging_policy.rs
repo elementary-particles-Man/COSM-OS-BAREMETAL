@@ -2,9 +2,9 @@
 mod paging_policy;
 
 use paging_policy::{
-    generic_mapping_flags, nx_capability_supported, range_covered, ranges_overlap,
-    writable_executable, GenericMemoryType, CACHE_DISABLE, KERNEL_DATA, KERNEL_RODATA, KERNEL_TEXT,
-    NO_EXECUTE, UNCACHEABLE, WRITABLE, WRITE_THROUGH,
+    generic_mapping_flags, native_data_page_kind, nx_capability_supported, range_covered,
+    ranges_overlap, writable_executable, GenericMemoryType, NativeDataPageKind, CACHE_DISABLE,
+    KERNEL_DATA, KERNEL_RODATA, KERNEL_TEXT, NO_EXECUTE, UNCACHEABLE, WRITABLE, WRITE_THROUGH,
 };
 use paging_policy::{leaf_size_for, LeafSize, PAGE_SIZE_2MIB};
 
@@ -72,6 +72,36 @@ fn framebuffer_leaf_is_nx_uncacheable() {
         UNCACHEABLE & (NO_EXECUTE | CACHE_DISABLE | WRITE_THROUGH),
         NO_EXECUTE | CACHE_DISABLE | WRITE_THROUGH
     );
+}
+
+#[test]
+fn native_data_page_before_guard_is_data() {
+    assert_eq!(
+        native_data_page_kind(0x113000, 0x113000, 0x124000, 0x11d000, 0x11e000),
+        Ok(NativeDataPageKind::Data)
+    );
+}
+
+#[test]
+fn native_data_guard_page_is_guard() {
+    assert_eq!(
+        native_data_page_kind(0x11d000, 0x113000, 0x124000, 0x11d000, 0x11e000),
+        Ok(NativeDataPageKind::Guard)
+    );
+}
+
+#[test]
+fn native_data_page_after_guard_is_data() {
+    assert_eq!(
+        native_data_page_kind(0x11e000, 0x113000, 0x124000, 0x11d000, 0x11e000),
+        Ok(NativeDataPageKind::Data)
+    );
+}
+
+#[test]
+fn native_data_invalid_guard_layout_is_rejected() {
+    assert!(native_data_page_kind(0x11d000, 0x113000, 0x124000, 0x11d000, 0x11f000).is_err());
+    assert!(native_data_page_kind(0x11d000, 0x113000, 0x124000, 0x112000, 0x113000).is_err());
 }
 
 #[test]

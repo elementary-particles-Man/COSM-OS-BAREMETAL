@@ -40,8 +40,17 @@ _start:
 );
 
 extern "C" {
+    static __bootstrap_stack_guard_bottom: u8;
+    static __bootstrap_stack_guard_top: u8;
     static __bootstrap_stack_bottom: u8;
     static __bootstrap_stack_top: u8;
+}
+
+#[inline(never)]
+unsafe fn linker_symbol_address(symbol: *const u8) -> u64 {
+    let mut address = symbol as u64;
+    asm!("/* {0} */", inout(reg) address, options(nomem, nostack));
+    address
 }
 
 #[no_mangle]
@@ -50,13 +59,23 @@ pub extern "sysv64" fn kernel_rust_entry(boot_info: *const BootInfo) -> ! {
         serial::COM1.lock().init();
     }
 
-    let bootstrap_stack_bottom = unsafe { &__bootstrap_stack_bottom as *const u8 as u64 };
-    let bootstrap_stack_top = unsafe { &__bootstrap_stack_top as *const u8 as u64 };
+    let bootstrap_stack_bottom =
+        unsafe { linker_symbol_address(&__bootstrap_stack_bottom as *const u8) };
+    let bootstrap_stack_top = unsafe { linker_symbol_address(&__bootstrap_stack_top as *const u8) };
+    let bootstrap_stack_guard_bottom =
+        unsafe { linker_symbol_address(&__bootstrap_stack_guard_bottom as *const u8) };
+    let bootstrap_stack_guard_top =
+        unsafe { linker_symbol_address(&__bootstrap_stack_guard_top as *const u8) };
     let current_rsp: u64;
     unsafe {
         asm!("mov {}, rsp", out(reg) current_rsp, options(nomem, nostack));
     }
-    if bootstrap_stack_top <= bootstrap_stack_bottom
+    if bootstrap_stack_guard_top <= bootstrap_stack_guard_bottom
+        || bootstrap_stack_guard_top - bootstrap_stack_guard_bottom != 4096
+        || bootstrap_stack_guard_bottom % 4096 != 0
+        || bootstrap_stack_guard_top % 4096 != 0
+        || bootstrap_stack_bottom != bootstrap_stack_guard_top
+        || bootstrap_stack_top <= bootstrap_stack_bottom
         || bootstrap_stack_top - bootstrap_stack_bottom != 65536
         || bootstrap_stack_bottom % 4096 != 0
         || bootstrap_stack_top % 4096 != 0
@@ -64,7 +83,9 @@ pub extern "sysv64" fn kernel_rust_entry(boot_info: *const BootInfo) -> ! {
         || current_rsp >= bootstrap_stack_top
     {
         serial_println!(
-            "FATAL: native bootstrap stack ownership invalid bottom=0x{:x} top=0x{:x} rsp=0x{:x}",
+            "FATAL: native bootstrap stack ownership invalid guard=0x{:x}-0x{:x} bottom=0x{:x} top=0x{:x} rsp=0x{:x}",
+            bootstrap_stack_guard_bottom,
+            bootstrap_stack_guard_top,
             bootstrap_stack_bottom,
             bootstrap_stack_top,
             current_rsp
@@ -76,7 +97,9 @@ pub extern "sysv64" fn kernel_rust_entry(boot_info: *const BootInfo) -> ! {
         }
     }
     serial_println!(
-        "TUFF-KERNEL: NATIVE_BOOTSTRAP_STACK_OWNED bottom=0x{:x} top=0x{:x} rsp=0x{:x} size=65536",
+        "TUFF-KERNEL: NATIVE_BOOTSTRAP_STACK_OWNED guard=0x{:x}-0x{:x} bottom=0x{:x} top=0x{:x} rsp=0x{:x} size=65536",
+        bootstrap_stack_guard_bottom,
+        bootstrap_stack_guard_top,
         bootstrap_stack_bottom,
         bootstrap_stack_top,
         current_rsp

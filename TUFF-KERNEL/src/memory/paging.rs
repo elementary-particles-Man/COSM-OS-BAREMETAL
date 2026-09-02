@@ -12,8 +12,8 @@ use core::arch::x86_64::__cpuid;
 mod paging_policy;
 
 use paging_policy::{
-    CACHE_DISABLE, KERNEL_DATA, KERNEL_RODATA, KERNEL_TEXT, NO_EXECUTE, PRESENT, UNCACHEABLE,
-    WRITABLE,
+    NativeDataPageKind, CACHE_DISABLE, KERNEL_DATA, KERNEL_RODATA, KERNEL_TEXT, NO_EXECUTE,
+    PRESENT, UNCACHEABLE, WRITABLE,
 };
 
 const HUGE_PAGE: u64 = 1 << 7;
@@ -28,6 +28,10 @@ extern "C" {
     static __text_start: u8;
     static __rodata_start: u8;
     static __data_start: u8;
+    static __bootstrap_stack_guard_bottom: u8;
+    static __bootstrap_stack_guard_top: u8;
+    static __bootstrap_stack_bottom: u8;
+    static __bootstrap_stack_top: u8;
 }
 
 #[cfg(feature = "elf-entry")]
@@ -39,6 +43,10 @@ struct NativeKernelLayout {
     rodata_end: u64,
     data_start: u64,
     data_end: u64,
+    guard_start: u64,
+    guard_end: u64,
+    stack_bottom: u64,
+    stack_top: u64,
 }
 
 pub struct PagingInfo {
@@ -56,6 +64,14 @@ fn align_up_4kib(addr: u64) -> Result<u64, &'static str> {
     addr.checked_add(4095)
         .map(|value| value & !4095)
         .ok_or("4KiB alignment overflow")
+}
+
+#[cfg(feature = "elf-entry")]
+#[inline(never)]
+unsafe fn linker_symbol_address(symbol: *const u8) -> u64 {
+    let mut address = symbol as u64;
+    asm!("/* {0} */", inout(reg) address, options(nomem, nostack));
+    address
 }
 
 unsafe fn zero_page(page: u64) {
@@ -319,12 +335,16 @@ fn native_kernel_layout(boot_info: &BootInfo) -> Result<NativeKernelLayout, &'st
         .checked_add(boot_info.kernel_image_size)
         .ok_or("kernel image range overflow")?;
     let layout = NativeKernelLayout {
-        text_start: unsafe { &__text_start as *const u8 as u64 },
-        text_end: unsafe { &__rodata_start as *const u8 as u64 },
-        rodata_start: unsafe { &__rodata_start as *const u8 as u64 },
-        rodata_end: unsafe { &__data_start as *const u8 as u64 },
-        data_start: unsafe { &__data_start as *const u8 as u64 },
+        text_start: unsafe { linker_symbol_address(&__text_start as *const u8) },
+        text_end: unsafe { linker_symbol_address(&__rodata_start as *const u8) },
+        rodata_start: unsafe { linker_symbol_address(&__rodata_start as *const u8) },
+        rodata_end: unsafe { linker_symbol_address(&__data_start as *const u8) },
+        data_start: unsafe { linker_symbol_address(&__data_start as *const u8) },
         data_end: kernel_end,
+        guard_start: unsafe { linker_symbol_address(&__bootstrap_stack_guard_bottom as *const u8) },
+        guard_end: unsafe { linker_symbol_address(&__bootstrap_stack_guard_top as *const u8) },
+        stack_bottom: unsafe { linker_symbol_address(&__bootstrap_stack_bottom as *const u8) },
+        stack_top: unsafe { linker_symbol_address(&__bootstrap_stack_top as *const u8) },
     };
     if layout.text_start != kernel_start {
         return Err("native linker text start does not match kernel start");
@@ -344,17 +364,53 @@ fn native_kernel_layout(boot_info: &BootInfo) -> Result<NativeKernelLayout, &'st
         layout.rodata_end,
         layout.data_start,
         layout.data_end,
+        layout.guard_start,
+        layout.guard_end,
+        layout.stack_bottom,
+        layout.stack_top,
     ]
     .iter()
     .any(|address| address % 4096 != 0)
     {
         return Err("native kernel section boundary is not 4KiB aligned");
     }
+    if layout.guard_end - layout.guard_start != 4096
+        || layout.stack_bottom != layout.guard_end
+        || layout.stack_top - layout.stack_bottom != 65536
+        || layout.guard_start < layout.data_start
+        || layout.stack_top > layout.data_end
+    {
+        return Err("native bootstrap stack guard layout is invalid");
+    }
+    if [
+        layout.guard_start,
+        layout.guard_end,
+        layout.stack_bottom,
+        layout.stack_top,
+    ]
+    .iter()
+    .any(|address| address % 4096 != 0)
+    {
+        return Err("native bootstrap stack boundary is not 4KiB aligned");
+    }
     Ok(layout)
 }
 
 #[cfg(feature = "elf-entry")]
 unsafe fn read_identity_4k_leaf(root: u64, addr: u64) -> Result<u64, &'static str> {
+    let pte = read_identity_4k_slot(root, addr)?;
+    let value = *pte;
+    if value & PRESENT == 0 {
+        return Err("kernel page is not mapped with a 4KiB leaf");
+    }
+    if value & PHYS_ADDR_MASK != addr {
+        return Err("kernel page is not identity mapped");
+    }
+    Ok(value)
+}
+
+#[cfg(feature = "elf-entry")]
+unsafe fn read_identity_4k_slot(root: u64, addr: u64) -> Result<*mut u64, &'static str> {
     let pml4 = (root as *const u64).add(((addr >> 39) & 0x1ff) as usize);
     let pml4e = *pml4;
     if pml4e & PRESENT == 0 {
@@ -371,14 +427,7 @@ unsafe fn read_identity_4k_leaf(root: u64, addr: u64) -> Result<u64, &'static st
         return Err("kernel page is not mapped with a 4KiB leaf");
     }
     let pt = (pde & PHYS_ADDR_MASK) as *const u64;
-    let pte = *pt.add(((addr >> 12) & 0x1ff) as usize);
-    if pte & PRESENT == 0 {
-        return Err("kernel page is not mapped with a 4KiB leaf");
-    }
-    if pte & PHYS_ADDR_MASK != addr {
-        return Err("kernel page is not identity mapped");
-    }
-    Ok(pte)
+    Ok((pt as *mut u64).add(((addr >> 12) & 0x1ff) as usize))
 }
 
 #[cfg(feature = "elf-entry")]
@@ -417,6 +466,17 @@ unsafe fn verify_native_kernel_wx(
     let mut data_pages = 0;
     page = layout.data_start;
     while page < layout.data_end {
+        if paging_policy::native_data_page_kind(
+            page,
+            layout.data_start,
+            layout.data_end,
+            layout.guard_start,
+            layout.guard_end,
+        )? == NativeDataPageKind::Guard
+        {
+            page += 4096;
+            continue;
+        }
         let pte = read_identity_4k_leaf(root, page)?;
         if pte & WRITABLE == 0 || pte & NO_EXECUTE == 0 {
             return Err("kernel data page is not RW NX");
@@ -426,6 +486,10 @@ unsafe fn verify_native_kernel_wx(
         }
         data_pages += 1;
         page += 4096;
+    }
+    let guard_pte = read_identity_4k_slot(root, layout.guard_start)?;
+    if *guard_pte & PRESENT != 0 {
+        return Err("native bootstrap stack guard page is present");
     }
     Ok((text_pages, rodata_pages, data_pages))
 }
@@ -590,17 +654,50 @@ pub unsafe fn init_paging(boot_info: &BootInfo) -> Result<PagingInfo, &'static s
             &mut mapped_pages,
             &mut highest_mapped,
         )?;
-        override_special_range(
-            pml4_phys,
-            native_layout.data_start,
-            native_layout.data_end,
-            KERNEL_DATA,
-            "kernel data page is not covered by a mapped descriptor",
-            &mut frame_alloc,
-            &mut pt_frames,
-            &mut mapped_pages,
-            &mut highest_mapped,
-        )?;
+        let mut page = native_layout.data_start;
+        while page < native_layout.data_end {
+            match paging_policy::native_data_page_kind(
+                page,
+                native_layout.data_start,
+                native_layout.data_end,
+                native_layout.guard_start,
+                native_layout.guard_end,
+            )? {
+                NativeDataPageKind::Data => map_one_4kib(
+                    pml4_phys,
+                    page,
+                    KERNEL_DATA,
+                    true,
+                    &mut frame_alloc,
+                    &mut pt_frames,
+                    &mut mapped_pages,
+                    &mut highest_mapped,
+                )?,
+                NativeDataPageKind::Guard => {
+                    map_one_4kib(
+                        pml4_phys,
+                        page,
+                        KERNEL_DATA,
+                        true,
+                        &mut frame_alloc,
+                        &mut pt_frames,
+                        &mut mapped_pages,
+                        &mut highest_mapped,
+                    )?;
+                    let guard_pte = read_identity_4k_slot(pml4_phys, page)?;
+                    if *guard_pte & PRESENT == 0 || *guard_pte & PHYS_ADDR_MASK != page {
+                        return Err("native bootstrap stack guard page is not identity mapped");
+                    }
+                    *guard_pte = 0;
+                    mapped_pages = mapped_pages
+                        .checked_sub(1)
+                        .ok_or("mapped page count underflow")?;
+                }
+            }
+            page = page
+                .checked_add(4096)
+                .ok_or("native data range iteration overflow")?;
+        }
     }
     #[cfg(not(feature = "elf-entry"))]
     override_special_range(
@@ -641,6 +738,13 @@ pub unsafe fn init_paging(boot_info: &BootInfo) -> Result<PagingInfo, &'static s
             text_pages,
             rodata_pages,
             data_pages
+        );
+        serial_println!(
+            "TUFF-KERNEL: BOOTSTRAP_STACK_GUARD_ACTIVE guard=0x{:x}-0x{:x} stack=0x{:x}-0x{:x}",
+            native_layout.guard_start,
+            native_layout.guard_end,
+            native_layout.stack_bottom,
+            native_layout.stack_top
         );
         serial_println!(
             "TUFF-KERNEL: W^X_ACTIVE page=4096 text=RX rodata=R+NX data=RW+NX cr0.wp=1."

@@ -14,6 +14,44 @@ pub const KERNEL_DATA: u64 = PRESENT | WRITABLE | NO_EXECUTE;
 pub const PAGE_SIZE_4KIB: u64 = 4096;
 pub const PAGE_SIZE_2MIB: u64 = 2 * 1024 * 1024;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NativeDataPageKind {
+    Data,
+    Guard,
+}
+
+pub fn native_data_page_kind(
+    page: u64,
+    data_start: u64,
+    data_end: u64,
+    guard_start: u64,
+    guard_end: u64,
+) -> Result<NativeDataPageKind, &'static str> {
+    if [page, data_start, data_end, guard_start, guard_end]
+        .iter()
+        .any(|address| address % PAGE_SIZE_4KIB != 0)
+    {
+        return Err("native data page boundary is not 4KiB aligned");
+    }
+    if data_start >= data_end {
+        return Err("native data range is invalid");
+    }
+    if guard_end.checked_sub(guard_start) != Some(PAGE_SIZE_4KIB) {
+        return Err("native guard range is not one 4KiB page");
+    }
+    if data_start > guard_start || guard_end > data_end {
+        return Err("native guard range is outside data range");
+    }
+    if page < data_start || page >= data_end {
+        return Err("native data page is outside data range");
+    }
+    if page >= guard_start && page < guard_end {
+        Ok(NativeDataPageKind::Guard)
+    } else {
+        Ok(NativeDataPageKind::Data)
+    }
+}
+
 #[derive(Clone, Copy)]
 pub enum GenericMemoryType {
     LoaderCode,
