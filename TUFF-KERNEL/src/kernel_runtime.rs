@@ -108,6 +108,27 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         stats_after_paging.free_active_frames
     );
 
+    // This is the final use of BootInfo: reclaimed firmware pages may become allocator-owned.
+    let reclaim_stats = match FRAME_ALLOCATOR.lock().reclaim_post_exit_memory(boot_info) {
+        Ok(stats) => stats,
+        Err(e) => fatal_halt(e),
+    };
+    serial_println!(
+        "TUFF-MEM [POST-EBS-RECLAIM]: SUCCESS total={} under4g={} above4g={}",
+        reclaim_stats.reclaimed_frames,
+        reclaim_stats.bootstrap_frames_under_4g,
+        reclaim_stats.extended_frames_above_4g
+    );
+    let stats_after_reclaim = FRAME_ALLOCATOR.lock().get_stats();
+    serial_println!(
+        "=> Total active frames after reclaim: {}",
+        stats_after_reclaim.total_active_frames
+    );
+    serial_println!(
+        "=> Free active frames after reclaim: {}",
+        stats_after_reclaim.free_active_frames
+    );
+
     let activated = match FRAME_ALLOCATOR.lock().activate_extended_memory() {
         Ok(frames) => frames,
         Err(e) => fatal_halt(e),

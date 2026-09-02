@@ -1,12 +1,18 @@
 use crate::boot::boot_info::BootInfo;
-use crate::boot::boot_info::{BootMemoryDescriptorV1, BOOT_MEMORY_TYPE_CONVENTIONAL};
+use crate::boot::boot_info::{
+    BootMemoryDescriptorV1, BOOT_HANDOFF_REQUIRED_FLAGS, BOOT_MEMORY_TYPE_BOOT_SERVICES_CODE,
+    BOOT_MEMORY_TYPE_BOOT_SERVICES_DATA, BOOT_MEMORY_TYPE_CONVENTIONAL,
+    BOOT_MEMORY_TYPE_LOADER_CODE, BOOT_MEMORY_TYPE_LOADER_DATA, MAX_BOOT_MEMORY_DESCRIPTORS,
+};
 use spin::Mutex;
 
 // Provide the pure core implementation
 #[path = "region_allocator.rs"]
 mod region_allocator;
 
-pub use region_allocator::{FrameAllocatorStats, MemoryRegion, BOUNDARY_FRAME, PAGE_SIZE};
+pub use region_allocator::{
+    FrameAllocatorStats, MemoryRegion, PostExitReclaimStats, BOUNDARY_FRAME, PAGE_SIZE,
+};
 
 pub struct CanonicalFrameAllocator {
     core: region_allocator::RegionAllocator,
@@ -77,6 +83,74 @@ impl CanonicalFrameAllocator {
         self.core.activate_extended_memory()
     }
 
+    pub fn reclaim_post_exit_memory(
+        &mut self,
+        boot_info: &BootInfo,
+    ) -> Result<PostExitReclaimStats, &'static str> {
+        if !self.initialized {
+            return Err("Cannot reclaim memory before initialization");
+        }
+        boot_info.validate_abi()?;
+        if boot_info.handoff_flags & BOOT_HANDOFF_REQUIRED_FLAGS != BOOT_HANDOFF_REQUIRED_FLAGS {
+            return Err("Required boot handoff flags are missing");
+        }
+        if boot_info.memory_map_addr == 0 || boot_info.memory_map_entry_count == 0 {
+            return Err("Invalid BootInfo memory map");
+        }
+        if boot_info.memory_map_entry_count > MAX_BOOT_MEMORY_DESCRIPTORS {
+            return Err("BootInfo memory map exceeds descriptor capacity");
+        }
+        if boot_info.memory_map_addr % core::mem::align_of::<BootMemoryDescriptorV1>() as u64 != 0 {
+            return Err("BootInfo memory map is misaligned");
+        }
+        let map_byte_size = boot_info
+            .memory_map_entry_count
+            .checked_mul(core::mem::size_of::<BootMemoryDescriptorV1>() as u64)
+            .ok_or("BootInfo memory map size overflow")?;
+        boot_info
+            .memory_map_addr
+            .checked_add(map_byte_size)
+            .ok_or("BootInfo memory map address overflow")?;
+
+        if boot_info.kernel_image_addr == 0 || boot_info.kernel_image_size == 0 {
+            return Err("Invalid kernel image bounds");
+        }
+        if boot_info.kernel_image_addr % PAGE_SIZE != 0
+            || boot_info.kernel_image_size % PAGE_SIZE != 0
+        {
+            return Err("Kernel image bounds are not page aligned");
+        }
+        let kernel_end = boot_info
+            .kernel_image_addr
+            .checked_add(boot_info.kernel_image_size)
+            .ok_or("Kernel image address overflow")?;
+        let kernel_start_frame = boot_info.kernel_image_addr / PAGE_SIZE;
+        let kernel_end_frame = kernel_end / PAGE_SIZE;
+
+        let descriptors = unsafe {
+            ::core::slice::from_raw_parts(
+                boot_info.memory_map_addr as *const BootMemoryDescriptorV1,
+                boot_info.memory_map_entry_count as usize,
+            )
+        };
+
+        for desc in descriptors {
+            if is_post_exit_reclaimable(desc.memory_type) {
+                region_allocator::checked_frame_range(desc.phys_start, desc.page_count)?;
+            }
+        }
+
+        let reclaimable_ranges = descriptors.iter().filter_map(|desc| {
+            if is_post_exit_reclaimable(desc.memory_type) {
+                region_allocator::checked_frame_range(desc.phys_start, desc.page_count).unwrap()
+            } else {
+                None
+            }
+        });
+        self.core
+            .reclaim_ranges(reclaimable_ranges, kernel_start_frame, kernel_end_frame)
+    }
+
     pub fn allocate_frame(&mut self) -> Option<u64> {
         if !self.initialized {
             return None;
@@ -94,6 +168,16 @@ impl CanonicalFrameAllocator {
     pub fn get_stats(&self) -> FrameAllocatorStats {
         self.core.get_stats()
     }
+}
+
+fn is_post_exit_reclaimable(memory_type: u32) -> bool {
+    matches!(
+        memory_type,
+        BOOT_MEMORY_TYPE_LOADER_CODE
+            | BOOT_MEMORY_TYPE_LOADER_DATA
+            | BOOT_MEMORY_TYPE_BOOT_SERVICES_CODE
+            | BOOT_MEMORY_TYPE_BOOT_SERVICES_DATA
+    )
 }
 
 pub static FRAME_ALLOCATOR: Mutex<CanonicalFrameAllocator> =

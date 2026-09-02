@@ -4,7 +4,7 @@ mod region_allocator;
 
 #[cfg(test)]
 mod tests {
-    use super::region_allocator::{RegionAllocator, PAGE_SIZE};
+    use super::region_allocator::{RegionAllocator, BOUNDARY_FRAME, PAGE_SIZE};
 
     #[test]
     fn test_allocator_basics() {
@@ -88,5 +88,121 @@ mod tests {
         // Physical end addition overflow
         let err3 = checked_frame_range(u64::MAX - 4095, 2);
         assert_eq!(err3, Err("Physical end overflow"));
+    }
+
+    #[test]
+    fn test_reclaim_under_4g_becomes_active() {
+        let mut alloc = RegionAllocator::empty();
+        alloc
+            .init_from_ranges([(10, 15)].into_iter(), 100, 101)
+            .unwrap();
+
+        let reclaimed = alloc
+            .reclaim_ranges([(20, 23)].into_iter(), 100, 101)
+            .unwrap();
+        assert_eq!(reclaimed.reclaimed_frames, 3);
+        assert_eq!(reclaimed.bootstrap_frames_under_4g, 3);
+        assert_eq!(reclaimed.extended_frames_above_4g, 0);
+        assert_eq!(alloc.get_stats().total_active_frames, 8);
+        assert_eq!(alloc.get_stats().free_active_frames, 8);
+
+        for expected in [10, 11, 12, 13, 14, 20, 21, 22] {
+            assert_eq!(alloc.allocate_frame(), Some(expected * PAGE_SIZE));
+        }
+        assert!(alloc.allocate_frame().is_none());
+    }
+
+    #[test]
+    fn test_reclaim_above_4g_waits_for_activation() {
+        let mut alloc = RegionAllocator::empty();
+        alloc
+            .init_from_ranges([(10, 15)].into_iter(), 100, 101)
+            .unwrap();
+
+        let reclaimed = alloc
+            .reclaim_ranges(
+                [(BOUNDARY_FRAME + 2, BOUNDARY_FRAME + 7)].into_iter(),
+                100,
+                101,
+            )
+            .unwrap();
+        assert_eq!(reclaimed.reclaimed_frames, 5);
+        assert_eq!(reclaimed.bootstrap_frames_under_4g, 0);
+        assert_eq!(reclaimed.extended_frames_above_4g, 5);
+        assert_eq!(alloc.get_stats().total_active_frames, 5);
+
+        for _ in 0..5 {
+            assert!(alloc.allocate_frame().is_some());
+        }
+        assert!(alloc.allocate_frame().is_none());
+
+        assert_eq!(alloc.activate_extended_memory(), Ok(5));
+        assert_eq!(
+            alloc.allocate_frame(),
+            Some((BOUNDARY_FRAME + 2) * PAGE_SIZE)
+        );
+    }
+
+    #[test]
+    fn test_reclaim_excludes_kernel_image() {
+        let mut alloc = RegionAllocator::empty();
+        alloc
+            .init_from_ranges([(1, 10)].into_iter(), 15, 20)
+            .unwrap();
+
+        let reclaimed = alloc
+            .reclaim_ranges([(10, 30)].into_iter(), 15, 20)
+            .unwrap();
+        assert_eq!(reclaimed.reclaimed_frames, 15);
+
+        while let Some(phys) = alloc.allocate_frame() {
+            let frame = phys / PAGE_SIZE;
+            assert!(!(15..20).contains(&frame));
+        }
+    }
+
+    #[test]
+    fn test_reclaim_overlap_is_transactional() {
+        let mut alloc = RegionAllocator::empty();
+        alloc
+            .init_from_ranges([(10, 20)].into_iter(), 100, 101)
+            .unwrap();
+        let before_count = alloc.region_count;
+        let before_regions = alloc.regions;
+        let before_stats = alloc.stats;
+
+        assert_eq!(
+            alloc.reclaim_ranges([(19, 25)].into_iter(), 100, 101),
+            Err("Reclaimed range overlaps an existing allocator region")
+        );
+        assert_eq!(alloc.region_count, before_count);
+        assert_eq!(alloc.regions, before_regions);
+        assert_eq!(
+            alloc.stats.conventional_total_frames,
+            before_stats.conventional_total_frames
+        );
+        assert_eq!(
+            alloc.stats.total_active_frames,
+            before_stats.total_active_frames
+        );
+        assert_eq!(
+            alloc.stats.free_active_frames,
+            before_stats.free_active_frames
+        );
+    }
+
+    #[test]
+    fn test_reclaim_second_call_is_rejected() {
+        let mut alloc = RegionAllocator::empty();
+        alloc
+            .init_from_ranges([(10, 15)].into_iter(), 100, 101)
+            .unwrap();
+        assert!(alloc
+            .reclaim_ranges([(20, 22)].into_iter(), 100, 101)
+            .is_ok());
+        assert_eq!(
+            alloc.reclaim_ranges([(30, 32)].into_iter(), 100, 101),
+            Err("Post-EBS memory has already been reclaimed")
+        );
     }
 }
