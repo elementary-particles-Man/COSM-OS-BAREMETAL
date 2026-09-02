@@ -1,0 +1,31 @@
+K7-R2 PASS
+format: PASS
+frame allocator: 8/8 PASS
+paging policy: 24/24 PASS
+BootInfo ABI: 9/9 PASS
+native check: PASS
+native release build: PASS
+ELF type: ET_EXEC
+ELF entry: 0x100000
+PT_LOAD count: 3
+W+E PT_LOAD: none
+512MiB guard: 0x11d000-0x11e000
+512MiB bootstrap stack: 0x11e000-0x12e000
+512MiB guard size: 4096 bytes
+512MiB bootstrap stack size: 65536 bytes
+512MiB guard/stack alignment: 4096 bytes
+512MiB reclaim: total=10004 under4g=10004 above4g=0
+512MiB: BOOTSTRAP_STACK_GUARD_ACTIVE observed PASS
+512MiB: EXECUTOR_ENTERED PASS
+8GiB guard: 0x11d000-0x11e000
+8GiB bootstrap stack: 0x11e000-0x12e000
+8GiB guard size: 4096 bytes
+8GiB bootstrap stack size: 65536 bytes
+8GiB guard/stack alignment: 4096 bytes
+8GiB reclaim: total=10004 under4g=9691 above4g=313
+8GiB: BOOTSTRAP_STACK_GUARD_ACTIVE observed PASS
+8GiB: Extended activation successful PASS
+8GiB: EXECUTOR_ENTERED PASS
+CR0.WP: 512MiB/8GiB PASS
+W^X verification: 512MiB/8GiB PASS
+TUFF-KERNEL serial CR contamination: none

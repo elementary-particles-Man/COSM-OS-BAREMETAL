@@ -1,0 +1,4 @@
+repository=elementary-particles-Man/TUFF-OS-BAREMETAL
+branch=feature/p0b2-native-bootstrap-stack
+parent=09153b58fa5bc6c245d0da19237e5d22a9754abd
+commit=e79761d74b2c26fe7e88518f46c1eb1e6fec97df
