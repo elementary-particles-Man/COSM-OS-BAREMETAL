@@ -1,0 +1,42 @@
+K7-R3 PASS
+implementation commit: 10ac275
+frame allocator: 8/8 PASS
+paging policy: 27/27 PASS
+BootInfo ABI: 9/9 PASS
+native check: PASS
+native release build: PASS
+ELF type: ET_EXEC
+ELF entry: 0x100000
+PT_LOAD count: 3
+W+E PT_LOAD: none
+
+QEMU 512MiB: PASS
+double-fault guard: 0x118000-0x119000
+double-fault stack: 0x119000-0x11e000
+double-fault IST top: 0x11e000
+bootstrap guard: 0x11e000-0x11f000
+bootstrap stack: 0x11f000-0x12f000
+post-EBS reclaim: total=10004 under4g=10004 above4g=0
+NATIVE_BOOTSTRAP_STACK_OWNED: PASS
+DOUBLE_FAULT_IST_GUARD_ACTIVE: PASS
+DOUBLE_FAULT_IST_OWNED: PASS
+CR0.WP observed: PASS
+W^X verification observed: PASS
+EXECUTOR_ENTERED: PASS
+TUFF-KERNEL serial CR contamination: none
+
+QEMU 8GiB: PASS
+double-fault guard: 0x118000-0x119000
+double-fault stack: 0x119000-0x11e000
+double-fault IST top: 0x11e000
+bootstrap guard: 0x11e000-0x11f000
+bootstrap stack: 0x11f000-0x12f000
+post-EBS reclaim: total=10004 under4g=9691 above4g=313
+extended activation: PASS
+NATIVE_BOOTSTRAP_STACK_OWNED: PASS
+DOUBLE_FAULT_IST_GUARD_ACTIVE: PASS
+DOUBLE_FAULT_IST_OWNED: PASS
+CR0.WP observed: PASS
+W^X verification observed: PASS
+EXECUTOR_ENTERED: PASS
+TUFF-KERNEL serial CR contamination: none

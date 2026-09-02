@@ -1,0 +1,23 @@
+There are 14 section headers, starting at offset 0x1ad40:
+
+Section Headers:
+  [Nr] Name              Type            Address          Off    Size   ES Flg Lk Inf Al
+  [ 0]                   NULL            0000000000000000 000000 000000 00      0   0  0
+  [ 1] .text             PROGBITS        0000000000100000 001000 010d95 00  AX  0   0 16
+  [ 2] .rodata           PROGBITS        0000000000111000 012000 003a7c 00 AMS  0   0  8
+  [ 3] .eh_frame_hdr     PROGBITS        0000000000114a7c 015a7c 00000c 00   A  0   0  4
+  [ 4] .data             PROGBITS        0000000000115000 016000 000038 00  WA  0   0  8
+  [ 5] .bss              NOBITS          0000000000116000 016038 001d98 00  WA  0   0 16
+  [ 6] .double_fault_stack_guard NOBITS          0000000000118000 016038 001000 00  WA  0   0  1
+  [ 7] .double_fault_stack NOBITS          0000000000119000 016038 005000 00  WA  0   0  1
+  [ 8] .bootstrap_stack_guard NOBITS          000000000011e000 016038 001000 00  WA  0   0  1
+  [ 9] .bootstrap_stack  NOBITS          000000000011f000 016038 010000 00  WA  0   0  1
+  [10] .comment          PROGBITS        0000000000000000 016038 000093 01  MS  0   0  1
+  [11] .symtab           SYMTAB          0000000000000000 0160d0 000ed0 18     13 138  8
+  [12] .shstrtab         STRTAB          0000000000000000 016fa0 0000a1 00      0   0  1
+  [13] .strtab           STRTAB          0000000000000000 017041 003cf8 00      0   0  1
+Key to Flags:
+  W (write), A (alloc), X (execute), M (merge), S (strings), I (info),
+  L (link order), O (extra OS processing required), G (group), T (TLS),
+  C (compressed), x (unknown), o (OS specific), E (exclude),
+  D (mbind), l (large), p (processor specific)
