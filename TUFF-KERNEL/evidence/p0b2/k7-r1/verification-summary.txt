@@ -1,0 +1,30 @@
+K7-R1 PASS
+format: PASS
+frame allocator tests: 8/8 PASS
+paging policy tests: 20/20 PASS
+native check: PASS
+native release build: PASS
+ELF type: ET_EXEC
+ELF machine: Advanced Micro Devices X86-64
+ELF entry: 0x100000
+PT_LOAD count: 3
+W+E PT_LOAD: none
+bootstrap stack: 0x11d000-0x12d000
+bootstrap stack size: 65536 bytes
+bootstrap stack alignment: 4096 bytes
+parent UEFI build: PASS
+QEMU 512MiB: PASS
+QEMU 8GiB: PASS
+512MiB POST-EBS reclaimed total: 10004
+512MiB POST-EBS reclaimed under4g: 10004
+512MiB POST-EBS reclaimed above4g: 0
+8GiB POST-EBS reclaimed total: 10004
+8GiB POST-EBS reclaimed under4g: 9691
+8GiB POST-EBS reclaimed above4g: 313
+extended memory activation on 8GiB: PASS
+NATIVE_BOOTSTRAP_STACK_OWNED observed: PASS
+CR0.WP observed: PASS
+W^X verification observed: PASS
+EXECUTOR_ENTERED 512MiB: PASS
+EXECUTOR_ENTERED 8GiB: PASS
+TUFF-KERNEL serial CR contamination: none

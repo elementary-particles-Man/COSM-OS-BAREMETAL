@@ -1,0 +1,19 @@
+start:
+git rev-parse HEAD
+6c54f9bde4c47eb87e58006e728e60d2413e5bef
+git branch --show-current
+feature/p0b2-native-bootstrap-stack
+git status --short
+
+git rev-list --left-right --count HEAD...origin/feature/p0b2-native-bootstrap-stack
+0	0
+
+precommit:
+git rev-parse HEAD
+96ee1980144a17cea2c5e3c557c04460e5341b93
+git branch --show-current
+feature/p0b2-native-bootstrap-stack
+git status --short
+?? TUFF-KERNEL/evidence/p0b2/k7-r1/
+git rev-list --left-right --count HEAD...origin/feature/p0b2-native-bootstrap-stack
+0	0
