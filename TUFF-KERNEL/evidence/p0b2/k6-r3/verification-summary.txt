@@ -1,0 +1,21 @@
+K6-R3 PASS
+paging policy: 20/20 PASS
+frame allocator: 3/3 PASS
+native check: PASS
+native release build: PASS
+ELF type: ET_EXEC
+ELF entry: 0x100000
+PT_LOAD count: 3
+W+E PT_LOAD: none
+bootstrap stack: 0x11b000-0x12b000
+bootstrap stack size: 65536 bytes
+bootstrap stack alignment: 4096 bytes
+parent UEFI build: PASS
+QEMU 512MiB: PASS
+QEMU 8GiB: PASS
+extended memory activation on 8GiB: PASS
+NATIVE_BOOTSTRAP_STACK_OWNED observed: PASS
+CR0.WP observed: PASS
+W^X verification observed: PASS
+EXECUTOR_ENTERED observed: PASS
+TUFF-KERNEL serial CR contamination: none

@@ -1,0 +1,11 @@
+start:
+ed4b1400b806dccfbeefab6ac13ec547ce6c3977
+feature/p0b2-native-bootstrap-stack
+?? TUFF-KERNEL/evidence/
+0	0
+
+precommit:
+ed4b1400b806dccfbeefab6ac13ec547ce6c3977
+feature/p0b2-native-bootstrap-stack
+?? TUFF-KERNEL/evidence/
+0	0
