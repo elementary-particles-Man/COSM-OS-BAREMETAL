@@ -11,7 +11,10 @@ use core::arch::x86_64::__cpuid;
 #[path = "paging_policy.rs"]
 mod paging_policy;
 
-use paging_policy::{CACHE_DISABLE, NO_EXECUTE, PRESENT, UNCACHEABLE, WRITABLE};
+use paging_policy::{
+    CACHE_DISABLE, KERNEL_DATA, KERNEL_RODATA, KERNEL_TEXT, NO_EXECUTE, PRESENT, UNCACHEABLE,
+    WRITABLE,
+};
 
 const HUGE_PAGE: u64 = 1 << 7;
 const PHYS_ADDR_MASK: u64 = 0x000f_ffff_ffff_f000;
@@ -19,7 +22,24 @@ const PAGE_SIZE_2MIB: u64 = 2 * 1024 * 1024;
 const IDENTITY_LIMIT: u64 = 1 << 47;
 
 pub const NORMAL_MEMORY: u64 = paging_policy::NORMAL_MEMORY;
-pub const KERNEL_DATA: u64 = NORMAL_MEMORY;
+
+#[cfg(feature = "elf-entry")]
+extern "C" {
+    static __text_start: u8;
+    static __rodata_start: u8;
+    static __data_start: u8;
+}
+
+#[cfg(feature = "elf-entry")]
+#[derive(Clone, Copy)]
+struct NativeKernelLayout {
+    text_start: u64,
+    text_end: u64,
+    rodata_start: u64,
+    rodata_end: u64,
+    data_start: u64,
+    data_end: u64,
+}
 
 pub struct PagingInfo {
     pub mapped_2mib_leaves: u64,
@@ -291,6 +311,137 @@ unsafe fn override_special_range(
     Ok(())
 }
 
+#[cfg(feature = "elf-entry")]
+fn native_kernel_layout(boot_info: &BootInfo) -> Result<NativeKernelLayout, &'static str> {
+    let kernel_start = boot_info.kernel_image_addr;
+    let kernel_end = boot_info
+        .kernel_image_addr
+        .checked_add(boot_info.kernel_image_size)
+        .ok_or("kernel image range overflow")?;
+    let layout = NativeKernelLayout {
+        text_start: unsafe { &__text_start as *const u8 as u64 },
+        text_end: unsafe { &__rodata_start as *const u8 as u64 },
+        rodata_start: unsafe { &__rodata_start as *const u8 as u64 },
+        rodata_end: unsafe { &__data_start as *const u8 as u64 },
+        data_start: unsafe { &__data_start as *const u8 as u64 },
+        data_end: kernel_end,
+    };
+    if layout.text_start != kernel_start {
+        return Err("native linker text start does not match kernel start");
+    }
+    if !(layout.text_start < layout.text_end
+        && layout.text_end == layout.rodata_start
+        && layout.rodata_start < layout.rodata_end
+        && layout.rodata_end == layout.data_start
+        && layout.data_start < layout.data_end)
+    {
+        return Err("native kernel section order is invalid");
+    }
+    if [
+        layout.text_start,
+        layout.text_end,
+        layout.rodata_start,
+        layout.rodata_end,
+        layout.data_start,
+        layout.data_end,
+    ]
+    .iter()
+    .any(|address| address % 4096 != 0)
+    {
+        return Err("native kernel section boundary is not 4KiB aligned");
+    }
+    Ok(layout)
+}
+
+#[cfg(feature = "elf-entry")]
+unsafe fn read_identity_4k_leaf(root: u64, addr: u64) -> Result<u64, &'static str> {
+    let pml4 = (root as *const u64).add(((addr >> 39) & 0x1ff) as usize);
+    let pml4e = *pml4;
+    if pml4e & PRESENT == 0 {
+        return Err("kernel page is not mapped with a 4KiB leaf");
+    }
+    let pdpt = (pml4e & PHYS_ADDR_MASK) as *const u64;
+    let pdpte = *pdpt.add(((addr >> 30) & 0x1ff) as usize);
+    if pdpte & PRESENT == 0 || pdpte & HUGE_PAGE != 0 {
+        return Err("kernel page is not mapped with a 4KiB leaf");
+    }
+    let pd = (pdpte & PHYS_ADDR_MASK) as *const u64;
+    let pde = *pd.add(((addr >> 21) & 0x1ff) as usize);
+    if pde & PRESENT == 0 || pde & HUGE_PAGE != 0 {
+        return Err("kernel page is not mapped with a 4KiB leaf");
+    }
+    let pt = (pde & PHYS_ADDR_MASK) as *const u64;
+    let pte = *pt.add(((addr >> 12) & 0x1ff) as usize);
+    if pte & PRESENT == 0 {
+        return Err("kernel page is not mapped with a 4KiB leaf");
+    }
+    if pte & PHYS_ADDR_MASK != addr {
+        return Err("kernel page is not identity mapped");
+    }
+    Ok(pte)
+}
+
+#[cfg(feature = "elf-entry")]
+unsafe fn verify_native_kernel_wx(
+    root: u64,
+    layout: NativeKernelLayout,
+) -> Result<(u64, u64, u64), &'static str> {
+    let mut text_pages = 0;
+    let mut page = layout.text_start;
+    while page < layout.text_end {
+        let pte = read_identity_4k_leaf(root, page)?;
+        if pte & WRITABLE != 0 || pte & NO_EXECUTE != 0 {
+            return Err("kernel text page is not RX");
+        }
+        if paging_policy::writable_executable(pte) {
+            return Err("writable executable kernel page detected");
+        }
+        text_pages += 1;
+        page += 4096;
+    }
+
+    let mut rodata_pages = 0;
+    page = layout.rodata_start;
+    while page < layout.rodata_end {
+        let pte = read_identity_4k_leaf(root, page)?;
+        if pte & WRITABLE != 0 || pte & NO_EXECUTE == 0 {
+            return Err("kernel rodata page is not read-only NX");
+        }
+        if paging_policy::writable_executable(pte) {
+            return Err("writable executable kernel page detected");
+        }
+        rodata_pages += 1;
+        page += 4096;
+    }
+
+    let mut data_pages = 0;
+    page = layout.data_start;
+    while page < layout.data_end {
+        let pte = read_identity_4k_leaf(root, page)?;
+        if pte & WRITABLE == 0 || pte & NO_EXECUTE == 0 {
+            return Err("kernel data page is not RW NX");
+        }
+        if paging_policy::writable_executable(pte) {
+            return Err("writable executable kernel page detected");
+        }
+        data_pages += 1;
+        page += 4096;
+    }
+    Ok((text_pages, rodata_pages, data_pages))
+}
+
+unsafe fn enable_cr0_write_protect() -> Result<(), &'static str> {
+    let mut cr0: u64;
+    asm!("mov {}, cr0", out(reg) cr0, options(nomem, nostack));
+    cr0 |= 1 << 16;
+    asm!("mov cr0, {}", in(reg) cr0, options(nomem, nostack));
+    asm!("mov {}, cr0", out(reg) cr0, options(nomem, nostack));
+    if cr0 & (1 << 16) == 0 {
+        return Err("CR0.WP failed to latch");
+    }
+    Ok(())
+}
+
 pub unsafe fn init_paging(boot_info: &BootInfo) -> Result<PagingInfo, &'static str> {
     serial_println!("TUFF-COMMANDER [PAG-OPT]: Initializing dynamic sparse Paging...");
     boot_info.validate_abi()?;
@@ -328,6 +479,19 @@ pub unsafe fn init_paging(boot_info: &BootInfo) -> Result<PagingInfo, &'static s
     }
     let kernel_page_start = kernel_start & !4095;
     let kernel_page_end = align_up_4kib(kernel_end)?;
+
+    #[cfg(feature = "elf-entry")]
+    let native_layout = native_kernel_layout(boot_info)?;
+    #[cfg(feature = "elf-entry")]
+    serial_println!(
+        "TUFF-KERNEL: W^X_LAYOUT text=0x{:x}-0x{:x} rodata=0x{:x}-0x{:x} data=0x{:x}-0x{:x}",
+        native_layout.text_start,
+        native_layout.text_end,
+        native_layout.rodata_start,
+        native_layout.rodata_end,
+        native_layout.data_start,
+        native_layout.data_end
+    );
 
     let rsp: u64;
     asm!("mov {}, rsp", out(reg) rsp);
@@ -402,6 +566,43 @@ pub unsafe fn init_paging(boot_info: &BootInfo) -> Result<PagingInfo, &'static s
             &mut highest_mapped,
         )?;
     }
+    #[cfg(feature = "elf-entry")]
+    {
+        override_special_range(
+            pml4_phys,
+            native_layout.text_start,
+            native_layout.text_end,
+            KERNEL_TEXT,
+            "kernel text page is not covered by a mapped descriptor",
+            &mut frame_alloc,
+            &mut pt_frames,
+            &mut mapped_pages,
+            &mut highest_mapped,
+        )?;
+        override_special_range(
+            pml4_phys,
+            native_layout.rodata_start,
+            native_layout.rodata_end,
+            KERNEL_RODATA,
+            "kernel rodata page is not covered by a mapped descriptor",
+            &mut frame_alloc,
+            &mut pt_frames,
+            &mut mapped_pages,
+            &mut highest_mapped,
+        )?;
+        override_special_range(
+            pml4_phys,
+            native_layout.data_start,
+            native_layout.data_end,
+            KERNEL_DATA,
+            "kernel data page is not covered by a mapped descriptor",
+            &mut frame_alloc,
+            &mut pt_frames,
+            &mut mapped_pages,
+            &mut highest_mapped,
+        )?;
+    }
+    #[cfg(not(feature = "elf-entry"))]
     override_special_range(
         pml4_phys,
         kernel_page_start,
@@ -429,6 +630,22 @@ pub unsafe fn init_paging(boot_info: &BootInfo) -> Result<PagingInfo, &'static s
     drop(frame_alloc);
 
     asm!("mov cr3, {}", in(reg) pml4_phys);
+    #[cfg(feature = "elf-entry")]
+    {
+        enable_cr0_write_protect()?;
+        serial_println!("TUFF-KERNEL: CR0_WP_ENABLED");
+        let (text_pages, rodata_pages, data_pages) =
+            verify_native_kernel_wx(pml4_phys, native_layout)?;
+        serial_println!(
+            "TUFF-KERNEL: W^X_PTES_VERIFIED text_pages={} rodata_pages={} data_pages={}",
+            text_pages,
+            rodata_pages,
+            data_pages
+        );
+        serial_println!(
+            "TUFF-KERNEL: W^X_ACTIVE page=4096 text=RX rodata=R+NX data=RW+NX cr0.wp=1."
+        );
+    }
     serial_println!("=> Paging: sparse mixed 2MiB/4KiB identity map active; generic firmware ranges RW+NX; kernel image temporary executable; MMIO/framebuffer NX+uncacheable.");
     Ok(PagingInfo {
         mapped_2mib_leaves: mapped_leaves,

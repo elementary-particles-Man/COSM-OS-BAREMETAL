@@ -44,9 +44,6 @@ impl SerialPort {
 
     pub fn write_str(&self, s: &str) {
         for byte in s.bytes() {
-            if byte == b'\n' {
-                self.write_byte(b'\r');
-            }
             self.write_byte(byte);
         }
     }

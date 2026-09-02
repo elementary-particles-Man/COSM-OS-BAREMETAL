@@ -3,7 +3,8 @@ mod paging_policy;
 
 use paging_policy::{
     generic_mapping_flags, nx_capability_supported, range_covered, ranges_overlap,
-    GenericMemoryType, CACHE_DISABLE, KERNEL_TEXT, NO_EXECUTE, UNCACHEABLE, WRITE_THROUGH,
+    writable_executable, GenericMemoryType, CACHE_DISABLE, KERNEL_DATA, KERNEL_RODATA, KERNEL_TEXT,
+    NO_EXECUTE, UNCACHEABLE, WRITABLE, WRITE_THROUGH,
 };
 use paging_policy::{leaf_size_for, LeafSize, PAGE_SIZE_2MIB};
 
@@ -32,8 +33,28 @@ fn generic_runtime_services_code_is_nx() {
 }
 
 #[test]
-fn kernel_image_leaf_is_executable() {
+fn kernel_text_is_rx() {
     assert_eq!(KERNEL_TEXT & NO_EXECUTE, 0);
+    assert_eq!(KERNEL_TEXT & WRITABLE, 0);
+}
+
+#[test]
+fn kernel_rodata_is_readonly_nx() {
+    assert_eq!(KERNEL_RODATA & WRITABLE, 0);
+    assert_ne!(KERNEL_RODATA & NO_EXECUTE, 0);
+}
+
+#[test]
+fn kernel_data_is_rw_nx() {
+    assert_ne!(KERNEL_DATA & WRITABLE, 0);
+    assert_ne!(KERNEL_DATA & NO_EXECUTE, 0);
+}
+
+#[test]
+fn kernel_policy_has_no_writable_executable_leaf() {
+    assert!(!writable_executable(KERNEL_TEXT));
+    assert!(!writable_executable(KERNEL_RODATA));
+    assert!(!writable_executable(KERNEL_DATA));
 }
 
 #[test]

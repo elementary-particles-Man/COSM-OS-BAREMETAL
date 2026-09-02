@@ -9,6 +9,8 @@ pub const WRITE_THROUGH: u64 = 1 << 3;
 pub const NORMAL_MEMORY: u64 = PRESENT | WRITABLE | NO_EXECUTE;
 pub const UNCACHEABLE: u64 = PRESENT | WRITABLE | CACHE_DISABLE | WRITE_THROUGH | NO_EXECUTE;
 pub const KERNEL_TEXT: u64 = PRESENT;
+pub const KERNEL_RODATA: u64 = PRESENT | NO_EXECUTE;
+pub const KERNEL_DATA: u64 = PRESENT | WRITABLE | NO_EXECUTE;
 pub const PAGE_SIZE_4KIB: u64 = 4096;
 pub const PAGE_SIZE_2MIB: u64 = 2 * 1024 * 1024;
 
@@ -95,4 +97,8 @@ pub fn leaf_size_for(
 
 pub fn nx_capability_supported(max_extended_leaf: u32, feature_edx: u32) -> bool {
     max_extended_leaf >= 0x8000_0001 && feature_edx & (1 << 20) != 0
+}
+
+pub fn writable_executable(flags: u64) -> bool {
+    flags & WRITABLE != 0 && flags & NO_EXECUTE == 0
 }
