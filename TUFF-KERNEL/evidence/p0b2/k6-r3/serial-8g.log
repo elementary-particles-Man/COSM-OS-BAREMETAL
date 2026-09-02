@@ -1,0 +1,66 @@
+[2J[01;01H[=3h[2J[01;01H[2J[01;01H[=3h[2J[01;01H[2J[01;01H[=3h[2J[01;01HBdsDxe: loading Boot0001 "UEFI QEMU HARDDISK QM00001 " from PciRoot(0x0)/Pci(0x1F,0x2)/Sata(0x0,0xFFFF,0x0)
+BdsDxe: starting Boot0001 "UEFI QEMU HARDDISK QM00001 " from PciRoot(0x0)/Pci(0x1F,0x2)/Sata(0x0,0xFFFF,0x0)
+[ INFO]: /tmp/tuff-os-p0b2-k3/tuff-core/src/integrity.rs@174: WITNESS: Attempting to read integrity anchor from LBA 0x800
+[ INFO]: /tmp/tuff-os-p0b2-k3/tuff-core/src/integrity.rs@152: WITNESS: Resolved loaded image block device handle Handle(0x7eb11a98).
+[ INFO]: /tmp/tuff-os-p0b2-k3/tuff-core/src/integrity.rs@183: WITNESS: Successfully read sealed anchor hash from loaded image block device.
+[ WARN]:  src/main.rs@088: TUFFboot: MirrorIntegrity failed to connect storage controller Handle(0x7eb11a98): NOT_FOUND
+[ WARN]:  src/main.rs@128: TUFFboot: MirrorIntegrity loaded image hash mismatch. Trying storage fallback.
+[ INFO]:  src/main.rs@214: TUFFboot: MirrorIntegrity scanning 1 SimpleFileSystem handles for \EFI\BOOT\BOOTX64.EFI.
+[ WARN]:  src/main.rs@150: TUFFboot: MirrorIntegrity VIOLATION! Vessel is compromised.
+[ WARN]:  src/main.rs@299: TUFFboot: MirrorIntegrity VIOLATION! (Development bypass active)
+[ INFO]:  src/main.rs@368: TUFFboot: CSE boot recovery handoff restored.
+[2J[01;01H[0m[36m[40m[ INFO]:  src/main.rs@314: TUFFboot: starting minimal UEFI bootloader.
+[ INFO]:  src/main.rs@317: TUFFboot: selected boot mode Normal
+[ WARN]:  src/main.rs@323: TUFFboot: installer compatibility mode active. Removable-key and PIN checks are bypassed.
+[ WARN]:  src/main.rs@330: TUFFboot: TUFFkey.json was not detected. Proceeding without removable key.
+[ INFO]:  src/main.rs@650: TUFFboot: authentication completed mk=0000 tk=0000 pk=0000
+[ INFO]: src/boot_elf.rs@081: TUFFboot: NATIVE_ELF_PROBE_BEGIN
+[ INFO]: src/boot_elf.rs@083: TUFFboot: NATIVE_ELF_PROBE_LOADED_IMAGE
+[ INFO]: src/boot_elf.rs@086: TUFFboot: NATIVE_ELF_IMAGE_FS_RESOLVED
+[ INFO]: src/boot_elf.rs@102: TUFFboot: NATIVE_ELF_FOUND source=loaded-image
+[ INFO]: src/boot_elf.rs@103: TUFFboot: NATIVE_ELF_FILE_READY bytes=99384
+[ INFO]:  src/main.rs@670: TUFFboot: NATIVE_ELF_SELECTED
+[ INFO]:  src/main.rs@677: TUFFboot: NATIVE_ELF_AUTH_HANDOFF_PUBLISHED
+[ INFO]: src/boot_elf.rs@152: TUFFboot: NATIVE_ELF_PARSED entry=0x100000 segments=3 image_start=0x100000 image_end=0x12b000
+[ INFO]: src/boot_elf.rs@170: TUFFboot: NATIVE_ELF_IMAGE_ALLOC_BEGIN start=0x100000 end=0x12b000 pages=43 max=0x12afff
+[ INFO]: src/boot_elf.rs@180: TUFFboot: NATIVE_ELF_IMAGE_ALLOC_RETURN requested=0x100000 returned=0x100000 pages=43
+[ INFO]: src/boot_elf.rs@205: TUFFboot: NATIVE_ELF_IMAGE_ZERO_BEGIN addr=0x100000 bytes=176128
+[ INFO]: src/boot_elf.rs@211: TUFFboot: NATIVE_ELF_IMAGE_ZERO_OK
+[ INFO]: src/boot_elf.rs@216: TUFFboot: NATIVE_ELF_COPY_BEGIN index=0 src_off=0x1000 dst=0x100000 bytes=59557
+[ INFO]: src/boot_elf.rs@230: TUFFboot: NATIVE_ELF_COPY_OK index=0
+[ INFO]: src/boot_elf.rs@216: TUFFboot: NATIVE_ELF_COPY_BEGIN index=1 src_off=0x10000 dst=0x10f000 bytes=13272
+[ INFO]: src/boot_elf.rs@230: TUFFboot: NATIVE_ELF_COPY_OK index=1
+[ INFO]: src/boot_elf.rs@216: TUFFboot: NATIVE_ELF_COPY_BEGIN index=2 src_off=0x14000 dst=0x113000 bytes=56
+[ INFO]: src/boot_elf.rs@230: TUFFboot: NATIVE_ELF_COPY_OK index=2
+[ INFO]: src/boot_elf.rs@232: TUFFboot: NATIVE_ELF_SEGMENTS_READY
+[ INFO]: src/boot_elf.rs@280: TUFFboot: NATIVE_ELF_GOP_READY addr=0x80000000 size=4096000
+[ INFO]: src/boot_elf.rs@243: TUFFboot: NATIVE_ELF_EBS_BEGIN
+TUFF-KERNEL: NATIVE_BOOTSTRAP_STACK_OWNED bottom=0x11b000 top=0x12b000 rsp=0x12af90 size=65536
+TUFF-KERNEL: native ELF _start accepted BootInfo ABI v1.
+TUFF-KERNEL: Entering canonical kernel runtime...
+TUFF-MEM [FRAME-ALLOC]: Initialization successful.
+=> Bootstrap capacity frames: 512956
+=> Extended capacity frames: 1572551
+=> Total active frames: 512956
+TUFF-COMMANDER [PAG-OPT]: Initializing dynamic sparse Paging...
+TUFF-KERNEL: W^X_LAYOUT text=0x100000-0x10f000 rodata=0x10f000-0x113000 data=0x113000-0x12b000
+TUFF-KERNEL: CR0_WP_ENABLED
+TUFF-KERNEL: W^X_PTES_VERIFIED text_pages=15 rodata_pages=4 data_pages=24
+TUFF-KERNEL: W^X_ACTIVE page=4096 text=RX rodata=R+NX data=RW+NX cr0.wp=1.
+=> Paging: sparse mixed 2MiB/4KiB identity map active; generic firmware ranges RW+NX; kernel image temporary executable; MMIO/framebuffer NX+uncacheable.
+=> Paging leaves: 2MiB=10357, 4KiB=6564, page-table frames=38, highest physical end=0x10000000000
+=> Allocated frames after paging: 38
+=> Free active frames after paging: 512918
+=> Extended activation successful: 1572551 frames added
+=> Total active frames after activation: 2085507
+=> Free active frames after activation: 2085469
+TUFF-MEM [HEAP]: Heap initialized at 0x1780000 (size: 33554432 bytes, 32 MiB)
+=> Allocated frames after heap: 8230
+=> Free active frames after heap: 2077277
+TUFF-COMMANDER [CPU-01]: Feature Detection Result:
+  ISA: MMX:1 SSE:1 SSE2:1 SSE3:1 SSSE3:1 SSE4.1:1 SSE4.2:1 SSE4a:1
+  EXT: AVX:1 AVX2:1 FMA3:1 BMI1:1 BMI2:1 AES:1 SHA:1 AMD-V:1
+  OS:  OSXSAVE:0 XSAVE:1 RDRAND:1 AVX512F:0
+TUFF-KERNEL: Asserting absolute control over CPU (GDT/IDT)...
+TUFF-KERNEL: Sovereign Executive Stable. Releasing Interrupt Seals...
+TUFF-KERNEL: EXECUTOR_ENTERED; interrupts enabled; timer source not yet canonicalized.
