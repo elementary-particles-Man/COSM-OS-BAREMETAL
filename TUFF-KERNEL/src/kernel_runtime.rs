@@ -9,6 +9,26 @@ use tuff_kernel::boot::boot_info::{
 use tuff_kernel::cpu;
 use tuff_kernel::memory::{frame_allocator::FRAME_ALLOCATOR, heap, paging};
 
+extern "C" {
+    static __runtime_stack_bottom: u8;
+    static __runtime_stack_top: u8;
+}
+
+#[inline(never)]
+unsafe fn linker_symbol_address(symbol: *const u8) -> u64 {
+    let mut address = symbol as u64;
+    asm!("/* {0} */", inout(reg) address, options(nomem, nostack));
+    address
+}
+
+fn current_rsp() -> u64 {
+    let rsp: u64;
+    unsafe {
+        asm!("mov {}, rsp", out(reg) rsp, options(nomem, nostack));
+    }
+    rsp
+}
+
 fn fatal_halt(reason: &str) -> ! {
     serial_println!("TUFF-KERNEL: FATAL: {}", reason);
     loop {
@@ -170,6 +190,14 @@ pub fn enter(boot_info: &BootInfo) -> ! {
     let features = cpu::detect();
     cpu::log_features(&features);
 
+    let runtime_stack_bottom =
+        unsafe { linker_symbol_address(&__runtime_stack_bottom as *const u8) };
+    let runtime_stack_top = unsafe { linker_symbol_address(&__runtime_stack_top as *const u8) };
+    let runtime_rsp = current_rsp();
+    if runtime_rsp < runtime_stack_bottom || runtime_rsp >= runtime_stack_top {
+        fatal_halt("kernel runtime RSP is outside the runtime stack");
+    }
+
     serial_println!("TUFF-KERNEL: Asserting absolute control over CPU (GDT/IDT)...");
     let double_fault_ist = match gdt::init() {
         Ok(info) => info,
@@ -196,6 +224,16 @@ pub fn enter(boot_info: &BootInfo) -> ! {
     let mut executor = Executor::new();
 
     serial_println!("TUFF-KERNEL: Sovereign Executive Stable. Releasing Interrupt Seals...");
+    let runtime_rsp = current_rsp();
+    if runtime_rsp < runtime_stack_bottom || runtime_rsp >= runtime_stack_top {
+        fatal_halt("kernel runtime RSP left the runtime stack");
+    }
+    serial_println!(
+        "TUFF-KERNEL: RUNTIME_STACK_PERSISTENT rsp=0x{:x} bottom=0x{:x} top=0x{:x}",
+        runtime_rsp,
+        runtime_stack_bottom,
+        runtime_stack_top
+    );
     x86_64::instructions::interrupts::enable();
     serial_println!(
         "TUFF-KERNEL: EXECUTOR_ENTERED; interrupts enabled; timer source not yet canonicalized."

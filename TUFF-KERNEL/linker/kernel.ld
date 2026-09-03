@@ -68,5 +68,17 @@ SECTIONS {
     __bootstrap_stack_top = .;
 
     . = ALIGN(4096);
+    __runtime_stack_guard_bottom = .;
+    .runtime_stack_guard (NOLOAD) : {
+        . += 0x1000;
+    } :data
+    __runtime_stack_guard_top = .;
+    __runtime_stack_bottom = __runtime_stack_guard_top;
+    .runtime_stack (NOLOAD) : {
+        . += 0x10000;
+    } :data
+    __runtime_stack_top = .;
+
+    . = ALIGN(4096);
     __kernel_end = .;
 }

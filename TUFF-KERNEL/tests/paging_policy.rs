@@ -75,7 +75,7 @@ fn framebuffer_leaf_is_nx_uncacheable() {
     );
 }
 
-fn native_guards() -> [NativeGuardRange; 2] {
+fn native_guards() -> [NativeGuardRange; 3] {
     [
         NativeGuardRange {
             start: 0x11d000,
@@ -87,6 +87,11 @@ fn native_guards() -> [NativeGuardRange; 2] {
             end: 0x122000,
             kind: NativeGuardKind::BootstrapStack,
         },
+        NativeGuardRange {
+            start: 0x123000,
+            end: 0x124000,
+            kind: NativeGuardKind::RuntimeStack,
+        },
     ]
 }
 
@@ -94,7 +99,7 @@ fn native_guards() -> [NativeGuardRange; 2] {
 fn native_data_page_before_guards_is_data() {
     let guards = native_guards();
     assert_eq!(
-        native_data_page_kind(0x113000, 0x113000, 0x124000, &guards),
+        native_data_page_kind(0x113000, 0x113000, 0x125000, &guards),
         Ok(NativeDataPageKind::Data)
     );
 }
@@ -103,7 +108,7 @@ fn native_data_page_before_guards_is_data() {
 fn native_double_fault_guard_page_is_guard() {
     let guards = native_guards();
     assert_eq!(
-        native_data_page_kind(0x11d000, 0x113000, 0x124000, &guards),
+        native_data_page_kind(0x11d000, 0x113000, 0x125000, &guards),
         Ok(NativeDataPageKind::Guard(NativeGuardKind::DoubleFaultIst))
     );
 }
@@ -112,7 +117,7 @@ fn native_double_fault_guard_page_is_guard() {
 fn native_data_page_between_guards_is_data() {
     let guards = native_guards();
     assert_eq!(
-        native_data_page_kind(0x11e000, 0x113000, 0x124000, &guards),
+        native_data_page_kind(0x11e000, 0x113000, 0x125000, &guards),
         Ok(NativeDataPageKind::Data)
     );
 }
@@ -121,8 +126,17 @@ fn native_data_page_between_guards_is_data() {
 fn native_bootstrap_guard_page_is_guard() {
     let guards = native_guards();
     assert_eq!(
-        native_data_page_kind(0x121000, 0x113000, 0x124000, &guards),
+        native_data_page_kind(0x121000, 0x113000, 0x125000, &guards),
         Ok(NativeDataPageKind::Guard(NativeGuardKind::BootstrapStack))
+    );
+}
+
+#[test]
+fn native_runtime_guard_page_is_guard() {
+    let guards = native_guards();
+    assert_eq!(
+        native_data_page_kind(0x123000, 0x113000, 0x125000, &guards),
+        Ok(NativeDataPageKind::Guard(NativeGuardKind::RuntimeStack))
     );
 }
 
@@ -130,7 +144,23 @@ fn native_bootstrap_guard_page_is_guard() {
 fn native_data_page_after_guards_is_data() {
     let guards = native_guards();
     assert_eq!(
-        native_data_page_kind(0x122000, 0x113000, 0x124000, &guards),
+        native_data_page_kind(0x122000, 0x113000, 0x125000, &guards),
+        Ok(NativeDataPageKind::Data)
+    );
+}
+
+#[test]
+fn native_duplicate_runtime_guard_is_rejected() {
+    let mut guards = native_guards();
+    guards[2].kind = NativeGuardKind::BootstrapStack;
+    assert!(native_data_page_kind(0x123000, 0x113000, 0x125000, &guards).is_err());
+}
+
+#[test]
+fn native_three_guard_ranges_are_non_overlapping() {
+    let guards = native_guards();
+    assert_eq!(
+        native_data_page_kind(0x120000, 0x113000, 0x125000, &guards),
         Ok(NativeDataPageKind::Data)
     );
 }
@@ -139,10 +169,10 @@ fn native_data_page_after_guards_is_data() {
 fn native_data_invalid_guard_layout_is_rejected() {
     let mut guards = native_guards();
     guards[0].end += 4096;
-    assert!(native_data_page_kind(0x11d000, 0x113000, 0x124000, &guards).is_err());
+    assert!(native_data_page_kind(0x11d000, 0x113000, 0x125000, &guards).is_err());
     guards = native_guards();
     guards[1].kind = NativeGuardKind::DoubleFaultIst;
-    assert!(native_data_page_kind(0x11d000, 0x113000, 0x124000, &guards).is_err());
+    assert!(native_data_page_kind(0x11d000, 0x113000, 0x125000, &guards).is_err());
 }
 
 #[test]
@@ -150,7 +180,7 @@ fn native_data_overlapping_guards_are_rejected() {
     let mut guards = native_guards();
     guards[1].start = 0x11d000;
     guards[1].end = 0x11e000;
-    assert!(native_data_page_kind(0x11d000, 0x113000, 0x124000, &guards).is_err());
+    assert!(native_data_page_kind(0x11d000, 0x113000, 0x125000, &guards).is_err());
 }
 
 #[test]

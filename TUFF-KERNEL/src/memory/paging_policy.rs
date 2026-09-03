@@ -18,6 +18,7 @@ pub const PAGE_SIZE_2MIB: u64 = 2 * 1024 * 1024;
 pub enum NativeGuardKind {
     BootstrapStack,
     DoubleFaultIst,
+    RuntimeStack,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,11 +49,12 @@ pub fn native_data_page_kind(
     if data_start >= data_end {
         return Err("native data range is invalid");
     }
-    if guards.len() != 2 {
-        return Err("native data requires exactly two guard ranges");
+    if guards.len() != 3 {
+        return Err("native data requires exactly three guard ranges");
     }
     let mut bootstrap = false;
     let mut double_fault = false;
+    let mut runtime = false;
     for guard in guards {
         if guard.start % PAGE_SIZE_4KIB != 0 || guard.end % PAGE_SIZE_4KIB != 0 {
             return Err("native guard boundary is not 4KiB aligned");
@@ -72,10 +74,21 @@ pub fn native_data_page_kind(
                 return Err("duplicate native double-fault guard kind")
             }
             NativeGuardKind::DoubleFaultIst => double_fault = true,
+            NativeGuardKind::RuntimeStack if runtime => {
+                return Err("duplicate native runtime guard kind")
+            }
+            NativeGuardKind::RuntimeStack => runtime = true,
         }
     }
-    if guards[0].start < guards[1].end && guards[1].start < guards[0].end {
-        return Err("native guard ranges overlap");
+    if !bootstrap || !double_fault || !runtime {
+        return Err("native data is missing a guard kind");
+    }
+    for (index, left) in guards.iter().enumerate() {
+        for right in guards.iter().skip(index + 1) {
+            if left.start < right.end && right.start < left.end {
+                return Err("native guard ranges overlap");
+            }
+        }
     }
     if page < data_start || page >= data_end {
         return Err("native data page is outside data range");
