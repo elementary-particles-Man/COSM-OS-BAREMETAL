@@ -83,6 +83,35 @@ fn align_up_4kib(addr: u64) -> Result<u64, &'static str> {
 }
 
 #[cfg(feature = "elf-entry")]
+unsafe fn scrub_bootstrap_stack(layout: NativeKernelLayout) -> Result<(), &'static str> {
+    if layout.stack_top.checked_sub(layout.stack_bottom) != Some(65536) {
+        return Err("native bootstrap stack size is invalid");
+    }
+    let mut address = layout.stack_bottom;
+    while address < layout.stack_top {
+        core::ptr::write_volatile(address as *mut u64, 0);
+        address = address
+            .checked_add(8)
+            .ok_or("native bootstrap stack scrub overflow")?;
+    }
+    address = layout.stack_bottom;
+    while address < layout.stack_top {
+        if core::ptr::read_volatile(address as *const u64) != 0 {
+            return Err("native bootstrap stack scrub verification failed");
+        }
+        address = address
+            .checked_add(8)
+            .ok_or("native bootstrap stack scrub overflow")?;
+    }
+    serial_println!(
+        "TUFF-KERNEL: BOOTSTRAP_STACK_SCRUBBED bottom=0x{:x} top=0x{:x} bytes=65536",
+        layout.stack_bottom,
+        layout.stack_top
+    );
+    Ok(())
+}
+
+#[cfg(feature = "elf-entry")]
 #[inline(never)]
 unsafe fn linker_symbol_address(symbol: *const u8) -> u64 {
     let mut address = symbol as u64;
@@ -549,11 +578,19 @@ unsafe fn verify_native_kernel_wx(
     let mut data_pages = 0;
     page = layout.data_start;
     while page < layout.data_end {
-        if paging_policy::native_data_page_kind(page, layout.data_start, layout.data_end, &guards)?
-            != NativeDataPageKind::Data
-        {
-            page += 4096;
-            continue;
+        match paging_policy::native_data_page_kind(
+            page,
+            layout.data_start,
+            layout.data_end,
+            &guards,
+            layout.stack_bottom,
+            layout.stack_top,
+        )? {
+            NativeDataPageKind::Data => {}
+            NativeDataPageKind::Guard(_) | NativeDataPageKind::RetiredBootstrapStack => {
+                page += 4096;
+                continue;
+            }
         }
         let pte = read_identity_4k_leaf(root, page)?;
         if pte & WRITABLE == 0 || pte & NO_EXECUTE == 0 {
@@ -570,6 +607,19 @@ unsafe fn verify_native_kernel_wx(
         if *guard_pte & PRESENT != 0 {
             return Err("native kernel guard page is present");
         }
+    }
+    let mut page = layout.stack_bottom;
+    let mut retired_pages = 0;
+    while page < layout.stack_top {
+        let retired_pte = read_identity_4k_slot(root, page)?;
+        if *retired_pte & PRESENT != 0 {
+            return Err("retired bootstrap stack page is present");
+        }
+        retired_pages += 1;
+        page += 4096;
+    }
+    if retired_pages != 16 {
+        return Err("retired bootstrap stack page count is invalid");
     }
     Ok((text_pages, rodata_pages, data_pages))
 }
@@ -646,6 +696,7 @@ pub unsafe fn init_paging(boot_info: &BootInfo) -> Result<PagingInfo, &'static s
     if rsp < native_layout.runtime_stack_bottom || rsp >= native_layout.runtime_stack_top {
         return Err("current RSP is not inside the native runtime stack");
     }
+    scrub_bootstrap_stack(native_layout)?;
 
     let framebuffer_range = if boot_info.framebuffer_addr != 0 && boot_info.framebuffer_size != 0 {
         let framebuffer_end = boot_info
@@ -756,12 +807,15 @@ pub unsafe fn init_paging(boot_info: &BootInfo) -> Result<PagingInfo, &'static s
             &mut highest_mapped,
         )?;
         let mut page = native_layout.data_start;
+        let mut retired_bootstrap_pages = 0;
         while page < native_layout.data_end {
             match paging_policy::native_data_page_kind(
                 page,
                 native_layout.data_start,
                 native_layout.data_end,
                 &guards,
+                native_layout.stack_bottom,
+                native_layout.stack_top,
             )? {
                 NativeDataPageKind::Data => map_one_4kib(
                     pml4_phys,
@@ -793,10 +847,34 @@ pub unsafe fn init_paging(boot_info: &BootInfo) -> Result<PagingInfo, &'static s
                         .checked_sub(1)
                         .ok_or("mapped page count underflow")?;
                 }
+                NativeDataPageKind::RetiredBootstrapStack => {
+                    map_one_4kib(
+                        pml4_phys,
+                        page,
+                        KERNEL_DATA,
+                        true,
+                        &mut frame_alloc,
+                        &mut pt_frames,
+                        &mut mapped_pages,
+                        &mut highest_mapped,
+                    )?;
+                    let retired_pte = read_identity_4k_slot(pml4_phys, page)?;
+                    if *retired_pte & PRESENT == 0 || *retired_pte & PHYS_ADDR_MASK != page {
+                        return Err("retired bootstrap stack page is not identity mapped");
+                    }
+                    *retired_pte = 0;
+                    retired_bootstrap_pages += 1;
+                    mapped_pages = mapped_pages
+                        .checked_sub(1)
+                        .ok_or("mapped page count underflow")?;
+                }
             }
             page = page
                 .checked_add(4096)
                 .ok_or("native data range iteration overflow")?;
+        }
+        if retired_bootstrap_pages != 16 {
+            return Err("retired bootstrap stack page count is invalid");
         }
     }
     #[cfg(not(feature = "elf-entry"))]
@@ -859,6 +937,13 @@ pub unsafe fn init_paging(boot_info: &BootInfo) -> Result<PagingInfo, &'static s
             native_layout.runtime_guard_end,
             native_layout.runtime_stack_bottom,
             native_layout.runtime_stack_top
+        );
+        serial_println!(
+            "TUFF-KERNEL: BOOTSTRAP_STACK_RETIRED guard=0x{:x}-0x{:x} stack=0x{:x}-0x{:x} nonpresent_pages=17",
+            native_layout.guard_start,
+            native_layout.guard_end,
+            native_layout.stack_bottom,
+            native_layout.stack_top
         );
         serial_println!(
             "TUFF-KERNEL: W^X_ACTIVE page=4096 text=RX rodata=R+NX data=RW+NX cr0.wp=1."
