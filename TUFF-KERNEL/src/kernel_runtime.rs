@@ -221,6 +221,22 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         pics.write_masks(0xFE, 0xFF);
     }
 
+    let pit_config = match interrupts::init_canonical_timer() {
+        Ok(config) => config,
+        Err(e) => fatal_halt(e),
+    };
+    if pit_config.command != 0x34
+        || pit_config.divisor != 11_932
+        || pit_config.channel_port != 0x40
+        || pit_config.command_port != 0x43
+        || pit_config.target_hz != 100
+    {
+        fatal_halt("canonical PIT configuration does not match the fixed kernel policy");
+    }
+    serial_println!(
+        "TUFF-KERNEL: PIT_TIMER_CANONICALIZED source=8254 channel=0 mode=2 target_hz=100 divisor=11932 irq=0 vector=32"
+    );
+
     let mut executor = Executor::new();
 
     serial_println!("TUFF-KERNEL: Sovereign Executive Stable. Releasing Interrupt Seals...");
@@ -235,8 +251,19 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         runtime_stack_top
     );
     x86_64::instructions::interrupts::enable();
+    let confirmed_ticks = match interrupts::wait_for_canonical_ticks(3) {
+        Ok(ticks) => ticks,
+        Err(e) => fatal_halt(e),
+    };
+    if confirmed_ticks < 3 {
+        fatal_halt("canonical PIT did not reach the required tick count");
+    }
     serial_println!(
-        "TUFF-KERNEL: EXECUTOR_ENTERED; interrupts enabled; timer source not yet canonicalized."
+        "TUFF-KERNEL: PIT_TICKS_CONFIRMED ticks={} minimum=3",
+        confirmed_ticks
+    );
+    serial_println!(
+        "TUFF-KERNEL: EXECUTOR_ENTERED; interrupts enabled; timer source=PIT-CH0-100HZ."
     );
 
     executor.run();

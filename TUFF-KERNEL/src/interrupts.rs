@@ -107,10 +107,54 @@ extern "x86-interrupt" fn double_fault_handler(
 }
 
 use alloc::collections::BTreeMap;
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use core::task::Waker;
 
 pub static TICKS: AtomicU64 = AtomicU64::new(0);
+static TIMER_SOURCE_INITIALIZED: AtomicBool = AtomicBool::new(false);
+
+pub fn init_canonical_timer(
+) -> Result<tuff_kernel::arch::x86_64::pit_policy::PitConfig, &'static str> {
+    if x86_64::instructions::interrupts::are_enabled() {
+        return Err("canonical timer must be initialized with interrupts disabled");
+    }
+    if TIMER_SOURCE_INITIALIZED.load(Ordering::Acquire) {
+        return Err("canonical timer source is already initialized");
+    }
+
+    TICKS.store(0, Ordering::SeqCst);
+    let config = tuff_kernel::arch::x86_64::pit::program_canonical_100hz();
+    TIMER_SOURCE_INITIALIZED.store(true, Ordering::Release);
+    Ok(config)
+}
+
+pub fn timer_source_initialized() -> bool {
+    TIMER_SOURCE_INITIALIZED.load(Ordering::Acquire)
+}
+
+pub fn timer_ticks() -> u64 {
+    TICKS.load(Ordering::Acquire)
+}
+
+pub fn wait_for_canonical_ticks(minimum: u64) -> Result<u64, &'static str> {
+    if minimum == 0 {
+        return Err("canonical timer wait minimum must be non-zero");
+    }
+    if !timer_source_initialized() {
+        return Err("canonical timer source is not initialized");
+    }
+    if !x86_64::instructions::interrupts::are_enabled() {
+        return Err("canonical timer wait requires interrupts enabled");
+    }
+
+    loop {
+        let ticks = timer_ticks();
+        if ticks >= minimum {
+            return Ok(ticks);
+        }
+        x86_64::instructions::hlt();
+    }
+}
 
 // Use a Mutex-protected BTreeMap for the sleep queue.
 // BTreeMap is used to efficiently find tasks by tick.
@@ -156,7 +200,7 @@ extern "x86-interrupt" fn timer_interrupt_handler(_stack_frame: InterruptStackFr
         }
     }
 
-    TICKS.fetch_add(1, Ordering::Relaxed);
+    TICKS.fetch_add(1, Ordering::AcqRel);
 
     if ENABLE_TIMER_SIMD_SAVE {
         unsafe {
