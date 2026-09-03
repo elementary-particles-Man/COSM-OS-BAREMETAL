@@ -1,0 +1,38 @@
+K8-R1 PASS
+repair commit needed: no
+PIT source: 8254
+PIT channel: 0
+PIT mode: 2
+PIT target: 100 Hz
+PIT divisor: 11932
+PIT divisor bytes: 0x9c 0x2e
+IRQ: 0
+vector: 32
+PIC masks: master=0xFE slave=0xFF
+
+QEMU 512MiB: PASS
+PIT confirmed ticks: 3
+bootstrap scrub: PASS bottom=0x121000 top=0x131000 bytes=65536
+bootstrap retired non-present pages: 17
+runtime stack: 0x132000-0x142000
+runtime RSP: 0x141f50 entry, 0x141d10 persistent
+double-fault IST: 0x11b000-0x120000 top=0x120000
+post-EBS reclaim: total=10004 under4g=10004 above4g=0
+W^X: PASS
+CR0.WP: PASS
+EXECUTOR_ENTERED: PASS
+TUFF-KERNEL serial CR contamination: none
+
+QEMU 8GiB: PASS
+PIT confirmed ticks: 3
+bootstrap scrub: PASS bottom=0x121000 top=0x131000 bytes=65536
+bootstrap retired non-present pages: 17
+runtime stack: 0x132000-0x142000
+runtime RSP: 0x141f50 entry, 0x141d10 persistent
+double-fault IST: 0x11b000-0x120000 top=0x120000
+post-EBS reclaim: total=10004 under4g=9691 above4g=313
+extended activation: PASS, 1572864 frames added
+W^X: PASS
+CR0.WP: PASS
+EXECUTOR_ENTERED: PASS
+TUFF-KERNEL serial CR contamination: none

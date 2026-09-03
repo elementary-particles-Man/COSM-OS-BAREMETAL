@@ -1,0 +1,108 @@
+warning: constant `BOOT_MEMORY_TYPE_RESERVED` is never used
+  --> tests/../src/boot/boot_info.rs:15:11
+   |
+15 | pub const BOOT_MEMORY_TYPE_RESERVED: u32 = 0;
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: constant `BOOT_MEMORY_TYPE_LOADER_CODE` is never used
+  --> tests/../src/boot/boot_info.rs:16:11
+   |
+16 | pub const BOOT_MEMORY_TYPE_LOADER_CODE: u32 = 1;
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `BOOT_MEMORY_TYPE_LOADER_DATA` is never used
+  --> tests/../src/boot/boot_info.rs:17:11
+   |
+17 | pub const BOOT_MEMORY_TYPE_LOADER_DATA: u32 = 2;
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `BOOT_MEMORY_TYPE_BOOT_SERVICES_CODE` is never used
+  --> tests/../src/boot/boot_info.rs:18:11
+   |
+18 | pub const BOOT_MEMORY_TYPE_BOOT_SERVICES_CODE: u32 = 3;
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `BOOT_MEMORY_TYPE_BOOT_SERVICES_DATA` is never used
+  --> tests/../src/boot/boot_info.rs:19:11
+   |
+19 | pub const BOOT_MEMORY_TYPE_BOOT_SERVICES_DATA: u32 = 4;
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `BOOT_MEMORY_TYPE_RUNTIME_SERVICES_CODE` is never used
+  --> tests/../src/boot/boot_info.rs:20:11
+   |
+20 | pub const BOOT_MEMORY_TYPE_RUNTIME_SERVICES_CODE: u32 = 5;
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `BOOT_MEMORY_TYPE_RUNTIME_SERVICES_DATA` is never used
+  --> tests/../src/boot/boot_info.rs:21:11
+   |
+21 | pub const BOOT_MEMORY_TYPE_RUNTIME_SERVICES_DATA: u32 = 6;
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `BOOT_MEMORY_TYPE_UNUSABLE` is never used
+  --> tests/../src/boot/boot_info.rs:23:11
+   |
+23 | pub const BOOT_MEMORY_TYPE_UNUSABLE: u32 = 8;
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `BOOT_MEMORY_TYPE_ACPI_RECLAIM` is never used
+  --> tests/../src/boot/boot_info.rs:24:11
+   |
+24 | pub const BOOT_MEMORY_TYPE_ACPI_RECLAIM: u32 = 9;
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `BOOT_MEMORY_TYPE_ACPI_NON_VOLATILE` is never used
+  --> tests/../src/boot/boot_info.rs:25:11
+   |
+25 | pub const BOOT_MEMORY_TYPE_ACPI_NON_VOLATILE: u32 = 10;
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `BOOT_MEMORY_TYPE_MMIO` is never used
+  --> tests/../src/boot/boot_info.rs:26:11
+   |
+26 | pub const BOOT_MEMORY_TYPE_MMIO: u32 = 11;
+   |           ^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `BOOT_MEMORY_TYPE_MMIO_PORT_SPACE` is never used
+  --> tests/../src/boot/boot_info.rs:27:11
+   |
+27 | pub const BOOT_MEMORY_TYPE_MMIO_PORT_SPACE: u32 = 12;
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `BOOT_MEMORY_TYPE_PAL_CODE` is never used
+  --> tests/../src/boot/boot_info.rs:28:11
+   |
+28 | pub const BOOT_MEMORY_TYPE_PAL_CODE: u32 = 13;
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `BOOT_MEMORY_TYPE_PERSISTENT_MEMORY` is never used
+  --> tests/../src/boot/boot_info.rs:29:11
+   |
+29 | pub const BOOT_MEMORY_TYPE_PERSISTENT_MEMORY: u32 = 14;
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `MAX_BOOT_MEMORY_DESCRIPTORS` is never used
+  --> tests/../src/boot/boot_info.rs:38:11
+   |
+38 | pub const MAX_BOOT_MEMORY_DESCRIPTORS: u64 = 1024;
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: 15 warnings emitted
+
+
+running 9 tests
+test boot_info_new_initializes_v1_header ... ok
+test boot_info_v1_size_and_alignment_are_frozen ... ok
+test boot_info_v1_offsets_are_frozen ... ok
+test boot_info_validate_rejects_bad_magic_version_and_size ... ok
+test boot_memory_descriptor_v1_layout_is_frozen ... ok
+test boot_memory_descriptor_v1_reserved_zero_is_canonical ... ok
+test handoff_flag_accessors_require_exact_bits ... ok
+test boot_info_validate_accepts_new ... ok
+test boot_info_validate_rejects_bad_descriptor_size_and_format ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
