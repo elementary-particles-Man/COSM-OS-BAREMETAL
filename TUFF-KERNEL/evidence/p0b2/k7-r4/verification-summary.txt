@@ -1,0 +1,57 @@
+K7-R4 PASS
+implementation commit: fd41db2bea125efb8c7037f70d6ddcae62dcb763
+frame allocator: 8/8 PASS
+paging policy: 30/30 PASS
+BootInfo ABI: 9/9 PASS
+native check: PASS
+native release build: PASS
+parent UEFI build: PASS
+ELF type: ET_EXEC
+ELF entry: 0x100000
+PT_LOAD count: 3
+W+E PT_LOAD: none
+
+QEMU 512MiB: PASS
+bootstrap guard: 0x11f000-0x120000
+bootstrap stack: 0x120000-0x130000
+bootstrap RSP: 0x12ff40
+runtime guard: 0x130000-0x131000
+runtime stack: 0x131000-0x141000
+runtime-entry RSP: 0x140f50
+persistent runtime RSP: 0x140d20
+double-fault IST guard: 0x119000-0x11a000
+double-fault IST stack: 0x11a000-0x11f000
+double-fault IST top: 0x11f000
+post-EBS reclaim: total=10004 under4g=10004 above4g=0
+NATIVE_BOOTSTRAP_STACK_OWNED: PASS
+NATIVE_RUNTIME_STACK_OWNED: PASS
+CR0.WP observed: PASS
+W^X verification observed: PASS
+all three guards active: PASS
+DOUBLE_FAULT_IST_OWNED: PASS
+RUNTIME_STACK_PERSISTENT: PASS
+EXECUTOR_ENTERED: PASS
+TUFF-KERNEL serial CR contamination: none
+
+QEMU 8GiB: PASS
+bootstrap guard: 0x11f000-0x120000
+bootstrap stack: 0x120000-0x130000
+bootstrap RSP: 0x12ff40
+runtime guard: 0x130000-0x131000
+runtime stack: 0x131000-0x141000
+runtime-entry RSP: 0x140f50
+persistent runtime RSP: 0x140d20
+double-fault IST guard: 0x119000-0x11a000
+double-fault IST stack: 0x11a000-0x11f000
+double-fault IST top: 0x11f000
+post-EBS reclaim: total=10004 under4g=9691 above4g=313
+extended activation: PASS
+NATIVE_BOOTSTRAP_STACK_OWNED: PASS
+NATIVE_RUNTIME_STACK_OWNED: PASS
+CR0.WP observed: PASS
+W^X verification observed: PASS
+all three guards active: PASS
+DOUBLE_FAULT_IST_OWNED: PASS
+RUNTIME_STACK_PERSISTENT: PASS
+EXECUTOR_ENTERED: PASS
+TUFF-KERNEL serial CR contamination: none
