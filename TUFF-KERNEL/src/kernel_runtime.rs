@@ -1,7 +1,13 @@
 use crate::gdt;
 use crate::interrupts;
-use crate::task::{executor::Executor, timer::sleep_ticks, Task};
+use crate::task::{
+    executor::Executor,
+    timer::{sleep_ticks, sleep_until},
+    timer_policy::deadline_from,
+    Task,
+};
 use core::arch::asm;
+use core::sync::atomic::{AtomicU64, Ordering};
 use tuff_kernel::boot::boot_info::{
     BootInfo, BootMemoryDescriptorV1, BOOT_HANDOFF_REQUIRED_FLAGS, BOOT_MEMORY_DESCRIPTOR_V1_SIZE,
     MAX_BOOT_MEMORY_DESCRIPTORS,
@@ -58,6 +64,52 @@ async fn timer_sleep_probe() {
         observed_tick,
         deadline_tick
     );
+}
+
+static MULTISLEEP_WAKE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+async fn multisleep_probe(
+    id: &'static str,
+    deadline_tick: u64,
+    delta_ticks: u64,
+    expected_sequence: u64,
+    is_late: bool,
+) {
+    let sleep = match sleep_until(deadline_tick) {
+        Ok(sleep) => sleep,
+        Err(e) => fatal_halt(e),
+    };
+    serial_println!(
+        "TUFF-KERNEL: MULTISLEEP_ARMED id={} deadline_tick={} delta_ticks={} expected_sequence={}",
+        id,
+        deadline_tick,
+        delta_ticks,
+        expected_sequence
+    );
+    sleep.await;
+    let observed_tick = interrupts::timer_ticks();
+    if observed_tick < deadline_tick {
+        fatal_halt("multi-sleep resumed before its deadline");
+    }
+    let sequence = MULTISLEEP_WAKE_SEQUENCE.fetch_add(1, Ordering::AcqRel) + 1;
+    if sequence != expected_sequence {
+        fatal_halt("multi-sleep wake order mismatch");
+    }
+    if is_late && MULTISLEEP_WAKE_SEQUENCE.load(Ordering::Acquire) != 4 {
+        fatal_halt("multi-sleep wake count mismatch");
+    }
+    serial_println!(
+        "TUFF-KERNEL: MULTISLEEP_WOKE id={} observed_tick={} deadline_tick={} sequence={}",
+        id,
+        observed_tick,
+        deadline_tick,
+        sequence
+    );
+    if is_late {
+        serial_println!(
+            "TUFF-KERNEL: MULTISLEEP_COMPLETE wake_count=4 order=early,same_a,same_b,late"
+        );
+    }
 }
 
 pub fn enter(boot_info: &BootInfo) -> ! {
@@ -289,6 +341,37 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         "TUFF-KERNEL: PIT_TICKS_CONFIRMED ticks={} minimum=3",
         confirmed_ticks
     );
+    let base_tick = interrupts::timer_ticks();
+    MULTISLEEP_WAKE_SEQUENCE.store(0, Ordering::Release);
+    serial_println!("TUFF-KERNEL: MULTISLEEP_BASE base_tick={}", base_tick);
+    let early = match deadline_from(base_tick, 10) {
+        Ok(deadline) => deadline,
+        Err(e) => fatal_halt(e),
+    };
+    let same_a = match deadline_from(base_tick, 20) {
+        Ok(deadline) => deadline,
+        Err(e) => fatal_halt(e),
+    };
+    let same_b = match deadline_from(base_tick, 20) {
+        Ok(deadline) => deadline,
+        Err(e) => fatal_halt(e),
+    };
+    let late = match deadline_from(base_tick, 30) {
+        Ok(deadline) => deadline,
+        Err(e) => fatal_halt(e),
+    };
+    for (id, deadline, delta, sequence, is_late) in [
+        ("early", early, 10, 1, false),
+        ("same_a", same_a, 20, 2, false),
+        ("same_b", same_b, 20, 3, false),
+        ("late", late, 30, 4, true),
+    ] {
+        if let Err(e) = executor.spawn(Task::new(multisleep_probe(
+            id, deadline, delta, sequence, is_late,
+        ))) {
+            fatal_halt(e);
+        }
+    }
     serial_println!(
         "TUFF-KERNEL: EXECUTOR_ENTERED; interrupts enabled; timer source=PIT-CH0-100HZ."
     );

@@ -106,9 +106,7 @@ extern "x86-interrupt" fn double_fault_handler(
     }
 }
 
-use alloc::collections::BTreeMap;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use core::task::Waker;
 
 static TICKS: AtomicU64 = AtomicU64::new(0);
 static TIMER_SOURCE_INITIALIZED: AtomicBool = AtomicBool::new(false);
@@ -153,40 +151,6 @@ pub fn wait_for_canonical_ticks(minimum: u64) -> Result<u64, &'static str> {
             return Ok(ticks);
         }
         x86_64::instructions::hlt();
-    }
-}
-
-// Use a Mutex-protected BTreeMap for the sleep queue.
-// BTreeMap is used to efficiently find tasks by tick.
-// Key: target_tick, Value: List of wakers to wake.
-static SLEEP_QUEUE: Mutex<BTreeMap<u64, alloc::vec::Vec<Waker>>> = Mutex::new(BTreeMap::new());
-
-pub(crate) fn add_sleep_waker(target_tick: u64, waker: Waker) {
-    let mut queue = SLEEP_QUEUE.lock();
-    queue
-        .entry(target_tick)
-        .or_insert_with(alloc::vec::Vec::new)
-        .push(waker);
-}
-
-pub(crate) fn wake_due_tasks(current_tick: u64) {
-    let due_wakers = {
-        let mut queue = SLEEP_QUEUE.lock();
-        let mut due_wakers = alloc::vec::Vec::new();
-        while let Some(&tick) = queue.keys().next() {
-            if tick <= current_tick {
-                if let Some(wakers) = queue.remove(&tick) {
-                    due_wakers.extend(wakers);
-                }
-            } else {
-                break;
-            }
-        }
-        due_wakers
-    };
-
-    for waker in due_wakers {
-        waker.wake();
     }
 }
 

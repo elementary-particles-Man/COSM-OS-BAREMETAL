@@ -21,6 +21,16 @@ pub fn sleep_ticks(delta_ticks: u64) -> Result<Sleep, &'static str> {
     })
 }
 
+pub fn sleep_until(deadline_tick: u64) -> Result<Sleep, &'static str> {
+    if !interrupts::timer_source_initialized() {
+        return Err("canonical timer source is not initialized");
+    }
+    Ok(Sleep {
+        deadline_tick,
+        registered: false,
+    })
+}
+
 impl Sleep {
     pub fn deadline_tick(&self) -> u64 {
         self.deadline_tick
@@ -37,7 +47,7 @@ impl Future for Sleep {
         }
 
         if !self.registered {
-            interrupts::add_sleep_waker(self.deadline_tick, cx.waker().clone());
+            super::timer_queue::register(self.deadline_tick, cx.waker().clone());
             self.registered = true;
         }
         Poll::Pending

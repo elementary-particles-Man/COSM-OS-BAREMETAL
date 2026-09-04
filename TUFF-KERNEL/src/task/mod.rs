@@ -6,6 +6,7 @@ use core::{future::Future, pin::Pin};
 pub mod executor;
 pub mod timer;
 pub mod timer_policy;
+pub(crate) mod timer_queue;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct TaskId(u64);
