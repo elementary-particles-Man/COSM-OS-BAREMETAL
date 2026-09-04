@@ -1,0 +1,32 @@
+K8-R3 PASS
+512MiB: MULTISLEEP_BASE base_tick=3
+512MiB: TIMER_SLEEP_ARMED start_tick=3 deadline_tick=8 delta_ticks=5
+512MiB: TIMER_SLEEP_WOKE observed_tick=8 deadline_tick=8 delta_ticks=5
+512MiB: K8-R2 single-sleep deadline=start+5 PASS observed>=deadline PASS
+512MiB: MULTISLEEP_ARMED early=13 same_a=23 same_b=23 late=33
+512MiB: MULTISLEEP_WOKE early observed=13 deadline=13 sequence=1
+512MiB: MULTISLEEP_WOKE same_a observed=23 deadline=23 sequence=2
+512MiB: MULTISLEEP_WOKE same_b observed=23 deadline=23 sequence=3
+512MiB: MULTISLEEP_WOKE late observed=33 deadline=33 sequence=4
+512MiB: same_a/same_b identical-deadline FIFO PASS
+512MiB: MULTISLEEP_COMPLETE wake_count=4 order=early,same_a,same_b,late PASS
+8GiB: MULTISLEEP_BASE base_tick=3
+8GiB: TIMER_SLEEP_ARMED start_tick=3 deadline_tick=8 delta_ticks=5
+8GiB: TIMER_SLEEP_WOKE observed_tick=8 deadline_tick=8 delta_ticks=5
+8GiB: K8-R2 single-sleep deadline=start+5 PASS observed>=deadline PASS
+8GiB: MULTISLEEP_ARMED early=13 same_a=23 same_b=23 late=33
+8GiB: MULTISLEEP_WOKE early observed=13 deadline=13 sequence=1
+8GiB: MULTISLEEP_WOKE same_a observed=23 deadline=23 sequence=2
+8GiB: MULTISLEEP_WOKE same_b observed=23 deadline=23 sequence=3
+8GiB: MULTISLEEP_WOKE late observed=33 deadline=33 sequence=4
+8GiB: same_a/same_b identical-deadline FIFO PASS
+8GiB: MULTISLEEP_COMPLETE wake_count=4 order=early,same_a,same_b,late PASS
+PIT: source=8254 channel=0 mode=2 target_hz=100 divisor=11932 irq=0 vector=32
+512MiB reclaim: total=10004 under4g=10004 above4g=0
+8GiB reclaim: total=10004 under4g=9691 above4g=313
+8GiB extended activation: 1572864 frames added
+runtime stack: 0x134000-0x144000; persistent RSP=0x143d00
+ double-fault IST: 0x11d000-0x122000; ist_top=0x122000
+bootstrap retirement: nonpresent_pages=17
+CR0.WP=1; W^X verified; PT_LOAD=3; EXECUTOR_ENTERED=512MiB/8GiB PASS
+TUFF-KERNEL serial CR contamination: none
