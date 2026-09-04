@@ -1,0 +1,17 @@
+K8-R2 PASS
+PIT source: 8254 channel=0 mode=2 target_hz=100 divisor=11932 irq=0 vector=32
+Sleep delta: 5 canonical ticks
+512MiB: TIMER_SLEEP_ARMED start_tick=3 deadline_tick=8 delta_ticks=5
+512MiB: TIMER_SLEEP_WOKE observed_tick=8 deadline_tick=8 delta_ticks=5
+512MiB: deadline=start+5 PASS; observed>=deadline PASS
+8GiB: TIMER_SLEEP_ARMED start_tick=3 deadline_tick=8 delta_ticks=5
+8GiB: TIMER_SLEEP_WOKE observed_tick=8 deadline_tick=8 delta_ticks=5
+8GiB: deadline=start+5 PASS; observed>=deadline PASS
+K7/K8 invariants: bootstrap retirement nonpresent_pages=17; CR0.WP=1; W^X verified; runtime stack persistent; double-fault IST owned
+512MiB reclaim: total=10004 under4g=10004 above4g=0
+8GiB reclaim: total=10004 under4g=9691 above4g=313
+512MiB extended activation: 0 frames added
+8GiB extended activation: 1572864 frames added
+512MiB EXECUTOR_ENTERED: PASS
+8GiB EXECUTOR_ENTERED: PASS
+TUFF-KERNEL serial CR contamination: none
