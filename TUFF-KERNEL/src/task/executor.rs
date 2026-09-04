@@ -74,7 +74,7 @@ impl Executor {
 
     pub fn run(&mut self) -> ! {
         loop {
-            let current_tick = crate::interrupts::TICKS.load(core::sync::atomic::Ordering::Relaxed);
+            let current_tick = crate::interrupts::timer_ticks();
             crate::interrupts::wake_due_tasks(current_tick);
             self.run_ready_tasks();
             self.sleep_if_idle();

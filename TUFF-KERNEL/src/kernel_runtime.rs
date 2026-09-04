@@ -1,6 +1,6 @@
 use crate::gdt;
 use crate::interrupts;
-use crate::task::executor::Executor;
+use crate::task::{executor::Executor, timer::sleep_ticks, Task};
 use core::arch::asm;
 use tuff_kernel::boot::boot_info::{
     BootInfo, BootMemoryDescriptorV1, BOOT_HANDOFF_REQUIRED_FLAGS, BOOT_MEMORY_DESCRIPTOR_V1_SIZE,
@@ -34,6 +34,30 @@ fn fatal_halt(reason: &str) -> ! {
     loop {
         unsafe { asm!("cli; hlt", options(nomem, nostack)) }
     }
+}
+
+async fn timer_sleep_probe() {
+    let start_tick = interrupts::timer_ticks();
+    let sleep = match sleep_ticks(5) {
+        Ok(sleep) => sleep,
+        Err(e) => fatal_halt(e),
+    };
+    let deadline_tick = sleep.deadline_tick();
+    serial_println!(
+        "TUFF-KERNEL: TIMER_SLEEP_ARMED start_tick={} deadline_tick={} delta_ticks=5",
+        start_tick,
+        deadline_tick
+    );
+    sleep.await;
+    let observed_tick = interrupts::timer_ticks();
+    if observed_tick < deadline_tick {
+        fatal_halt("timer sleep resumed before its deadline");
+    }
+    serial_println!(
+        "TUFF-KERNEL: TIMER_SLEEP_WOKE observed_tick={} deadline_tick={} delta_ticks=5",
+        observed_tick,
+        deadline_tick
+    );
 }
 
 pub fn enter(boot_info: &BootInfo) -> ! {
@@ -238,6 +262,9 @@ pub fn enter(boot_info: &BootInfo) -> ! {
     );
 
     let mut executor = Executor::new();
+    if let Err(e) = executor.spawn(Task::new(timer_sleep_probe())) {
+        fatal_halt(e);
+    }
 
     serial_println!("TUFF-KERNEL: Sovereign Executive Stable. Releasing Interrupt Seals...");
     let runtime_rsp = current_rsp();
