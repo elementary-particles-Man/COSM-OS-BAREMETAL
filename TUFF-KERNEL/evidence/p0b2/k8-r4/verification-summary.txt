@@ -1,0 +1,27 @@
+K8-R4 PASS
+executor dispatch epoch: budget=task_queue.len() at epoch entry; self-wake deferred to next epoch
+512MiB: EXECUTOR_FAIRNESS_BASE base_tick=3 deadline_tick=18 delta_ticks=15
+512MiB: EXECUTOR_FAIRNESS_TIMER_WOKE observed_tick=18 deadline_tick=18 spinner_polls=5374515
+512MiB: EXECUTOR_FAIRNESS_SPINNER_EXIT observed_tick=18 polls=5374516
+512MiB: EXECUTOR_FAIRNESS_COMPLETE timer_woke=1 wake_drops=0 PASS
+8GiB: EXECUTOR_FAIRNESS_BASE base_tick=3 deadline_tick=18 delta_ticks=15
+8GiB: EXECUTOR_FAIRNESS_TIMER_WOKE observed_tick=18 deadline_tick=18 spinner_polls=5487816
+8GiB: EXECUTOR_FAIRNESS_SPINNER_EXIT observed_tick=18 polls=5487817
+8GiB: EXECUTOR_FAIRNESS_COMPLETE timer_woke=1 wake_drops=0 PASS
+fairness deadline=base+15: PASS for both runs
+K8-R2 512MiB: TIMER_SLEEP_ARMED start_tick=3 deadline_tick=8; TIMER_SLEEP_WOKE observed_tick=8; deadline=start+5 and observed>=deadline PASS
+K8-R2 8GiB: TIMER_SLEEP_ARMED start_tick=3 deadline_tick=8; TIMER_SLEEP_WOKE observed_tick=8; deadline=start+5 and observed>=deadline PASS
+K8-R3 512MiB: base=3; deadlines early=13 same_a=23 same_b=23 late=33; observed=13,23,23,33; order=early,same_a,same_b,late PASS
+K8-R3 8GiB: base=3; deadlines early=13 same_a=23 same_b=23 late=33; observed=13,23,23,33; order=early,same_a,same_b,late PASS
+same-deadline FIFO: PASS for both runs
+bootstrap retirement: nonpresent_pages=17
+512MiB reclaim: total=10004 under4g=10004 above4g=0
+8GiB reclaim: total=10004 under4g=9691 above4g=313
+8GiB extended activation: 1572864 frames added
+runtime stack: 0x134000-0x144000; persistent RSP=0x143d00
+ double-fault IST: 0x11d000-0x122000; ist_top=0x122000
+PIT: source=8254 channel=0 mode=2 target_hz=100 divisor=11932 irq=0 vector=32
+CR0.WP=1; W^X verified; PT_LOAD=3
+512MiB EXECUTOR_ENTERED: PASS
+8GiB EXECUTOR_ENTERED: PASS
+TUFF-KERNEL serial CR contamination: none
