@@ -44,7 +44,12 @@ impl Executor {
             ..
         } = self;
 
-        while let Some(task_id) = task_queue.pop() {
+        let epoch_budget = task_queue.len();
+        for _ in 0..epoch_budget {
+            let task_id = match task_queue.pop() {
+                Some(task_id) => task_id,
+                None => break,
+            };
             let task = match tasks.get_mut(&task_id) {
                 Some(task) => task,
                 None => continue,

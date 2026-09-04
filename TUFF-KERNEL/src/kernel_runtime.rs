@@ -6,8 +6,11 @@ use crate::task::{
     timer_policy::deadline_from,
     Task,
 };
+use alloc::sync::Arc;
 use core::arch::asm;
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use core::task::{Context, Poll};
+use core::{future::Future, pin::Pin};
 use tuff_kernel::boot::boot_info::{
     BootInfo, BootMemoryDescriptorV1, BOOT_HANDOFF_REQUIRED_FLAGS, BOOT_MEMORY_DESCRIPTOR_V1_SIZE,
     MAX_BOOT_MEMORY_DESCRIPTORS,
@@ -110,6 +113,64 @@ async fn multisleep_probe(
             "TUFF-KERNEL: MULTISLEEP_COMPLETE wake_count=4 order=early,same_a,same_b,late"
         );
     }
+}
+
+static EXECUTOR_FAIRNESS_TIMER_WOKE: AtomicBool = AtomicBool::new(false);
+static EXECUTOR_FAIRNESS_SPINNER_POLLS: AtomicU64 = AtomicU64::new(0);
+
+struct ExecutorFairnessSpinner;
+
+impl Future for ExecutorFairnessSpinner {
+    type Output = ();
+
+    fn poll(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Self::Output> {
+        let polls = EXECUTOR_FAIRNESS_SPINNER_POLLS.fetch_add(1, Ordering::AcqRel) + 1;
+        if !EXECUTOR_FAIRNESS_TIMER_WOKE.load(Ordering::Acquire) {
+            _cx.waker().wake_by_ref();
+            return Poll::Pending;
+        }
+        let observed_tick = interrupts::timer_ticks();
+        if polls <= 1 {
+            fatal_halt("executor fairness spinner did not self-wake");
+        }
+        serial_println!(
+            "TUFF-KERNEL: EXECUTOR_FAIRNESS_SPINNER_EXIT observed_tick={} polls={}",
+            observed_tick,
+            polls
+        );
+        serial_println!("TUFF-KERNEL: EXECUTOR_FAIRNESS_COMPLETE timer_woke=1 wake_drops=0");
+        Poll::Ready(())
+    }
+}
+
+async fn executor_fairness_timer_probe(deadline_tick: u64, wake_drops: Arc<AtomicU64>) {
+    let sleep = match sleep_until(deadline_tick) {
+        Ok(sleep) => sleep,
+        Err(e) => fatal_halt(e),
+    };
+    serial_println!(
+        "TUFF-KERNEL: EXECUTOR_FAIRNESS_TIMER_ARMED deadline_tick={} delta_ticks=15",
+        deadline_tick
+    );
+    sleep.await;
+    let observed_tick = interrupts::timer_ticks();
+    if observed_tick < deadline_tick {
+        fatal_halt("executor fairness timer woke before its deadline");
+    }
+    let spinner_polls = EXECUTOR_FAIRNESS_SPINNER_POLLS.load(Ordering::Acquire);
+    if spinner_polls == 0 {
+        fatal_halt("executor fairness spinner was never polled");
+    }
+    if wake_drops.load(Ordering::Acquire) != 0 {
+        fatal_halt("executor fairness wake queue dropped a wake");
+    }
+    EXECUTOR_FAIRNESS_TIMER_WOKE.store(true, Ordering::Release);
+    serial_println!(
+        "TUFF-KERNEL: EXECUTOR_FAIRNESS_TIMER_WOKE observed_tick={} deadline_tick={} spinner_polls={}",
+        observed_tick,
+        deadline_tick,
+        spinner_polls
+    );
 }
 
 pub fn enter(boot_info: &BootInfo) -> ! {
@@ -371,6 +432,27 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         ))) {
             fatal_halt(e);
         }
+    }
+    let fairness_base_tick = interrupts::timer_ticks();
+    let fairness_deadline = match deadline_from(fairness_base_tick, 15) {
+        Ok(deadline) => deadline,
+        Err(e) => fatal_halt(e),
+    };
+    EXECUTOR_FAIRNESS_TIMER_WOKE.store(false, Ordering::Release);
+    EXECUTOR_FAIRNESS_SPINNER_POLLS.store(0, Ordering::Release);
+    serial_println!(
+        "TUFF-KERNEL: EXECUTOR_FAIRNESS_BASE base_tick={} deadline_tick={} delta_ticks=15",
+        fairness_base_tick,
+        fairness_deadline
+    );
+    if let Err(e) = executor.spawn(Task::new(ExecutorFairnessSpinner)) {
+        fatal_halt(e);
+    }
+    if let Err(e) = executor.spawn(Task::new(executor_fairness_timer_probe(
+        fairness_deadline,
+        executor.wake_drops.clone(),
+    ))) {
+        fatal_halt(e);
     }
     serial_println!(
         "TUFF-KERNEL: EXECUTOR_ENTERED; interrupts enabled; timer source=PIT-CH0-100HZ."
