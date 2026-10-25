@@ -5,7 +5,6 @@ use core::sync::atomic::{fence, Ordering};
 
 const VENDOR: u16 = 0x1AF4;
 const DEVICE: u16 = 0x1001;
-const QUEUE_SIZE: u16 = 8;
 const VIRTIO_BLK_T_IN: u32 = 0;
 const VIRTIO_BLK_T_OUT: u32 = 1;
 const VIRTIO_BLK_T_FLUSH: u32 = 4;
@@ -13,8 +12,6 @@ const VIRTIO_BLK_S_OK: u8 = 0;
 const STATUS_ACK: u8 = 1;
 const STATUS_DRIVER: u8 = 2;
 const STATUS_DRIVER_OK: u8 = 4;
-const STATUS_FEATURES_OK: u8 = 8;
-const STATUS_FAILED: u8 = 128;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -31,6 +28,9 @@ pub struct VirtioBlkPci {
     io_base: u16,
     sectors: u64,
     queue_ptr: *mut u8,
+    queue_size: u16,
+    next_avail: u16,
+    last_used: u16,
 }
 
 impl VirtioBlkPci {
@@ -47,12 +47,18 @@ impl VirtioBlkPci {
         let io_base = (bar & 0xFFFC) as u16;
         let command = pcie::config_read(bus, slot, 4) | 0x5;
         pcie::config_write(bus, slot, 4, command);
+        if pcie::config_read(bus, slot, 4) & 0x5 != 0x5 {
+            return Err("VirtIO PCI I/O or bus-master enable failed");
+        }
         let mut device = Self {
             bus,
             slot,
             io_base,
             sectors: 0,
             queue_ptr: core::ptr::null_mut(),
+            queue_size: 0,
+            next_avail: 0,
+            last_used: 0,
         };
         Ok(device.initialize()?)
     }
@@ -63,36 +69,44 @@ impl VirtioBlkPci {
         out8(self.io_base + 0x12, STATUS_ACK | STATUS_DRIVER);
         let device_features = in32(self.io_base);
         let wanted = device_features & (1 << 9);
-        out32(self.io_base + 4, wanted);
-        out8(
-            self.io_base + 0x12,
-            STATUS_ACK | STATUS_DRIVER | STATUS_FEATURES_OK,
-        );
-        if in8(self.io_base + 0x12) & STATUS_FEATURES_OK == 0 {
-            return Err("VirtIO feature negotiation failed");
+        if wanted == 0 {
+            return Err("VirtIO FLUSH feature is unavailable");
         }
+        out32(self.io_base + 4, wanted);
+        serial_println!(
+            "TUFF-STORAGE [VIRTIO]: BAR=0x{:x} HOST-FEATURES=0x{:x} GUEST-FEATURES=0x{:x}",
+            self.io_base,
+            device_features,
+            wanted
+        );
         let capacity =
             (in32(self.io_base + 0x14) as u64) | ((in32(self.io_base + 0x18) as u64) << 32);
         if capacity < 8192 {
             return Err("VirtIO probe disk is too small");
         }
+        out16(self.io_base + 0x0E, 0);
+        let queue_size = in16(self.io_base + 0x0C);
+        if queue_size == 0 {
+            return Err("VirtIO queue is unavailable");
+        }
+        let layout = VirtQueueLayout::for_queue(queue_size)?;
         let queue_phys = crate::memory::frame_allocator::FRAME_ALLOCATOR
             .lock()
-            .allocate_contiguous(2)
+            .allocate_contiguous(layout.frames() + 1)
             .ok_or("VirtIO DMA queue allocation failed")?;
         if queue_phys >= 0x1_0000_0000 {
             return Err("VirtIO DMA queue is above 4GiB");
         }
         let queue_ptr = queue_phys as *mut u8;
-        core::ptr::write_bytes(queue_ptr, 0, 8192);
-        out16(self.io_base + 0x0E, 0);
-        if in16(self.io_base + 0x0C) < QUEUE_SIZE {
-            return Err("VirtIO queue is too small");
-        }
+        core::ptr::write_bytes(queue_ptr, 0, (layout.total_bytes + 4096) as usize);
         out32(self.io_base + 0x08, (queue_phys >> 12) as u32);
+        if in32(self.io_base + 0x08) != (queue_phys >> 12) as u32 {
+            return Err("VirtIO QueuePFN readback mismatch");
+        }
+        serial_println!("TUFF-STORAGE [VIRTIO]: queue_size={} queue_phys=0x{:x} bytes={} avail=0x{:x} used=0x{:x}", queue_size, queue_phys, layout.total_bytes, layout.avail_offset, layout.used_offset);
         out8(
             self.io_base + 0x12,
-            STATUS_ACK | STATUS_DRIVER | STATUS_FEATURES_OK | STATUS_DRIVER_OK,
+            STATUS_ACK | STATUS_DRIVER | STATUS_DRIVER_OK,
         );
         self.sectors = capacity;
         Ok(Self {
@@ -101,6 +115,9 @@ impl VirtioBlkPci {
             io_base: self.io_base,
             sectors: self.sectors,
             queue_ptr,
+            queue_size,
+            next_avail: 0,
+            last_used: 0,
         })
     }
 
@@ -110,11 +127,13 @@ impl VirtioBlkPci {
         lba: u64,
         buffer: Option<(*mut u8, u32)>,
     ) -> Result<(), &'static str> {
-        let header = self.queue_ptr as *mut RequestHeader;
+        let layout = VirtQueueLayout::for_queue(self.queue_size)?;
+        let request_area = self.queue_ptr.add(layout.total_bytes as usize);
+        let header = request_area as *mut RequestHeader;
         (*header).kind = kind;
         (*header).reserved = 0;
         (*header).sector = lba;
-        let desc = self.queue_ptr.add(16) as *mut Descriptor;
+        let desc = self.queue_ptr.add(layout.desc_offset as usize) as *mut Descriptor;
         (*desc.add(0)) = Descriptor {
             addr: header as u64,
             len: 16,
@@ -126,13 +145,13 @@ impl VirtioBlkPci {
             (*desc.add(1)) = Descriptor {
                 addr: data as u64,
                 len,
-                flags: if kind == VIRTIO_BLK_T_IN { 2 } else { 0 },
+                flags: if kind == VIRTIO_BLK_T_IN { 3 } else { 1 },
                 next: 2,
             };
             count = 3;
         }
         // Keep the completion byte outside the request header and descriptor table.
-        let status = self.queue_ptr.add(192);
+        let status = request_area.add(16);
         *status = 0xFF;
         (*desc.add(count - 1)) = Descriptor {
             addr: status as u64,
@@ -140,29 +159,109 @@ impl VirtioBlkPci {
             flags: 2,
             next: 0,
         };
-        let avail = self.queue_ptr.add(128) as *mut u16;
-        write_volatile(avail, 0);
-        write_volatile(avail.add(1), 1);
-        write_volatile(avail.add(2), 0);
-        let used = self.queue_ptr.add(4096) as *mut u16;
-        write_volatile(used, 0);
-        write_volatile(used.add(1), 0);
+        let avail = self.queue_ptr.add(layout.avail_offset as usize) as *mut u16;
+        let used = self.queue_ptr.add(layout.used_offset as usize) as *mut u16;
+        let slot = self.next_avail % self.queue_size;
+        write_volatile(avail.add(2 + slot as usize), 0);
+        serial_println!(
+            "TUFF-STORAGE [VIRTIO]: submit kind={} lba={} avail_before={} used_before={}",
+            kind,
+            lba,
+            self.next_avail,
+            self.last_used
+        );
+        self.next_avail = self.next_avail.wrapping_add(1);
+        write_volatile(avail.add(1), self.next_avail);
         fence(Ordering::SeqCst);
         out16(self.io_base + 0x10, 0);
         let used = used as *const u16;
         for _ in 0..1_000_000 {
-            if read_volatile(used.add(1)) != 0 {
+            if read_volatile(used.add(1)) != self.last_used {
                 break;
             }
         }
-        if read_volatile(used.add(1)) == 0 {
+        let used_index = read_volatile(used.add(1));
+        serial_println!(
+            "TUFF-STORAGE [VIRTIO]: complete avail={} used={} status={} device_status={}",
+            self.next_avail,
+            used_index,
+            read_volatile(status),
+            in8(self.io_base + 0x12)
+        );
+        if used_index == self.last_used {
             return Err("VirtIO request timeout");
         }
-        if read_volatile(status) != VIRTIO_BLK_S_OK {
-            return Err("VirtIO request failed");
+        let used_id = read_volatile(used.add(2) as *const u32);
+        self.last_used = self.last_used.wrapping_add(1);
+        if used_id != 0 {
+            return Err("VirtIO used descriptor id mismatch");
         }
-        Ok(())
+        match read_volatile(status) {
+            VIRTIO_BLK_S_OK => Ok(()),
+            1 => Err("VirtIO device I/O error"),
+            2 => Err("VirtIO unsupported request"),
+            _ => Err("VirtIO invalid request status"),
+        }
     }
+}
+
+#[derive(Clone, Copy)]
+struct VirtQueueLayout {
+    desc_offset: u64,
+    avail_offset: u64,
+    used_offset: u64,
+    total_bytes: u64,
+}
+
+impl VirtQueueLayout {
+    fn for_queue(queue_size: u16) -> Result<Self, &'static str> {
+        let desc_bytes = u64::from(queue_size)
+            .checked_mul(16)
+            .ok_or("VirtIO descriptor size overflow")?;
+        let avail_bytes = 4u64
+            .checked_add(
+                u64::from(queue_size)
+                    .checked_mul(2)
+                    .ok_or("VirtIO available ring overflow")?,
+            )
+            .ok_or("VirtIO available ring overflow")?;
+        let used_offset = align_up(
+            desc_bytes
+                .checked_add(avail_bytes)
+                .ok_or("VirtIO ring overflow")?,
+            4096,
+        )?;
+        let used_bytes = 4u64
+            .checked_add(
+                u64::from(queue_size)
+                    .checked_mul(8)
+                    .ok_or("VirtIO used ring overflow")?,
+            )
+            .ok_or("VirtIO used ring overflow")?;
+        let total_bytes = align_up(
+            used_offset
+                .checked_add(used_bytes)
+                .ok_or("VirtIO queue overflow")?,
+            4096,
+        )?;
+        Ok(Self {
+            desc_offset: 0,
+            avail_offset: desc_bytes,
+            used_offset,
+            total_bytes,
+        })
+    }
+
+    fn frames(self) -> u64 {
+        self.total_bytes / 4096
+    }
+}
+
+fn align_up(value: u64, alignment: u64) -> Result<u64, &'static str> {
+    value
+        .checked_add(alignment - 1)
+        .map(|value| value / alignment * alignment)
+        .ok_or("VirtIO alignment overflow")
 }
 
 #[repr(C)]
