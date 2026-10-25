@@ -19,41 +19,8 @@ pub fn enter(boot_info: &BootInfo) -> ! {
 
     kernel_security::assert_secret_fd_boundary_sealed();
 
-    if !boot_info.boot_services_exited {
-        fatal_halt("boot_services_exited is false.");
-    }
-    if !boot_info.memory_map_captured {
-        fatal_halt("memory_map_captured is false.");
-    }
-    if boot_info.memory_map_addr == 0 {
-        fatal_halt("memory_map_addr is 0.");
-    }
-    if boot_info.memory_map_entry_count == 0 {
-        fatal_halt("memory_map_entry_count is 0.");
-    }
-
-    let desc_size = core::mem::size_of::<uefi::table::boot::MemoryDescriptor>() as u64;
-    let map_byte_size = match boot_info.memory_map_entry_count.checked_mul(desc_size) {
-        Some(size) => size,
-        None => fatal_halt("memory map size overflow"),
-    };
-    if boot_info
-        .memory_map_addr
-        .checked_add(map_byte_size)
-        .is_none()
-    {
-        fatal_halt("memory map address space overflow");
-    }
-
-    if boot_info.kernel_image_addr == 0 || boot_info.kernel_image_size == 0 {
-        fatal_halt("Invalid kernel image bounds (addr or size is 0).");
-    }
-    if boot_info
-        .kernel_image_addr
-        .checked_add(boot_info.kernel_image_size)
-        .is_none()
-    {
-        fatal_halt("kernel image address space overflow");
+    if let Err(reason) = boot_info.validate_runtime() {
+        fatal_halt(reason);
     }
 
     let stats = match FRAME_ALLOCATOR.lock().init(boot_info) {

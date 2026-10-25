@@ -42,6 +42,9 @@ pub struct BootInfo {
     pub kernel_image_size: u64,
 }
 
+pub const MAX_BOOT_MEMORY_DESCRIPTORS: u64 = 1024;
+pub const UEFI_MEMORY_DESCRIPTOR_SIZE: u64 = 40;
+
 impl BootInfo {
     pub const fn new() -> Self {
         Self {
@@ -65,6 +68,49 @@ impl BootInfo {
             kernel_image_addr: 0,
             kernel_image_size: 0,
         }
+    }
+
+    pub fn validate_runtime(&self) -> Result<(), &'static str> {
+        if !self.boot_services_exited {
+            return Err("boot_services_exited is false");
+        }
+        if !self.memory_map_captured {
+            return Err("memory_map_captured is false");
+        }
+        if self.memory_map_addr == 0 {
+            return Err("memory_map_addr is 0");
+        }
+        if self.memory_map_entry_count == 0 {
+            return Err("memory_map_entry_count is 0");
+        }
+        if self.memory_map_entry_count > MAX_BOOT_MEMORY_DESCRIPTORS {
+            return Err("memory_map_entry_count exceeds limit");
+        }
+        let map_byte_size = self
+            .memory_map_entry_count
+            .checked_mul(UEFI_MEMORY_DESCRIPTOR_SIZE)
+            .ok_or("memory map size overflow")?;
+        self.memory_map_addr
+            .checked_add(map_byte_size)
+            .ok_or("memory map address space overflow")?;
+
+        if self.kernel_image_addr == 0 || self.kernel_image_size == 0 {
+            return Err("invalid kernel image bounds");
+        }
+        self.kernel_image_addr
+            .checked_add(self.kernel_image_size)
+            .ok_or("kernel image address space overflow")?;
+
+        match (self.framebuffer_addr, self.framebuffer_size) {
+            (0, 0) => {}
+            (0, _) | (_, 0) => return Err("incomplete framebuffer bounds"),
+            (addr, size) => {
+                addr.checked_add(size)
+                    .ok_or("framebuffer address space overflow")?;
+            }
+        }
+
+        Ok(())
     }
 }
 

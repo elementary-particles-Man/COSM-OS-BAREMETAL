@@ -10,6 +10,7 @@ extern crate tuff_kernel;
 use uefi::prelude::*;
 
 use tuff_kernel::boot;
+use tuff_kernel::boot::boot_info::MAX_BOOT_MEMORY_DESCRIPTORS;
 mod gdt;
 mod interrupts;
 mod kernel_runtime;
@@ -74,7 +75,7 @@ fn main(image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
         }
     }
 
-    const MAX_DESCRIPTORS: usize = 1024;
+    const MAX_DESCRIPTORS: usize = MAX_BOOT_MEMORY_DESCRIPTORS as usize;
     static mut BOOT_MEMORY_MAP: [core::mem::MaybeUninit<uefi::table::boot::MemoryDescriptor>;
         MAX_DESCRIPTORS] = [core::mem::MaybeUninit::uninit(); MAX_DESCRIPTORS];
 

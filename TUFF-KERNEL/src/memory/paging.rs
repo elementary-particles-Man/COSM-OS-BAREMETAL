@@ -54,6 +54,7 @@ unsafe fn get_or_allocate_table(
 }
 
 pub unsafe fn init_paging(boot_info: &BootInfo) -> Result<PagingInfo, &'static str> {
+    boot_info.validate_runtime()?;
     serial_println!(
         "TUFF-COMMANDER [PAG-OPT]: Initializing dynamic sparse Paging (NXE bit enabled)..."
     );

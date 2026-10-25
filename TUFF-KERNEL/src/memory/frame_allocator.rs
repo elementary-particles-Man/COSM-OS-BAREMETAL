@@ -25,9 +25,7 @@ impl CanonicalFrameAllocator {
         if self.initialized {
             return Err("FrameAllocator already initialized");
         }
-        if boot_info.memory_map_addr == 0 || boot_info.memory_map_entry_count == 0 {
-            return Err("Invalid BootInfo memory map");
-        }
+        boot_info.validate_runtime()?;
 
         let kernel_start = boot_info.kernel_image_addr;
         let kernel_end = kernel_start
