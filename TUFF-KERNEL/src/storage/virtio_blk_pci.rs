@@ -36,6 +36,10 @@ pub struct VirtioBlkPci {
 impl VirtioBlkPci {
     pub unsafe fn probe() -> Result<Self, &'static str> {
         let (bus, slot) = pcie::find_legacy_virtio_block()?;
+        Self::probe_at(bus, slot)
+    }
+
+    pub unsafe fn probe_at(bus: u16, slot: u16) -> Result<Self, &'static str> {
         let id = pcie::config_read(bus, slot, 0);
         if id as u16 != VENDOR || (id >> 16) as u16 != DEVICE {
             return Err("unsupported PCI device");

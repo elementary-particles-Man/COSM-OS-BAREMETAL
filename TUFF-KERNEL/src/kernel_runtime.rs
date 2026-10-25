@@ -3,6 +3,8 @@ use crate::task::executor::Executor;
 use crate::{interrupts, kernel_security};
 use core::arch::asm;
 use tuff_kernel::boot::boot_info::BootInfo;
+#[cfg(feature = "storage-qemu-3n-probe")]
+use tuff_kernel::bus::pcie;
 use tuff_kernel::cpu;
 use tuff_kernel::memory::{frame_allocator::FRAME_ALLOCATOR, heap, paging};
 use tuff_kernel::simd;
@@ -10,7 +12,9 @@ use tuff_kernel::simd;
 use tuff_kernel::storage::physical_rw_queue::{
     DataType, PhysicalRwQueue, PhysicalRwRequest, PlacementCondition,
 };
-#[cfg(feature = "storage-qemu-probe")]
+#[cfg(feature = "storage-qemu-3n-probe")]
+use tuff_kernel::storage::replica_3n::Replica3nRequest;
+#[cfg(any(feature = "storage-qemu-probe", feature = "storage-qemu-3n-probe"))]
 use tuff_kernel::storage::virtio_blk_pci::VirtioBlkPci;
 
 fn fatal_halt(reason: &str) -> ! {
@@ -99,7 +103,43 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         stats_after_heap.free_active_frames
     );
 
-    #[cfg(feature = "storage-qemu-probe")]
+    #[cfg(feature = "storage-qemu-3n-probe")]
+    unsafe {
+        serial_println!("TUFF-STORAGE: Starting physical 3N probe...");
+        let locations = match pcie::find_legacy_virtio_blocks() {
+            Ok(locations) => locations,
+            Err(reason) => fatal_halt(reason),
+        };
+        let mut devices = [
+            match VirtioBlkPci::probe_at(locations[0].0, locations[0].1) {
+                Ok(device) => device,
+                Err(reason) => fatal_halt(reason),
+            },
+            match VirtioBlkPci::probe_at(locations[1].0, locations[1].1) {
+                Ok(device) => device,
+                Err(reason) => fatal_halt(reason),
+            },
+            match VirtioBlkPci::probe_at(locations[2].0, locations[2].1) {
+                Ok(device) => device,
+                Err(reason) => fatal_halt(reason),
+            },
+        ];
+        let payload = alloc::vec![0x3Du8; 512];
+        let mut request = Replica3nRequest::new();
+        let (first, rest) = devices.split_at_mut(1);
+        let (second, third) = rest.split_at_mut(1);
+        match request.verify(
+            &payload,
+            (&mut first[0], 4096),
+            (&mut second[0], 4096),
+            (&mut third[0], 4096),
+        ) {
+            Ok(()) => serial_println!("TUFF-STORAGE: PHYSICAL_3N_VERIFIED"),
+            Err(error) => fatal_halt(error.reason),
+        }
+    }
+
+    #[cfg(all(feature = "storage-qemu-probe", not(feature = "storage-qemu-3n-probe")))]
     unsafe {
         serial_println!("TUFF-STORAGE: Starting VirtIO block probe...");
         let mut device = match VirtioBlkPci::probe() {

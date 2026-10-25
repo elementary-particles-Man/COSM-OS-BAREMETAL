@@ -12,6 +12,8 @@ STORAGE_PROBE=${STORAGE_PROBE:-0}
 BUILD_FEATURES=()
 if [[ "$STORAGE_PROBE" == "1" ]]; then
     BUILD_FEATURES+=(--features storage-qemu-probe)
+elif [[ "$STORAGE_PROBE" == "3" ]]; then
+    BUILD_FEATURES+=(--features storage-qemu-3n-probe)
 fi
 echo "Building TUFF-KERNEL..."
 cargo build "${BUILD_FEATURES[@]}"
@@ -49,6 +51,14 @@ if [[ "$STORAGE_PROBE" == "1" ]]; then
         truncate -s 64M "$STORAGE_IMAGE"
     fi
     QEMU_STORAGE=(-drive "id=storageprobe,if=none,format=raw,file=$STORAGE_IMAGE" -device virtio-blk-pci,drive=storageprobe,disable-legacy=off)
+elif [[ "$STORAGE_PROBE" == "3" ]]; then
+    for index in 0 1 2; do
+        image="$TARGET_DIR/storage-qemu-3n-${index}.raw"
+        if [[ ! -f "$image" ]]; then
+            truncate -s 64M "$image"
+        fi
+        QEMU_STORAGE+=(-drive "id=storageprobe${index},if=none,format=raw,file=$image" -device "virtio-blk-pci,drive=storageprobe${index},disable-legacy=off")
+    done
 fi
 qemu-system-x86_64 \
     "${QEMU_ACCEL[@]}" \
