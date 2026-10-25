@@ -21,10 +21,15 @@ pub mod security {
 }
 
 pub mod storage {
+    pub mod block_device {
+        include!("../src/storage/block_device.rs");
+    }
     pub mod physical_rw_queue {
         include!("../src/storage/physical_rw_queue.rs");
     }
-    pub mod j_guard { include!("../src/storage/j_guard.rs"); }
+    pub mod j_guard {
+        include!("../src/storage/j_guard.rs");
+    }
     pub mod folder_policy {
         include!("../src/storage/folder_policy.rs");
     }
@@ -44,7 +49,7 @@ mod tests {
     };
     use super::storage::folder_policy::{FolderMutationPolicy, PolicyTransformError};
     use super::storage::physical_rw_queue::{
-        DataType, PhysicalRwQueue, PhysicalRwRequest, PlacementCondition,
+        DataType, PhysicalRwQueue, PhysicalRwRequest, PlacementCondition, QueueState,
     };
     use alloc::vec::Vec;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -266,7 +271,10 @@ mod tests {
             issuer_id: 42,
             placement: PlacementCondition::DirectAccess,
             payload: b"INCOMING".to_vec(),
+            lba: 0,
             completed: false,
+            state: QueueState::Queued,
+            failure: None,
         };
 
         let rc = Arc::new(AtomicUsize::new(0));
@@ -287,8 +295,7 @@ mod tests {
         assert_eq!(rc.load(Ordering::SeqCst), 1);
 
         // Assert queue has exactly 1 element, payload is OLD_INCOMING
-        let id = queue.process_next().unwrap();
-        assert_eq!(id, Some(1));
+        assert_eq!(queue.pending_count(), 1);
     }
 
     #[test]
@@ -308,7 +315,10 @@ mod tests {
                 issuer_id: 42,
                 placement: PlacementCondition::DirectAccess,
                 payload: b"INCOMING".to_vec(),
+                lba: 0,
                 completed: false,
+                state: QueueState::Queued,
+                failure: None,
             };
 
             let outcome = LogicalIoBoundary::enqueue_policy_secured_write(
@@ -325,7 +335,7 @@ mod tests {
 
             assert_eq!(outcome, LogicalOutcome::SuppressedNoMutation);
             assert_eq!(reads.load(Ordering::SeqCst), 0);
-            assert_eq!(queue.process_next().unwrap(), None);
+            assert_eq!(queue.pending_count(), 0);
         }
     }
 }

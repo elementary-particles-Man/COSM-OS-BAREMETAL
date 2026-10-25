@@ -19,8 +19,15 @@ pub mod security {
 }
 
 pub mod storage {
-    pub mod j_guard { include!("../src/storage/j_guard.rs"); }
-    pub mod folder_policy { include!("../src/storage/folder_policy.rs"); }
+    pub mod block_device {
+        include!("../src/storage/block_device.rs");
+    }
+    pub mod j_guard {
+        include!("../src/storage/j_guard.rs");
+    }
+    pub mod folder_policy {
+        include!("../src/storage/folder_policy.rs");
+    }
     pub mod physical_rw_queue {
         include!("../src/storage/physical_rw_queue.rs");
     }
@@ -37,7 +44,7 @@ mod tests {
         SecPermission, UserSec,
     };
     use crate::storage::physical_rw_queue::{
-        DataType, PhysicalRwQueue, PhysicalRwRequest, PlacementCondition,
+        DataType, PhysicalRwQueue, PhysicalRwRequest, PlacementCondition, QueueState,
     };
 
     fn setup_context(
@@ -212,7 +219,10 @@ mod tests {
             issuer_id: 999, // Should be ignored for auth
             placement: PlacementCondition::DirectAccess,
             payload: alloc::vec![1, 2, 3],
+            lba: 0,
             completed: false,
+            state: QueueState::Queued,
+            failure: None,
         };
 
         // Deny context
@@ -224,7 +234,7 @@ mod tests {
         assert_eq!(out1, LogicalOutcome::SuppressedNoMutation);
 
         // Ensure not enqueued
-        assert_eq!(queue.process_next(), Ok(None));
+        assert_eq!(queue.pending_count(), 0);
 
         // ReadWrite context
         let (u_rw, e_rw) = setup_context(secid, SecPermission::ReadWrite, SecPermission::ReadWrite);
@@ -237,6 +247,6 @@ mod tests {
         assert_eq!(out2, LogicalOutcome::Forwarded(Ok(())));
 
         // Ensure enqueued and processable
-        assert_eq!(queue.process_next(), Ok(Some(100)));
+        assert_eq!(queue.pending_count(), 1);
     }
 }

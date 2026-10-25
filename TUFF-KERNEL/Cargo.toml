@@ -29,6 +29,7 @@ debug = false
 default = []
 legacy-poc = []
 exception-probe = []
+storage-qemu-probe = []
 
 [[bin]]
 name = "tuff-kernel"

@@ -6,6 +6,12 @@ use tuff_kernel::boot::boot_info::BootInfo;
 use tuff_kernel::cpu;
 use tuff_kernel::memory::{frame_allocator::FRAME_ALLOCATOR, heap, paging};
 use tuff_kernel::simd;
+#[cfg(feature = "storage-qemu-probe")]
+use tuff_kernel::storage::physical_rw_queue::{
+    DataType, PhysicalRwQueue, PhysicalRwRequest, PlacementCondition,
+};
+#[cfg(feature = "storage-qemu-probe")]
+use tuff_kernel::storage::virtio_blk_pci::VirtioBlkPci;
 
 fn fatal_halt(reason: &str) -> ! {
     serial_println!("TUFF-KERNEL: FATAL: {}", reason);
@@ -92,6 +98,38 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         "=> Free active frames after heap: {}",
         stats_after_heap.free_active_frames
     );
+
+    #[cfg(feature = "storage-qemu-probe")]
+    unsafe {
+        serial_println!("TUFF-STORAGE: Starting VirtIO block probe...");
+        let mut device = match VirtioBlkPci::probe() {
+            Ok(device) => device,
+            Err(reason) => fatal_halt(reason),
+        };
+        let mut queue = PhysicalRwQueue::new();
+        let payload = alloc::vec![0xC2u8; 512];
+        if queue
+            .enqueue(PhysicalRwRequest {
+                request_id: 1,
+                data_type: DataType::UserData,
+                issuer_id: 0,
+                placement: PlacementCondition::DirectAccess,
+                payload,
+                lba: 4096,
+                completed: false,
+                state: tuff_kernel::storage::physical_rw_queue::QueueState::Queued,
+                failure: None,
+            })
+            .is_err()
+        {
+            fatal_halt("failed to enqueue VirtIO probe request");
+        }
+        match queue.process_next(&mut device) {
+            Ok(Some(_)) => serial_println!("TUFF-STORAGE: Write/Flush/Readback/Compare PASS"),
+            Ok(None) => fatal_halt("VirtIO probe request was not processed"),
+            Err(reason) => fatal_halt(reason),
+        }
+    }
 
     let features = cpu::detect();
     cpu::log_features(&features);

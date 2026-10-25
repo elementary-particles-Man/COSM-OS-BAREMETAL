@@ -5,20 +5,26 @@ set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$DIR"
+TARGET_DIR="${CARGO_TARGET_DIR:-$DIR/target}"
 
 # 1. ビルド
+STORAGE_PROBE=${STORAGE_PROBE:-0}
+BUILD_FEATURES=()
+if [[ "$STORAGE_PROBE" == "1" ]]; then
+    BUILD_FEATURES+=(--features storage-qemu-probe)
+fi
 echo "Building TUFF-KERNEL..."
-cargo build
+cargo build "${BUILD_FEATURES[@]}"
 
 # 2. ESPディレクトリの準備
-ESP_DIR="$DIR/target/esp"
+ESP_DIR="$TARGET_DIR/esp"
 mkdir -p "$ESP_DIR/EFI/BOOT"
-cp target/x86_64-unknown-uefi/debug/tuff-kernel.efi "$ESP_DIR/EFI/BOOT/BOOTX64.EFI"
+cp "$TARGET_DIR/x86_64-unknown-uefi/debug/tuff-kernel.efi" "$ESP_DIR/EFI/BOOT/BOOTX64.EFI"
 
 # 3. OVMFファームウェアの設定
 OVMF_CODE="/usr/share/OVMF/OVMF_CODE_4M.fd"
 OVMF_VARS_TEMPLATE="/usr/share/OVMF/OVMF_VARS_4M.fd"
-OVMF_VARS="$DIR/target/OVMF_VARS_4M.fd"
+OVMF_VARS="$TARGET_DIR/OVMF_VARS_4M.fd"
 
 if [[ ! -f "$OVMF_CODE" ]]; then
     echo "OVMF firmware not found. Please install OVMF (e.g., sudo apt install ovmf)"
@@ -36,7 +42,15 @@ if [[ -e /dev/kvm && -r /dev/kvm && -w /dev/kvm ]]; then
 fi
 
 echo "Starting QEMU..."
-exec qemu-system-x86_64 \
+QEMU_STORAGE=()
+if [[ "$STORAGE_PROBE" == "1" ]]; then
+    STORAGE_IMAGE="$TARGET_DIR/storage-qemu-probe.raw"
+    if [[ ! -f "$STORAGE_IMAGE" ]]; then
+        truncate -s 64M "$STORAGE_IMAGE"
+    fi
+    QEMU_STORAGE=(-drive "id=storageprobe,if=none,format=raw,file=$STORAGE_IMAGE" -device virtio-blk-pci,drive=storageprobe,disable-legacy=off)
+fi
+qemu-system-x86_64 \
     "${QEMU_ACCEL[@]}" \
     -machine q35 \
     -m 512M \
@@ -44,6 +58,7 @@ exec qemu-system-x86_64 \
     -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" \
     -drive if=pflash,format=raw,file="$OVMF_VARS" \
     -drive format=raw,file=fat:rw:"$ESP_DIR" \
+    "${QEMU_STORAGE[@]}" \
     -net none \
     -nographic \
     -serial file:"$DIR/qemu_serial.log" &
