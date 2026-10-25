@@ -28,6 +28,7 @@ debug = false
 [features]
 default = []
 legacy-poc = []
+exception-probe = []
 
 [[bin]]
 name = "tuff-kernel"

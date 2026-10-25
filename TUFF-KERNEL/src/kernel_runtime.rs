@@ -113,5 +113,8 @@ pub fn enter(boot_info: &BootInfo) -> ! {
     x86_64::instructions::interrupts::enable();
     serial_println!("TUFF-KERNEL: OS Tick Active. Entering Async Executor loop.");
 
+    #[cfg(feature = "exception-probe")]
+    interrupts::run_exception_probe();
+
     executor.run();
 }
