@@ -1,27 +1,24 @@
+use crate::security::s::{effective_permission, ExecSec, SecId, SecPermission, UserSec};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct JGenerationState {
     pub current_generation: u64,
+    pub object_secid: SecId,
+    pub pending_count: u8,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GenerationDecision {
     Allowed,
-    NotFolderAdmin,
+    NotAdmin,
+    PendingExists,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GenerationUpdateError {
-    ResolverError,
     BackendError,
+    InvalidPendingCount,
     GenerationOverflow,
-}
-
-pub trait FolderAdminResolver<Subject, FolderKey> {
-    fn is_folder_admin(
-        &self,
-        subject: &Subject,
-        folder_key: &FolderKey,
-    ) -> Result<bool, GenerationUpdateError>;
 }
 
 pub trait JGenerationBackend<ResourceKey> {
@@ -34,34 +31,32 @@ pub trait JGenerationBackend<ResourceKey> {
     ) -> Result<(), GenerationUpdateError>;
 }
 
-pub fn request_generation_update<Subject, FolderKey, ResourceKey, Resolver, Backend>(
-    subject: &Subject,
-    folder_key: &FolderKey,
+pub fn request_generation_update<ResourceKey, Backend>(
+    user_sec: &UserSec,
+    exec_sec: &ExecSec,
     resource_key: &ResourceKey,
-    resolver: &Resolver,
     backend: &mut Backend,
 ) -> Result<GenerationDecision, GenerationUpdateError>
 where
-    Resolver: FolderAdminResolver<Subject, FolderKey>,
     Backend: JGenerationBackend<ResourceKey>,
 {
-    let is_admin = resolver.is_folder_admin(subject, folder_key)?;
-
-    if !is_admin {
-        return Ok(GenerationDecision::NotFolderAdmin);
-    }
-
     let state = backend.load_generation(resource_key)?;
-    let new_gen = state
-        .current_generation
-        .checked_add(1)
-        .ok_or(GenerationUpdateError::GenerationOverflow)?;
-
+    if state.pending_count > 5 {
+        return Err(GenerationUpdateError::InvalidPendingCount);
+    }
+    if effective_permission(user_sec, exec_sec, state.object_secid) != SecPermission::Admin {
+        return Ok(GenerationDecision::NotAdmin);
+    }
+    if state.pending_count != 0 {
+        return Ok(GenerationDecision::PendingExists);
+    }
     let new_state = JGenerationState {
-        current_generation: new_gen,
+        current_generation: state
+            .current_generation
+            .checked_add(1)
+            .ok_or(GenerationUpdateError::GenerationOverflow)?,
+        ..state
     };
-
     backend.store_generation(resource_key, new_state)?;
-
     Ok(GenerationDecision::Allowed)
 }
