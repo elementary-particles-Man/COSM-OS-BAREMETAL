@@ -7,26 +7,32 @@ use tuff_kernel::boot::boot_info::BootInfo;
     feature = "storage-qemu-3n-probe",
     feature = "storage-qemu-3n-verify-probe",
     feature = "storage-qemu-3n-4096-probe",
-    feature = "storage-qemu-3n-4096-verify-probe"
+    feature = "storage-qemu-3n-4096-verify-probe",
+    feature = "storage-qemu-3n-queue-probe"
 ))]
 use tuff_kernel::bus::pcie;
 use tuff_kernel::cpu;
 use tuff_kernel::memory::{frame_allocator::FRAME_ALLOCATOR, heap, paging};
 use tuff_kernel::simd;
-#[cfg(feature = "storage-qemu-probe")]
+#[cfg(any(
+    feature = "storage-qemu-probe",
+    feature = "storage-qemu-3n-queue-probe"
+))]
 use tuff_kernel::storage::physical_rw_queue::{
     DataType, PhysicalRwQueue, PhysicalRwRequest, PlacementCondition,
 };
 #[cfg(any(
     feature = "storage-qemu-3n-verify-probe",
-    feature = "storage-qemu-3n-4096-verify-probe"
+    feature = "storage-qemu-3n-4096-verify-probe",
+    feature = "storage-qemu-3n-queue-probe"
 ))]
 use tuff_kernel::storage::replica_3n::Replica3nLocation;
 #[cfg(any(
     feature = "storage-qemu-3n-probe",
     feature = "storage-qemu-3n-verify-probe",
     feature = "storage-qemu-3n-4096-probe",
-    feature = "storage-qemu-3n-4096-verify-probe"
+    feature = "storage-qemu-3n-4096-verify-probe",
+    feature = "storage-qemu-3n-queue-probe"
 ))]
 use tuff_kernel::storage::replica_3n::Replica3nRequest;
 #[cfg(any(
@@ -34,7 +40,8 @@ use tuff_kernel::storage::replica_3n::Replica3nRequest;
     feature = "storage-qemu-3n-probe",
     feature = "storage-qemu-3n-verify-probe",
     feature = "storage-qemu-3n-4096-probe",
-    feature = "storage-qemu-3n-4096-verify-probe"
+    feature = "storage-qemu-3n-4096-verify-probe",
+    feature = "storage-qemu-3n-queue-probe"
 ))]
 use tuff_kernel::storage::virtio_blk_pci::VirtioBlkPci;
 
@@ -300,6 +307,8 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                 completed: false,
                 state: tuff_kernel::storage::physical_rw_queue::QueueState::Queued,
                 failure: None,
+                failure_replica: None,
+                failure_stage: None,
             })
             .is_err()
         {
@@ -309,6 +318,78 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             Ok(Some(_)) => serial_println!("TUFF-STORAGE: Write/Flush/Readback/Compare PASS"),
             Ok(None) => fatal_halt("VirtIO probe request was not processed"),
             Err(reason) => fatal_halt(reason),
+        }
+    }
+
+    #[cfg(feature = "storage-qemu-3n-queue-probe")]
+    unsafe {
+        serial_println!("TUFF-STORAGE: Starting physical queue 3N 4096 probe...");
+        if let Ok(locations) = pcie::find_legacy_virtio_blocks() {
+            if locations.len() >= 3 {
+                let probes = (
+                    VirtioBlkPci::probe_at(locations[0].0, locations[0].1),
+                    VirtioBlkPci::probe_at(locations[1].0, locations[1].1),
+                    VirtioBlkPci::probe_at(locations[2].0, locations[2].1),
+                );
+                if let (Ok(mut first), Ok(mut second), Ok(mut third)) = probes {
+                    let mut queue = PhysicalRwQueue::new();
+                    let request = PhysicalRwRequest {
+                        request_id: 0xC206,
+                        data_type: DataType::UserData,
+                        issuer_id: 0,
+                        placement: PlacementCondition::Replicated,
+                        payload: alloc::vec![0xC6u8; 4096],
+                        lba: 4096,
+                        completed: false,
+                        state: tuff_kernel::storage::physical_rw_queue::QueueState::Queued,
+                        failure: None,
+                        failure_replica: None,
+                        failure_stage: None,
+                    };
+                    if queue.enqueue(request).is_ok() {
+                        match queue.process_next_replicated(
+                            (
+                                &mut first,
+                                tuff_kernel::storage::replica_3n::Replica3nLocation::new(
+                                    locations[0].0,
+                                    locations[0].1,
+                                ),
+                                4096,
+                            ),
+                            (
+                                &mut second,
+                                tuff_kernel::storage::replica_3n::Replica3nLocation::new(
+                                    locations[1].0,
+                                    locations[1].1,
+                                ),
+                                4096,
+                            ),
+                            (
+                                &mut third,
+                                tuff_kernel::storage::replica_3n::Replica3nLocation::new(
+                                    locations[2].0,
+                                    locations[2].1,
+                                ),
+                                4096,
+                            ),
+                        ) {
+                            Ok(Some(_)) => {
+                                serial_println!("TUFF-STORAGE: PHYSICAL_3N_QUEUE_4096_VERIFIED")
+                            }
+                            Ok(None) => serial_println!("TUFF-STORAGE: QUEUE Failed not processed"),
+                            Err(reason) => serial_println!("TUFF-STORAGE: QUEUE Failed {}", reason),
+                        }
+                    } else {
+                        serial_println!("TUFF-STORAGE: QUEUE Failed enqueue");
+                    }
+                } else {
+                    serial_println!("TUFF-STORAGE: QUEUE ReplicaUnavailable");
+                }
+            } else {
+                serial_println!("TUFF-STORAGE: QUEUE ReplicaUnavailable");
+            }
+        } else {
+            serial_println!("TUFF-STORAGE: QUEUE ReplicaUnavailable");
         }
     }
 

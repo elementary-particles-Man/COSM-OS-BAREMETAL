@@ -223,6 +223,8 @@ mod tests {
             completed: false,
             state: QueueState::Queued,
             failure: None,
+            failure_replica: None,
+            failure_stage: None,
         };
 
         // Deny context

@@ -13,6 +13,9 @@ pub mod storage {
     pub mod physical_rw_queue {
         include!("../src/storage/physical_rw_queue.rs");
     }
+    pub mod replica_3n {
+        include!("../src/storage/replica_3n.rs");
+    }
 }
 
 use alloc::vec;
@@ -85,6 +88,8 @@ fn request() -> PhysicalRwRequest {
         completed: false,
         state: QueueState::Queued,
         failure: None,
+        failure_replica: None,
+        failure_stage: None,
     }
 }
 

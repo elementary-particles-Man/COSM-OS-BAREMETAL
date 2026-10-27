@@ -1,4 +1,5 @@
 use super::block_device::BlockDevice;
+use super::replica_3n::{Replica3nLocation, Replica3nRequest};
 use alloc::vec::Vec;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,6 +28,8 @@ pub struct PhysicalRwRequest {
     pub completed: bool,
     pub state: QueueState,
     pub failure: Option<&'static str>,
+    pub failure_replica: Option<u8>,
+    pub failure_stage: Option<super::replica_3n::Replica3nStage>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,12 +52,24 @@ impl PhysicalRwQueue {
     }
 
     pub fn enqueue(&mut self, mut request: PhysicalRwRequest) -> Result<(), &'static str> {
-        if request.placement != PlacementCondition::DirectAccess {
+        if request.placement == PlacementCondition::CachedWriteBack {
             return Err("placement is not implemented");
+        }
+        if request.placement == PlacementCondition::Replicated && request.payload.len() != 4096 {
+            return Err("replicated payload must be 4096 bytes");
+        }
+        if self
+            .requests
+            .iter()
+            .any(|queued| queued.request_id == request.request_id)
+        {
+            return Err("duplicate request id");
         }
         request.completed = false;
         request.state = QueueState::Queued;
         request.failure = None;
+        request.failure_replica = None;
+        request.failure_stage = None;
         serial_println!(
             "TUFF-STORAGE [RW-QUEUE]: Enqueued request {} from issuer {}",
             request.request_id,
@@ -117,6 +132,45 @@ impl PhysicalRwQueue {
             Ok(Some(req.request_id))
         } else {
             Ok(None)
+        }
+    }
+
+    /// Dispatch a queued Replicated request through the existing physical 3N API.
+    pub fn process_next_replicated<D0: BlockDevice, D1: BlockDevice, D2: BlockDevice>(
+        &mut self,
+        replica0: (&mut D0, Replica3nLocation, u64),
+        replica1: (&mut D1, Replica3nLocation, u64),
+        replica2: (&mut D2, Replica3nLocation, u64),
+    ) -> Result<Option<u64>, &'static str> {
+        let Some(index) = self.requests.iter().position(|request| {
+            request.state == QueueState::Queued
+                && request.placement == PlacementCondition::Replicated
+        }) else {
+            return Ok(None);
+        };
+        let request = &mut self.requests[index];
+        request.state = QueueState::InFlight;
+        let mut verified = Replica3nRequest::new();
+        let result = verified.verify(
+            &request.payload,
+            (replica0.0, replica0.2),
+            (replica1.0, replica1.2),
+            (replica2.0, replica2.2),
+        );
+        match result {
+            Ok(()) => {
+                request.completed = true;
+                request.state = QueueState::Completed;
+                Ok(Some(request.request_id))
+            }
+            Err(error) => {
+                request.failure = Some(error.reason);
+                request.failure_replica = Some(error.replica);
+                request.failure_stage = Some(error.stage);
+                request.failure = Some(error.reason);
+                request.state = QueueState::Failed;
+                Err(error.reason)
+            }
         }
     }
 }

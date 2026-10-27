@@ -275,6 +275,8 @@ mod tests {
             completed: false,
             state: QueueState::Queued,
             failure: None,
+            failure_replica: None,
+            failure_stage: None,
         };
 
         let rc = Arc::new(AtomicUsize::new(0));
@@ -319,6 +321,8 @@ mod tests {
                 completed: false,
                 state: QueueState::Queued,
                 failure: None,
+                failure_replica: None,
+                failure_stage: None,
             };
 
             let outcome = LogicalIoBoundary::enqueue_policy_secured_write(
