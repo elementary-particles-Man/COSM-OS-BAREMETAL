@@ -8,5 +8,9 @@ pub mod logical_io;
 pub mod map_chunk;
 pub mod physical_rw_queue;
 pub mod replica_3n;
-#[cfg(any(feature = "storage-qemu-probe", feature = "storage-qemu-3n-probe"))]
+#[cfg(any(
+    feature = "storage-qemu-probe",
+    feature = "storage-qemu-3n-probe",
+    feature = "storage-qemu-3n-verify-probe"
+))]
 pub mod virtio_blk_pci;

@@ -31,6 +31,7 @@ legacy-poc = []
 exception-probe = []
 storage-qemu-probe = []
 storage-qemu-3n-probe = []
+storage-qemu-3n-verify-probe = []
 
 [[bin]]
 name = "tuff-kernel"

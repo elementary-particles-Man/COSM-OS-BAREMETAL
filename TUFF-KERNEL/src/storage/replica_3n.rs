@@ -23,6 +23,27 @@ pub struct Replica3nError {
     pub reason: &'static str,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Replica3nReadError {
+    ReplicaMismatch { replica: u8 },
+    ReplicaUnavailable { replica: u8 },
+    ReplicaIoFailure { replica: u8, reason: &'static str },
+    InvalidBuffer,
+    DuplicateDevice { replica: u8 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Replica3nLocation {
+    pub bus: u16,
+    pub slot: u16,
+}
+
+impl Replica3nLocation {
+    pub const fn new(bus: u16, slot: u16) -> Self {
+        Self { bus, slot }
+    }
+}
+
 pub struct Replica3nRequest {
     pub state: Replica3nState,
     pub failure: Option<Replica3nError>,
@@ -65,6 +86,55 @@ impl Replica3nRequest {
                 Err(error)
             }
         }
+    }
+
+    pub fn verify_read<D0: BlockDevice, D1: BlockDevice, D2: BlockDevice>(
+        payload: &[u8],
+        output: &mut [u8],
+        replica0: (Replica3nLocation, &mut D0, u64),
+        replica1: (Replica3nLocation, &mut D1, u64),
+        replica2: (Replica3nLocation, &mut D2, u64),
+    ) -> Result<(), Replica3nReadError> {
+        if payload.len() != 512 || output.len() != payload.len() {
+            return Err(Replica3nReadError::InvalidBuffer);
+        }
+        if replica0.0 == replica1.0 {
+            return Err(Replica3nReadError::DuplicateDevice { replica: 1 });
+        }
+        if replica0.0 == replica2.0 {
+            return Err(Replica3nReadError::DuplicateDevice { replica: 2 });
+        }
+        if replica1.0 == replica2.0 {
+            return Err(Replica3nReadError::DuplicateDevice { replica: 2 });
+        }
+
+        let mut read0 = alloc::vec![0u8; payload.len()];
+        let mut read1 = alloc::vec![0u8; payload.len()];
+        let mut read2 = alloc::vec![0u8; payload.len()];
+        replica0
+            .1
+            .read_blocks(replica0.2, &mut read0)
+            .map_err(|reason| Replica3nReadError::ReplicaIoFailure { replica: 0, reason })?;
+        replica1
+            .1
+            .read_blocks(replica1.2, &mut read1)
+            .map_err(|reason| Replica3nReadError::ReplicaIoFailure { replica: 1, reason })?;
+        replica2
+            .1
+            .read_blocks(replica2.2, &mut read2)
+            .map_err(|reason| Replica3nReadError::ReplicaIoFailure { replica: 2, reason })?;
+
+        if read0 != read1 {
+            return Err(Replica3nReadError::ReplicaMismatch { replica: 1 });
+        }
+        if read0 != read2 {
+            return Err(Replica3nReadError::ReplicaMismatch { replica: 2 });
+        }
+        if read0 != payload {
+            return Err(Replica3nReadError::ReplicaMismatch { replica: 0 });
+        }
+        output.copy_from_slice(&read0);
+        Ok(())
     }
 
     fn run_replica<D: BlockDevice>(

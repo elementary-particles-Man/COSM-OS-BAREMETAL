@@ -14,6 +14,8 @@ if [[ "$STORAGE_PROBE" == "1" ]]; then
     BUILD_FEATURES+=(--features storage-qemu-probe)
 elif [[ "$STORAGE_PROBE" == "3" ]]; then
     BUILD_FEATURES+=(--features storage-qemu-3n-probe)
+elif [[ "$STORAGE_PROBE" == "verify" ]]; then
+    BUILD_FEATURES+=(--features storage-qemu-3n-verify-probe)
 fi
 echo "Building TUFF-KERNEL..."
 cargo build "${BUILD_FEATURES[@]}"
@@ -58,6 +60,18 @@ elif [[ "$STORAGE_PROBE" == "3" ]]; then
             truncate -s 64M "$image"
         fi
         QEMU_STORAGE+=(-drive "id=storageprobe${index},if=none,format=raw,file=$image" -device "virtio-blk-pci,drive=storageprobe${index},disable-legacy=off")
+    done
+elif [[ "$STORAGE_PROBE" == "verify" ]]; then
+    for index in 0 1 2; do
+        image="$TARGET_DIR/storage-qemu-3n-${index}.raw"
+        if [[ ! -f "$image" ]]; then
+            echo "Missing restart-verify image: $image" >&2
+            exit 1
+        fi
+        if [[ "${STORAGE_VERIFY_MISSING_INDEX:-}" == "$index" ]]; then
+            continue
+        fi
+        QEMU_STORAGE+=(-drive "id=storageverify${index},if=none,format=raw,file=$image" -device "virtio-blk-pci,drive=storageverify${index},disable-legacy=off")
     done
 fi
 qemu-system-x86_64 \

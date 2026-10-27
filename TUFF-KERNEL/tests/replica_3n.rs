@@ -12,12 +12,16 @@ pub mod storage {
 
 use alloc::vec;
 use storage::block_device::BlockDevice;
-use storage::replica_3n::{Replica3nRequest, Replica3nStage, Replica3nState};
+use storage::replica_3n::{
+    Replica3nLocation, Replica3nReadError, Replica3nRequest, Replica3nStage, Replica3nState,
+};
 
 struct Fake {
     data: [u8; 512],
     fail: Option<Replica3nStage>,
     mismatch: bool,
+    writes: usize,
+    reads: usize,
 }
 impl Fake {
     fn new() -> Self {
@@ -25,6 +29,8 @@ impl Fake {
             data: [0; 512],
             fail: None,
             mismatch: false,
+            writes: 0,
+            reads: 0,
         }
     }
 }
@@ -36,6 +42,7 @@ impl BlockDevice for Fake {
         8192
     }
     fn write_blocks(&mut self, _lba: u64, data: &[u8]) -> Result<(), &'static str> {
+        self.writes += 1;
         if self.fail == Some(Replica3nStage::Write) {
             return Err("write");
         }
@@ -50,6 +57,7 @@ impl BlockDevice for Fake {
         }
     }
     fn read_blocks(&mut self, _lba: u64, data: &mut [u8]) -> Result<(), &'static str> {
+        self.reads += 1;
         if self.fail == Some(Replica3nStage::Readback) {
             return Err("read");
         }
@@ -59,6 +67,19 @@ impl BlockDevice for Fake {
         }
         Ok(())
     }
+}
+
+fn verify_read(devices: &mut [Fake; 3], output: &mut [u8]) -> Result<(), Replica3nReadError> {
+    let payload = vec![0x3D; 512];
+    let (left, right) = devices.split_at_mut(1);
+    let (middle, last) = right.split_at_mut(1);
+    Replica3nRequest::verify_read(
+        &payload,
+        output,
+        (Replica3nLocation::new(0, 1), &mut left[0], 4096),
+        (Replica3nLocation::new(0, 2), &mut middle[0], 4096),
+        (Replica3nLocation::new(0, 3), &mut last[0], 4096),
+    )
 }
 
 fn run(mut devices: [Fake; 3]) -> Replica3nRequest {
@@ -154,4 +175,70 @@ fn third_read_failure_fails_after_two_successful_replicas() {
         .unwrap_err();
     assert_eq!((error.replica, error.stage), (2, Replica3nStage::Readback));
     assert_eq!(request.state, Replica3nState::Failed);
+}
+
+#[test]
+fn persistent_read_requires_three_matching_replicas_and_preserves_output_on_failure() {
+    let mut devices = [Fake::new(), Fake::new(), Fake::new()];
+    for device in &mut devices {
+        device.data = [0x3D; 512];
+    }
+    let mut output = [0xA5; 512];
+    assert!(verify_read(&mut devices, &mut output).is_ok());
+    assert_eq!(output, [0x3D; 512]);
+    assert_eq!(devices.map(|device| device.writes), [0, 0, 0]);
+
+    for index in 0..3 {
+        let mut devices = [Fake::new(), Fake::new(), Fake::new()];
+        for device in &mut devices {
+            device.data = [0x3D; 512];
+        }
+        devices[index].mismatch = true;
+        let mut output = [0xA5; 512];
+        assert!(matches!(
+            verify_read(&mut devices, &mut output),
+            Err(Replica3nReadError::ReplicaMismatch { .. })
+        ));
+        assert_eq!(output, [0xA5; 512]);
+        assert_eq!(devices.map(|device| device.writes), [0, 0, 0]);
+    }
+}
+
+#[test]
+fn persistent_read_propagates_each_read_failure_without_repair() {
+    for index in 0..3 {
+        let mut devices = [Fake::new(), Fake::new(), Fake::new()];
+        for device in &mut devices {
+            device.data = [0x3D; 512];
+        }
+        devices[index].fail = Some(Replica3nStage::Readback);
+        let mut output = [0xA5; 512];
+        assert!(matches!(
+            verify_read(&mut devices, &mut output),
+            Err(Replica3nReadError::ReplicaIoFailure { .. })
+        ));
+        assert_eq!(output, [0xA5; 512]);
+        assert_eq!(devices.map(|device| device.writes), [0, 0, 0]);
+    }
+}
+
+#[test]
+fn persistent_read_rejects_duplicate_devices() {
+    let mut devices = [Fake::new(), Fake::new(), Fake::new()];
+    let payload = vec![0x3D; 512];
+    let mut output = [0xA5; 512];
+    let (left, right) = devices.split_at_mut(1);
+    let (middle, last) = right.split_at_mut(1);
+    let result = Replica3nRequest::verify_read(
+        &payload,
+        &mut output,
+        (Replica3nLocation::new(0, 1), &mut left[0], 4096),
+        (Replica3nLocation::new(0, 1), &mut middle[0], 4096),
+        (Replica3nLocation::new(0, 3), &mut last[0], 4096),
+    );
+    assert_eq!(
+        result,
+        Err(Replica3nReadError::DuplicateDevice { replica: 1 })
+    );
+    assert_eq!(output, [0xA5; 512]);
 }
