@@ -5,7 +5,9 @@ use core::arch::asm;
 use tuff_kernel::boot::boot_info::BootInfo;
 #[cfg(any(
     feature = "storage-qemu-3n-probe",
-    feature = "storage-qemu-3n-verify-probe"
+    feature = "storage-qemu-3n-verify-probe",
+    feature = "storage-qemu-3n-4096-probe",
+    feature = "storage-qemu-3n-4096-verify-probe"
 ))]
 use tuff_kernel::bus::pcie;
 use tuff_kernel::cpu;
@@ -15,17 +17,24 @@ use tuff_kernel::simd;
 use tuff_kernel::storage::physical_rw_queue::{
     DataType, PhysicalRwQueue, PhysicalRwRequest, PlacementCondition,
 };
-#[cfg(feature = "storage-qemu-3n-verify-probe")]
+#[cfg(any(
+    feature = "storage-qemu-3n-verify-probe",
+    feature = "storage-qemu-3n-4096-verify-probe"
+))]
 use tuff_kernel::storage::replica_3n::Replica3nLocation;
 #[cfg(any(
     feature = "storage-qemu-3n-probe",
-    feature = "storage-qemu-3n-verify-probe"
+    feature = "storage-qemu-3n-verify-probe",
+    feature = "storage-qemu-3n-4096-probe",
+    feature = "storage-qemu-3n-4096-verify-probe"
 ))]
 use tuff_kernel::storage::replica_3n::Replica3nRequest;
 #[cfg(any(
     feature = "storage-qemu-probe",
     feature = "storage-qemu-3n-probe",
-    feature = "storage-qemu-3n-verify-probe"
+    feature = "storage-qemu-3n-verify-probe",
+    feature = "storage-qemu-3n-4096-probe",
+    feature = "storage-qemu-3n-4096-verify-probe"
 ))]
 use tuff_kernel::storage::virtio_blk_pci::VirtioBlkPci;
 
@@ -185,6 +194,82 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                         Ok(()) => serial_println!("TUFF-STORAGE: PHYSICAL_3N_RESTART_VERIFIED"),
                         Err(error) => {
                             serial_println!("TUFF-STORAGE: restart verify failed: {:?}", error)
+                        }
+                    }
+                }
+                _ => serial_println!("TUFF-STORAGE: ReplicaUnavailable: device probe failed"),
+            }
+        } else {
+            serial_println!("TUFF-STORAGE: ReplicaUnavailable: three devices not found");
+        }
+    }
+
+    #[cfg(feature = "storage-qemu-3n-4096-probe")]
+    unsafe {
+        if let Ok(locations) = pcie::find_legacy_virtio_blocks() {
+            let first = VirtioBlkPci::probe_at(locations[0].0, locations[0].1);
+            let second = VirtioBlkPci::probe_at(locations[1].0, locations[1].1);
+            let third = VirtioBlkPci::probe_at(locations[2].0, locations[2].1);
+            match (first, second, third) {
+                (Ok(mut first), Ok(mut second), Ok(mut third)) => {
+                    let payload = alloc::vec![0xA7u8; 4096];
+                    let mut request = Replica3nRequest::new();
+                    let result = request.verify(
+                        &payload,
+                        (&mut first, 4096),
+                        (&mut second, 4096),
+                        (&mut third, 4096),
+                    );
+                    match result {
+                        Ok(()) => serial_println!("TUFF-STORAGE: PHYSICAL_3N_4096_VERIFIED"),
+                        Err(error) => {
+                            serial_println!("TUFF-STORAGE: 4096 write verify failed: {:?}", error)
+                        }
+                    }
+                }
+                _ => serial_println!("TUFF-STORAGE: ReplicaUnavailable: device probe failed"),
+            }
+        } else {
+            serial_println!("TUFF-STORAGE: ReplicaUnavailable: three devices not found");
+        }
+    }
+
+    #[cfg(feature = "storage-qemu-3n-4096-verify-probe")]
+    unsafe {
+        serial_println!("TUFF-STORAGE: Starting physical 3N 4096 restart verify...");
+        if let Ok(locations) = pcie::find_legacy_virtio_blocks() {
+            let first = VirtioBlkPci::probe_at(locations[0].0, locations[0].1);
+            let second = VirtioBlkPci::probe_at(locations[1].0, locations[1].1);
+            let third = VirtioBlkPci::probe_at(locations[2].0, locations[2].1);
+            match (first, second, third) {
+                (Ok(mut first), Ok(mut second), Ok(mut third)) => {
+                    let expected = alloc::vec![0xA7u8; 4096];
+                    let mut output = alloc::vec![0u8; 4096];
+                    let result = Replica3nRequest::verify_read(
+                        &expected,
+                        &mut output,
+                        (
+                            Replica3nLocation::new(locations[0].0, locations[0].1),
+                            &mut first,
+                            4096,
+                        ),
+                        (
+                            Replica3nLocation::new(locations[1].0, locations[1].1),
+                            &mut second,
+                            4096,
+                        ),
+                        (
+                            Replica3nLocation::new(locations[2].0, locations[2].1),
+                            &mut third,
+                            4096,
+                        ),
+                    );
+                    match result {
+                        Ok(()) => {
+                            serial_println!("TUFF-STORAGE: PHYSICAL_3N_4096_RESTART_VERIFIED")
+                        }
+                        Err(error) => {
+                            serial_println!("TUFF-STORAGE: 4096 restart verify failed: {:?}", error)
                         }
                     }
                 }

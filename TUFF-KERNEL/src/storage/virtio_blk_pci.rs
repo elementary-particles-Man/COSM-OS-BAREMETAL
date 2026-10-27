@@ -283,21 +283,25 @@ impl BlockDevice for VirtioBlkPci {
     }
     fn read_blocks(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), &'static str> {
         validate_range(512, self.sectors, lba, buffer.len())?;
-        if buffer.len() != 512 {
-            return Err("probe driver supports one block");
+        if buffer.is_empty() || buffer.len() % 512 != 0 {
+            return Err("probe driver requires 512-byte sectors");
         }
-        unsafe { self.request(VIRTIO_BLK_T_IN, lba, Some((buffer.as_mut_ptr(), 512))) }
+        let len = u32::try_from(buffer.len()).map_err(|_| "buffer length overflow")?;
+        unsafe { self.request(VIRTIO_BLK_T_IN, lba, Some((buffer.as_mut_ptr(), len))) }
     }
     fn write_blocks(&mut self, lba: u64, buffer: &[u8]) -> Result<(), &'static str> {
         validate_range(512, self.sectors, lba, buffer.len())?;
-        if buffer.len() != 512 {
-            return Err("probe driver supports one block");
+        if buffer.is_empty() || buffer.len() % 512 != 0 {
+            return Err("probe driver requires 512-byte sectors");
         }
         unsafe {
             self.request(
                 VIRTIO_BLK_T_OUT,
                 lba,
-                Some((buffer.as_ptr() as *mut u8, 512)),
+                Some((
+                    buffer.as_ptr() as *mut u8,
+                    u32::try_from(buffer.len()).map_err(|_| "buffer length overflow")?,
+                )),
             )
         }
     }

@@ -95,7 +95,7 @@ impl Replica3nRequest {
         replica1: (Replica3nLocation, &mut D1, u64),
         replica2: (Replica3nLocation, &mut D2, u64),
     ) -> Result<(), Replica3nReadError> {
-        if payload.len() != 512 || output.len() != payload.len() {
+        if (payload.len() != 512 && payload.len() != 4096) || output.len() != payload.len() {
             return Err(Replica3nReadError::InvalidBuffer);
         }
         if replica0.0 == replica1.0 {

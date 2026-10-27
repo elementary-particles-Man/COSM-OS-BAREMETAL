@@ -32,6 +32,8 @@ exception-probe = []
 storage-qemu-probe = []
 storage-qemu-3n-probe = []
 storage-qemu-3n-verify-probe = []
+storage-qemu-3n-4096-probe = []
+storage-qemu-3n-4096-verify-probe = []
 
 [[bin]]
 name = "tuff-kernel"

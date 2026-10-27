@@ -69,6 +69,48 @@ impl BlockDevice for Fake {
     }
 }
 
+struct LargeFake {
+    data: [u8; 4096],
+    fail_read: bool,
+    mismatch_at: Option<usize>,
+}
+
+impl LargeFake {
+    fn new() -> Self {
+        Self {
+            data: [0; 4096],
+            fail_read: false,
+            mismatch_at: None,
+        }
+    }
+}
+
+impl BlockDevice for LargeFake {
+    fn block_size(&self) -> u64 {
+        512
+    }
+    fn block_count(&self) -> u64 {
+        131072
+    }
+    fn write_blocks(&mut self, _lba: u64, data: &[u8]) -> Result<(), &'static str> {
+        self.data.copy_from_slice(data);
+        Ok(())
+    }
+    fn flush(&mut self) -> Result<(), &'static str> {
+        Ok(())
+    }
+    fn read_blocks(&mut self, _lba: u64, data: &mut [u8]) -> Result<(), &'static str> {
+        if self.fail_read {
+            return Err("read");
+        }
+        data.copy_from_slice(&self.data);
+        if let Some(index) = self.mismatch_at {
+            data[index] ^= 1;
+        }
+        Ok(())
+    }
+}
+
 fn verify_read(devices: &mut [Fake; 3], output: &mut [u8]) -> Result<(), Replica3nReadError> {
     let payload = vec![0x3D; 512];
     let (left, right) = devices.split_at_mut(1);
@@ -241,4 +283,76 @@ fn persistent_read_rejects_duplicate_devices() {
         Err(Replica3nReadError::DuplicateDevice { replica: 1 })
     );
     assert_eq!(output, [0xA5; 512]);
+}
+
+#[test]
+fn storage4096_write_read_and_boundary_contract() {
+    let payload = vec![0xA7; 4096];
+    let mut devices = [LargeFake::new(), LargeFake::new(), LargeFake::new()];
+    let mut request = Replica3nRequest::new();
+    let (left, right) = devices.split_at_mut(1);
+    let (middle, last) = right.split_at_mut(1);
+    assert!(request
+        .verify(
+            &payload,
+            (&mut left[0], 4096),
+            (&mut middle[0], 4096),
+            (&mut last[0], 4096),
+        )
+        .is_ok());
+    assert_eq!(request.state, Replica3nState::Completed);
+    assert!(storage::block_device::validate_range(512, 131072, 131064, 4096).is_ok());
+    assert!(storage::block_device::validate_range(512, 131072, 131065, 4096).is_err());
+    assert!(storage::block_device::validate_range(512, u64::MAX, u64::MAX, 4096).is_err());
+}
+
+#[test]
+fn storage4096_read_detects_first_middle_last_byte_and_preserves_output() {
+    for mismatch_at in [0, 2048, 4095] {
+        let mut devices = [LargeFake::new(), LargeFake::new(), LargeFake::new()];
+        for device in &mut devices {
+            device.data = [0xA7; 4096];
+        }
+        devices[1].mismatch_at = Some(mismatch_at);
+        let payload = vec![0xA7; 4096];
+        let mut output = [0x5A; 4096];
+        let (left, right) = devices.split_at_mut(1);
+        let (middle, last) = right.split_at_mut(1);
+        let result = Replica3nRequest::verify_read(
+            &payload,
+            &mut output,
+            (Replica3nLocation::new(1, 1), &mut left[0], 4096),
+            (Replica3nLocation::new(1, 2), &mut middle[0], 4096),
+            (Replica3nLocation::new(1, 3), &mut last[0], 4096),
+        );
+        assert_eq!(
+            result,
+            Err(Replica3nReadError::ReplicaMismatch { replica: 1 })
+        );
+        assert_eq!(output, [0x5A; 4096]);
+    }
+}
+
+#[test]
+fn storage4096_read_error_is_not_repaired() {
+    let payload = vec![0xA7; 4096];
+    let mut devices = [LargeFake::new(), LargeFake::new(), LargeFake::new()];
+    for device in &mut devices {
+        device.data = [0xA7; 4096];
+    }
+    devices[2].fail_read = true;
+    let mut output = [0x5A; 4096];
+    let (left, right) = devices.split_at_mut(1);
+    let (middle, last) = right.split_at_mut(1);
+    assert!(matches!(
+        Replica3nRequest::verify_read(
+            &payload,
+            &mut output,
+            (Replica3nLocation::new(2, 1), &mut left[0], 4096),
+            (Replica3nLocation::new(2, 2), &mut middle[0], 4096),
+            (Replica3nLocation::new(2, 3), &mut last[0], 4096),
+        ),
+        Err(Replica3nReadError::ReplicaIoFailure { replica: 2, .. })
+    ));
+    assert_eq!(output, [0x5A; 4096]);
 }

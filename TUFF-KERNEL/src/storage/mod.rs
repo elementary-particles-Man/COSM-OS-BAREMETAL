@@ -11,6 +11,8 @@ pub mod replica_3n;
 #[cfg(any(
     feature = "storage-qemu-probe",
     feature = "storage-qemu-3n-probe",
-    feature = "storage-qemu-3n-verify-probe"
+    feature = "storage-qemu-3n-verify-probe",
+    feature = "storage-qemu-3n-4096-probe",
+    feature = "storage-qemu-3n-4096-verify-probe"
 ))]
 pub mod virtio_blk_pci;

@@ -16,6 +16,10 @@ elif [[ "$STORAGE_PROBE" == "3" ]]; then
     BUILD_FEATURES+=(--features storage-qemu-3n-probe)
 elif [[ "$STORAGE_PROBE" == "verify" ]]; then
     BUILD_FEATURES+=(--features storage-qemu-3n-verify-probe)
+elif [[ "$STORAGE_PROBE" == "4096" ]]; then
+    BUILD_FEATURES+=(--features storage-qemu-3n-4096-probe)
+elif [[ "$STORAGE_PROBE" == "4096-verify" ]]; then
+    BUILD_FEATURES+=(--features storage-qemu-3n-4096-verify-probe)
 fi
 echo "Building TUFF-KERNEL..."
 cargo build "${BUILD_FEATURES[@]}"
@@ -72,6 +76,21 @@ elif [[ "$STORAGE_PROBE" == "verify" ]]; then
             continue
         fi
         QEMU_STORAGE+=(-drive "id=storageverify${index},if=none,format=raw,file=$image" -device "virtio-blk-pci,drive=storageverify${index},disable-legacy=off")
+    done
+elif [[ "$STORAGE_PROBE" == "4096" || "$STORAGE_PROBE" == "4096-verify" ]]; then
+    for index in 0 1 2; do
+        image="$TARGET_DIR/storage-qemu-3n-4096-${index}.raw"
+        if [[ ! -f "$image" ]]; then
+            if [[ "$STORAGE_PROBE" == "4096-verify" ]]; then
+                echo "Missing 4096 restart-verify image: $image" >&2
+                exit 1
+            fi
+            truncate -s 64M "$image"
+        fi
+        if [[ "${STORAGE_VERIFY_MISSING_INDEX:-}" == "$index" ]]; then
+            continue
+        fi
+        QEMU_STORAGE+=(-drive "id=storage4096${index},if=none,format=raw,file=$image" -device "virtio-blk-pci,drive=storage4096${index},disable-legacy=off")
     done
 fi
 qemu-system-x86_64 \
