@@ -50,6 +50,49 @@ pub struct Replica3nRequest {
 }
 
 impl Replica3nRequest {
+    pub fn read_consistent<D0: BlockDevice, D1: BlockDevice, D2: BlockDevice>(
+        output: &mut [u8],
+        replica0: (Replica3nLocation, &mut D0, u64),
+        replica1: (Replica3nLocation, &mut D1, u64),
+        replica2: (Replica3nLocation, &mut D2, u64),
+    ) -> Result<(), Replica3nReadError> {
+        if output.len() != 512 && output.len() != 4096 {
+            return Err(Replica3nReadError::InvalidBuffer);
+        }
+        if replica0.0 == replica1.0 {
+            return Err(Replica3nReadError::DuplicateDevice { replica: 1 });
+        }
+        if replica0.0 == replica2.0 {
+            return Err(Replica3nReadError::DuplicateDevice { replica: 2 });
+        }
+        if replica1.0 == replica2.0 {
+            return Err(Replica3nReadError::DuplicateDevice { replica: 2 });
+        }
+        let mut read0 = alloc::vec![0u8; output.len()];
+        let mut read1 = alloc::vec![0u8; output.len()];
+        let mut read2 = alloc::vec![0u8; output.len()];
+        replica0
+            .1
+            .read_blocks(replica0.2, &mut read0)
+            .map_err(|reason| Replica3nReadError::ReplicaIoFailure { replica: 0, reason })?;
+        replica1
+            .1
+            .read_blocks(replica1.2, &mut read1)
+            .map_err(|reason| Replica3nReadError::ReplicaIoFailure { replica: 1, reason })?;
+        replica2
+            .1
+            .read_blocks(replica2.2, &mut read2)
+            .map_err(|reason| Replica3nReadError::ReplicaIoFailure { replica: 2, reason })?;
+        if read0 != read1 {
+            return Err(Replica3nReadError::ReplicaMismatch { replica: 1 });
+        }
+        if read0 != read2 {
+            return Err(Replica3nReadError::ReplicaMismatch { replica: 2 });
+        }
+        output.copy_from_slice(&read0);
+        Ok(())
+    }
+
     pub const fn new() -> Self {
         Self {
             state: Replica3nState::Queued,

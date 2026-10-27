@@ -1,4 +1,5 @@
 pub mod block_device;
+pub mod cse_storage_bridge;
 pub mod db_chunk;
 pub mod fic;
 pub mod folder_policy;
