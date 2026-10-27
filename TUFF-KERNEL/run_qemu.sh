@@ -83,6 +83,9 @@ elif [[ "$STORAGE_PROBE" == "queue-4096" ]]; then
     for index in 0 1 2; do
         image="$TARGET_DIR/storage-qemu-3n-queue-${index}.raw"
         [[ -f "$image" ]] || truncate -s 64M "$image"
+        if [[ "${STORAGE_VERIFY_MISSING_INDEX:-}" == "$index" ]]; then
+            continue
+        fi
         QEMU_STORAGE+=(-drive "id=storagequeue${index},if=none,format=raw,file=$image" -device "virtio-blk-pci,drive=storagequeue${index},disable-legacy=off")
     done
 elif [[ "$STORAGE_PROBE" == "4096" || "$STORAGE_PROBE" == "4096-verify" ]]; then
