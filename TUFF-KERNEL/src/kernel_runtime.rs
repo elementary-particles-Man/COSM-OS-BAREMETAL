@@ -8,15 +8,27 @@ use tuff_kernel::boot::boot_info::BootInfo;
     feature = "storage-qemu-3n-verify-probe",
     feature = "storage-qemu-3n-4096-probe",
     feature = "storage-qemu-3n-4096-verify-probe",
-    feature = "storage-qemu-3n-queue-probe"
+    feature = "storage-qemu-3n-queue-probe",
+    feature = "storage-qemu-p3-p5-integrated-probe"
 ))]
 use tuff_kernel::bus::pcie;
 use tuff_kernel::cpu;
 use tuff_kernel::memory::{frame_allocator::FRAME_ALLOCATOR, heap, paging};
 use tuff_kernel::simd;
+#[cfg(feature = "storage-qemu-p3-p5-integrated-probe")]
+use tuff_kernel::storage::fmc_format::FmcControlSnapshot;
+#[cfg(feature = "storage-qemu-p3-p5-integrated-probe")]
+use tuff_kernel::storage::genesis::GenesisRecord;
+#[cfg(feature = "storage-qemu-p3-p5-integrated-probe")]
+use tuff_kernel::storage::genesis_identity::{DataId, FsUuid, ObjectIdentity};
+#[cfg(feature = "storage-qemu-p3-p5-integrated-probe")]
+use tuff_kernel::storage::metadata_cow::PhysicalMetadataCow;
+#[cfg(feature = "storage-qemu-p3-p5-integrated-probe")]
+use tuff_kernel::storage::metadata_store::{ReplicaDevices, ThreeReplicaMetadataStore};
 #[cfg(any(
     feature = "storage-qemu-probe",
-    feature = "storage-qemu-3n-queue-probe"
+    feature = "storage-qemu-3n-queue-probe",
+    feature = "storage-qemu-p3-p5-integrated-probe"
 ))]
 use tuff_kernel::storage::physical_rw_queue::{
     DataType, PhysicalRwQueue, PhysicalRwRequest, PlacementCondition,
@@ -24,7 +36,8 @@ use tuff_kernel::storage::physical_rw_queue::{
 #[cfg(any(
     feature = "storage-qemu-3n-verify-probe",
     feature = "storage-qemu-3n-4096-verify-probe",
-    feature = "storage-qemu-3n-queue-probe"
+    feature = "storage-qemu-3n-queue-probe",
+    feature = "storage-qemu-p3-p5-integrated-probe"
 ))]
 use tuff_kernel::storage::replica_3n::Replica3nLocation;
 #[cfg(any(
@@ -32,16 +45,20 @@ use tuff_kernel::storage::replica_3n::Replica3nLocation;
     feature = "storage-qemu-3n-verify-probe",
     feature = "storage-qemu-3n-4096-probe",
     feature = "storage-qemu-3n-4096-verify-probe",
-    feature = "storage-qemu-3n-queue-probe"
+    feature = "storage-qemu-3n-queue-probe",
+    feature = "storage-qemu-p3-p5-integrated-probe"
 ))]
 use tuff_kernel::storage::replica_3n::Replica3nRequest;
+#[cfg(feature = "storage-qemu-p3-p5-integrated-probe")]
+use tuff_kernel::storage::tod::{FmcLocator, TodDirectory};
 #[cfg(any(
     feature = "storage-qemu-probe",
     feature = "storage-qemu-3n-probe",
     feature = "storage-qemu-3n-verify-probe",
     feature = "storage-qemu-3n-4096-probe",
     feature = "storage-qemu-3n-4096-verify-probe",
-    feature = "storage-qemu-3n-queue-probe"
+    feature = "storage-qemu-3n-queue-probe",
+    feature = "storage-qemu-p3-p5-integrated-probe"
 ))]
 use tuff_kernel::storage::virtio_blk_pci::VirtioBlkPci;
 
@@ -164,6 +181,73 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         ) {
             Ok(()) => serial_println!("TUFF-STORAGE: PHYSICAL_3N_VERIFIED"),
             Err(error) => fatal_halt(error.reason),
+        }
+    }
+
+    #[cfg(feature = "storage-qemu-p3-p5-integrated-probe")]
+    unsafe {
+        serial_println!("TUFF-STORAGE: Starting P3-P5 persistent metadata probe...");
+        let result = (|| -> Result<(), &'static str> {
+            let locations = pcie::find_legacy_virtio_blocks().map_err(|_| "PCI scan failed")?;
+            if locations.len() < 3 {
+                return Err("ReplicaUnavailable");
+            }
+            let first = VirtioBlkPci::probe_at(locations[0].0, locations[0].1)
+                .map_err(|_| "probe 0 failed")?;
+            let second = VirtioBlkPci::probe_at(locations[1].0, locations[1].1)
+                .map_err(|_| "probe 1 failed")?;
+            let third = VirtioBlkPci::probe_at(locations[2].0, locations[2].1)
+                .map_err(|_| "probe 2 failed")?;
+            let devices = ReplicaDevices {
+                first: Replica3nLocation::new(locations[0].0, locations[0].1),
+                second: Replica3nLocation::new(locations[1].0, locations[1].1),
+                third: Replica3nLocation::new(locations[2].0, locations[2].1),
+            };
+            let mut genesis_store = ThreeReplicaMetadataStore::new(devices, first, second, third)
+                .map_err(|_| "duplicate replica")?;
+            let fs_uuid = FsUuid([0x50, 0x33, 0x50, 0x35, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+            GenesisRecord::new(fs_uuid)
+                .persist(&mut genesis_store)
+                .map_err(|_| "Genesis 3N failed")?;
+            let genesis =
+                GenesisRecord::load(&mut genesis_store).map_err(|_| "Genesis read failed")?;
+            if genesis.fs_uuid != fs_uuid {
+                return Err("Genesis mismatch");
+            }
+            let mut cow = PhysicalMetadataCow {
+                store: genesis_store,
+            };
+            let identity = ObjectIdentity::new(fs_uuid, DataId(1));
+            let fmc = FmcControlSnapshot {
+                identity,
+                generation: 1,
+                secid: 0,
+                j_generation: 0,
+                last_marker: 0,
+                pending_count: 0,
+            };
+            let locator = FmcLocator {
+                lba: 16_384,
+                generation: 1,
+            };
+            cow.write_fmc(locator, &fmc).map_err(|_| "FMC 3N failed")?;
+            let loaded = cow.read_fmc(locator).map_err(|_| "FMC read failed")?;
+            if loaded != fmc {
+                return Err("FMC mismatch");
+            }
+            let mut tod = TodDirectory::new();
+            tod.publish(DataId(1), locator)
+                .map_err(|_| "TOD duplicate")?;
+            cow.write_tod(65_536, &tod).map_err(|_| "TOD 3N failed")?;
+            let loaded_tod = cow.read_tod(65_536).map_err(|_| "TOD read failed")?;
+            if loaded_tod.current(DataId(1)).map_err(|_| "TOD missing")? != locator {
+                return Err("TOD mismatch");
+            }
+            Ok(())
+        })();
+        match result {
+            Ok(()) => serial_println!("TUFF-STORAGE: P3_P5_METADATA_3N_VERIFIED"),
+            Err(reason) => serial_println!("TUFF-STORAGE: P3_P5 Failed {}", reason),
         }
     }
 

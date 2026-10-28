@@ -67,6 +67,12 @@ elif [[ "$STORAGE_PROBE" == "3" ]]; then
         fi
         QEMU_STORAGE+=(-drive "id=storageprobe${index},if=none,format=raw,file=$image" -device "virtio-blk-pci,drive=storageprobe${index},disable-legacy=off")
     done
+elif [[ "$STORAGE_PROBE" == "p3-p5" ]]; then
+    for index in 0 1 2; do
+        image="$TARGET_DIR/storage-qemu-p3-p5-${index}.raw"
+        [[ -f "$image" ]] || truncate -s 64M "$image"
+        QEMU_STORAGE+=(-drive "id=storagep3p5${index},if=none,format=raw,file=$image" -device "virtio-blk-pci,drive=storagep3p5${index},disable-legacy=off")
+    done
 elif [[ "$STORAGE_PROBE" == "verify" ]]; then
     for index in 0 1 2; do
         image="$TARGET_DIR/storage-qemu-3n-${index}.raw"
