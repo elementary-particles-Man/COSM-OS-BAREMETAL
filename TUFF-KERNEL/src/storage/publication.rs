@@ -1,4 +1,6 @@
 use super::commit_evidence::CommitEvidence;
+use super::genesis_identity::{DataId, FsUuid};
+use super::publication_lock::{LockError, PublicationLock};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PublicationState {
     Prepared,
@@ -10,6 +12,7 @@ pub enum PublicationState {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PublicationError {
+    LockBusy,
     Conflict,
     PhysicalFailed,
     TodFailed,
@@ -36,6 +39,28 @@ impl<B: PublicationBackend> PublicationEngine<B> {
     }
     pub fn state(&self) -> PublicationState {
         self.state
+    }
+
+    /// Publishes one object while holding the existing FS/DataID lock.
+    /// The lock is acquired before any candidate backend mutation and is
+    /// released on every return path, including physical and evidence errors.
+    pub fn publish_locked(
+        &mut self,
+        lock: &mut PublicationLock,
+        fs_uuid: FsUuid,
+        data_id: DataId,
+        evidence: CommitEvidence,
+        expected: (u64, [u8; 32]),
+    ) -> Result<(), PublicationError> {
+        lock.acquire(fs_uuid, data_id)
+            .map_err(|error| match error {
+                LockError::WriterBusy | LockError::DataBusy | LockError::WrongOwner => {
+                    PublicationError::LockBusy
+                }
+            })?;
+        let result = self.publish(evidence, expected);
+        lock.release();
+        result
     }
     pub fn publish(
         &mut self,

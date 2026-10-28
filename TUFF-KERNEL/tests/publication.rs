@@ -10,6 +10,9 @@ pub mod storage {
     pub mod publication {
         include!("../src/storage/publication.rs");
     }
+    pub mod publication_lock {
+        include!("../src/storage/publication_lock.rs");
+    }
 }
 use storage::commit_evidence::*;
 use storage::genesis_identity::*;
@@ -80,4 +83,28 @@ fn conflict_does_not_activate() {
         Err(PublicationError::Conflict)
     );
     assert_eq!(p.state(), PublicationState::Failed);
+}
+
+#[test]
+fn locked_publication_releases_lock_after_success() {
+    let mut engine = PublicationEngine::new(B::default());
+    let mut lock = storage::publication_lock::PublicationLock::new();
+    assert_eq!(
+        engine.publish_locked(&mut lock, FsUuid([1; 16]), DataId(2), ev(), (1, [0; 32]),),
+        Ok(())
+    );
+    assert!(!lock.owns(FsUuid([1; 16]), DataId(2)));
+}
+
+#[test]
+fn locked_publication_conflict_does_not_activate_or_retain_lock() {
+    let mut b = B::default();
+    b.changed = true;
+    let mut engine = PublicationEngine::new(b);
+    let mut lock = storage::publication_lock::PublicationLock::new();
+    assert_eq!(
+        engine.publish_locked(&mut lock, FsUuid([1; 16]), DataId(2), ev(), (1, [0; 32]),),
+        Err(PublicationError::Conflict)
+    );
+    assert!(!lock.owns(FsUuid([1; 16]), DataId(2)));
 }
