@@ -13,6 +13,7 @@ pub mod j_generation;
 pub mod j_guard;
 pub mod logical_io;
 pub mod map_chunk;
+pub mod metadata_cow;
 pub mod metadata_store;
 pub mod n_control;
 pub mod physical_rw_queue;
