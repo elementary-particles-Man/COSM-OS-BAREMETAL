@@ -24,6 +24,8 @@ elif [[ "$STORAGE_PROBE" == "queue-4096" ]]; then
     BUILD_FEATURES+=(--features storage-qemu-3n-queue-probe)
 elif [[ "$STORAGE_PROBE" == "p3-p5" ]]; then
     BUILD_FEATURES+=(--features storage-qemu-p3-p5-integrated-probe)
+elif [[ "$STORAGE_PROBE" == "p3-p5-recover" ]]; then
+    BUILD_FEATURES+=(--features storage-qemu-p3-p5-recover-probe)
 fi
 echo "Building TUFF-KERNEL..."
 cargo build "${BUILD_FEATURES[@]}"
@@ -69,9 +71,13 @@ elif [[ "$STORAGE_PROBE" == "3" ]]; then
         fi
         QEMU_STORAGE+=(-drive "id=storageprobe${index},if=none,format=raw,file=$image" -device "virtio-blk-pci,drive=storageprobe${index},disable-legacy=off")
     done
-elif [[ "$STORAGE_PROBE" == "p3-p5" ]]; then
+elif [[ "$STORAGE_PROBE" == "p3-p5" || "$STORAGE_PROBE" == "p3-p5-recover" ]]; then
     for index in 0 1 2; do
         image="$TARGET_DIR/storage-qemu-p3-p5-${index}.raw"
+        if [[ ! -f "$image" && "$STORAGE_PROBE" == "p3-p5-recover" ]]; then
+            echo "Missing P3-P5 recovery image: $image" >&2
+            exit 1
+        fi
         [[ -f "$image" ]] || truncate -s 64M "$image"
         QEMU_STORAGE+=(-drive "id=storagep3p5${index},if=none,format=raw,file=$image" -device "virtio-blk-pci,drive=storagep3p5${index},disable-legacy=off")
     done

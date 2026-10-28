@@ -11,7 +11,8 @@ pub struct PcieScanBoundary {
     feature = "storage-qemu-3n-4096-probe",
     feature = "storage-qemu-3n-4096-verify-probe",
     feature = "storage-qemu-3n-queue-probe",
-    feature = "storage-qemu-p3-p5-integrated-probe"
+    feature = "storage-qemu-p3-p5-integrated-probe",
+    feature = "storage-qemu-p3-p5-recover-probe"
 ))]
 pub fn find_legacy_virtio_block() -> Result<(u16, u16), &'static str> {
     for bus in 0..=255u16 {
@@ -34,7 +35,8 @@ pub fn find_legacy_virtio_block() -> Result<(u16, u16), &'static str> {
     feature = "storage-qemu-3n-4096-probe",
     feature = "storage-qemu-3n-4096-verify-probe",
     feature = "storage-qemu-3n-queue-probe",
-    feature = "storage-qemu-p3-p5-integrated-probe"
+    feature = "storage-qemu-p3-p5-integrated-probe",
+    feature = "storage-qemu-p3-p5-recover-probe"
 ))]
 pub fn find_legacy_virtio_blocks() -> Result<[(u16, u16); 3], &'static str> {
     let mut found = [(0u16, 0u16); 3];
@@ -70,7 +72,8 @@ pub fn find_legacy_virtio_blocks() -> Result<[(u16, u16); 3], &'static str> {
     feature = "storage-qemu-3n-4096-probe",
     feature = "storage-qemu-3n-4096-verify-probe",
     feature = "storage-qemu-3n-queue-probe",
-    feature = "storage-qemu-p3-p5-integrated-probe"
+    feature = "storage-qemu-p3-p5-integrated-probe",
+    feature = "storage-qemu-p3-p5-recover-probe"
 ))]
 unsafe fn pci_config_read(address: u32) -> u32 {
     core::arch::asm!("out dx, eax", in("dx") 0xCF8u16, in("eax") address, options(nostack, nomem));
@@ -86,7 +89,8 @@ unsafe fn pci_config_read(address: u32) -> u32 {
     feature = "storage-qemu-3n-4096-probe",
     feature = "storage-qemu-3n-4096-verify-probe",
     feature = "storage-qemu-3n-queue-probe",
-    feature = "storage-qemu-p3-p5-integrated-probe"
+    feature = "storage-qemu-p3-p5-integrated-probe",
+    feature = "storage-qemu-p3-p5-recover-probe"
 ))]
 pub unsafe fn config_read(bus: u16, slot: u16, offset: u8) -> u32 {
     pci_config_read(
@@ -101,7 +105,8 @@ pub unsafe fn config_read(bus: u16, slot: u16, offset: u8) -> u32 {
     feature = "storage-qemu-3n-4096-probe",
     feature = "storage-qemu-3n-4096-verify-probe",
     feature = "storage-qemu-3n-queue-probe",
-    feature = "storage-qemu-p3-p5-integrated-probe"
+    feature = "storage-qemu-p3-p5-integrated-probe",
+    feature = "storage-qemu-p3-p5-recover-probe"
 ))]
 pub unsafe fn config_write(bus: u16, slot: u16, offset: u8, value: u32) {
     let address =

@@ -2,7 +2,10 @@ use crate::gdt;
 use crate::task::executor::Executor;
 use crate::{interrupts, kernel_security};
 use core::arch::asm;
-#[cfg(feature = "storage-qemu-p3-p5-integrated-probe")]
+#[cfg(any(
+    feature = "storage-qemu-p3-p5-integrated-probe",
+    feature = "storage-qemu-p3-p5-recover-probe"
+))]
 use sha2::Digest;
 use tuff_kernel::boot::boot_info::BootInfo;
 #[cfg(any(
@@ -11,23 +14,42 @@ use tuff_kernel::boot::boot_info::BootInfo;
     feature = "storage-qemu-3n-4096-probe",
     feature = "storage-qemu-3n-4096-verify-probe",
     feature = "storage-qemu-3n-queue-probe",
-    feature = "storage-qemu-p3-p5-integrated-probe"
+    feature = "storage-qemu-p3-p5-integrated-probe",
+    feature = "storage-qemu-p3-p5-recover-probe"
 ))]
 use tuff_kernel::bus::pcie;
 use tuff_kernel::cpu;
 use tuff_kernel::memory::{frame_allocator::FRAME_ALLOCATOR, heap, paging};
 use tuff_kernel::simd;
-#[cfg(feature = "storage-qemu-p3-p5-integrated-probe")]
+#[cfg(any(
+    feature = "storage-qemu-p3-p5-integrated-probe",
+    feature = "storage-qemu-p3-p5-recover-probe"
+))]
 use tuff_kernel::storage::commit_evidence::CommitEvidence;
-#[cfg(feature = "storage-qemu-p3-p5-integrated-probe")]
+#[cfg(any(
+    feature = "storage-qemu-p3-p5-integrated-probe",
+    feature = "storage-qemu-p3-p5-recover-probe"
+))]
 use tuff_kernel::storage::fmc_format::FmcControlSnapshot;
-#[cfg(feature = "storage-qemu-p3-p5-integrated-probe")]
+#[cfg(any(
+    feature = "storage-qemu-p3-p5-integrated-probe",
+    feature = "storage-qemu-p3-p5-recover-probe"
+))]
 use tuff_kernel::storage::genesis::GenesisRecord;
-#[cfg(feature = "storage-qemu-p3-p5-integrated-probe")]
+#[cfg(any(
+    feature = "storage-qemu-p3-p5-integrated-probe",
+    feature = "storage-qemu-p3-p5-recover-probe"
+))]
 use tuff_kernel::storage::genesis_identity::{DataId, FsUuid, ObjectIdentity};
-#[cfg(feature = "storage-qemu-p3-p5-integrated-probe")]
+#[cfg(any(
+    feature = "storage-qemu-p3-p5-integrated-probe",
+    feature = "storage-qemu-p3-p5-recover-probe"
+))]
 use tuff_kernel::storage::metadata_cow::PhysicalMetadataCow;
-#[cfg(feature = "storage-qemu-p3-p5-integrated-probe")]
+#[cfg(any(
+    feature = "storage-qemu-p3-p5-integrated-probe",
+    feature = "storage-qemu-p3-p5-recover-probe"
+))]
 use tuff_kernel::storage::metadata_store::{ReplicaDevices, ThreeReplicaMetadataStore};
 #[cfg(any(
     feature = "storage-qemu-probe",
@@ -43,7 +65,8 @@ use tuff_kernel::storage::publication::{PhysicalPublicationBackend, PublicationE
     feature = "storage-qemu-3n-verify-probe",
     feature = "storage-qemu-3n-4096-verify-probe",
     feature = "storage-qemu-3n-queue-probe",
-    feature = "storage-qemu-p3-p5-integrated-probe"
+    feature = "storage-qemu-p3-p5-integrated-probe",
+    feature = "storage-qemu-p3-p5-recover-probe"
 ))]
 use tuff_kernel::storage::replica_3n::Replica3nLocation;
 #[cfg(any(
@@ -52,10 +75,14 @@ use tuff_kernel::storage::replica_3n::Replica3nLocation;
     feature = "storage-qemu-3n-4096-probe",
     feature = "storage-qemu-3n-4096-verify-probe",
     feature = "storage-qemu-3n-queue-probe",
-    feature = "storage-qemu-p3-p5-integrated-probe"
+    feature = "storage-qemu-p3-p5-integrated-probe",
+    feature = "storage-qemu-p3-p5-recover-probe"
 ))]
 use tuff_kernel::storage::replica_3n::Replica3nRequest;
-#[cfg(feature = "storage-qemu-p3-p5-integrated-probe")]
+#[cfg(any(
+    feature = "storage-qemu-p3-p5-integrated-probe",
+    feature = "storage-qemu-p3-p5-recover-probe"
+))]
 use tuff_kernel::storage::tod::{FmcLocator, TodDirectory};
 #[cfg(any(
     feature = "storage-qemu-probe",
@@ -64,7 +91,8 @@ use tuff_kernel::storage::tod::{FmcLocator, TodDirectory};
     feature = "storage-qemu-3n-4096-probe",
     feature = "storage-qemu-3n-4096-verify-probe",
     feature = "storage-qemu-3n-queue-probe",
-    feature = "storage-qemu-p3-p5-integrated-probe"
+    feature = "storage-qemu-p3-p5-integrated-probe",
+    feature = "storage-qemu-p3-p5-recover-probe"
 ))]
 use tuff_kernel::storage::virtio_blk_pci::VirtioBlkPci;
 
@@ -510,6 +538,68 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             }
         } else {
             serial_println!("TUFF-STORAGE: QUEUE ReplicaUnavailable");
+        }
+    }
+
+    #[cfg(feature = "storage-qemu-p3-p5-recover-probe")]
+    unsafe {
+        serial_println!("TUFF-STORAGE: Starting P3-P5 RECOVER probe...");
+        let result = (|| -> Result<(), &'static str> {
+            let locations = pcie::find_legacy_virtio_blocks().map_err(|_| "PCI scan failed")?;
+            if locations.len() < 3 {
+                return Err("ReplicaUnavailable");
+            }
+            let first = VirtioBlkPci::probe_at(locations[0].0, locations[0].1)
+                .map_err(|_| "probe 0 failed")?;
+            let second = VirtioBlkPci::probe_at(locations[1].0, locations[1].1)
+                .map_err(|_| "probe 1 failed")?;
+            let third = VirtioBlkPci::probe_at(locations[2].0, locations[2].1)
+                .map_err(|_| "probe 2 failed")?;
+            let replicas = ReplicaDevices {
+                first: Replica3nLocation::new(locations[0].0, locations[0].1),
+                second: Replica3nLocation::new(locations[1].0, locations[1].1),
+                third: Replica3nLocation::new(locations[2].0, locations[2].1),
+            };
+            let mut store = ThreeReplicaMetadataStore::new(replicas, first, second, third)
+                .map_err(|_| "duplicate replica")?;
+            let genesis = GenesisRecord::load(&mut store).map_err(|_| "Genesis recovery failed")?;
+            let expected_uuid =
+                FsUuid([0x50, 0x33, 0x50, 0x35, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+            if genesis.fs_uuid != expected_uuid {
+                return Err("FS_UUID mismatch");
+            }
+            let mut fmc = [0u8; 4096];
+            store
+                .read_record(16_384, &mut fmc)
+                .map_err(|_| "FMC recovery failed")?;
+            let snapshot = tuff_kernel::storage::fmc_format::FmcControlSnapshot::decode(&fmc)
+                .map_err(|_| "FMC invalid")?;
+            if snapshot.identity.fs_uuid != expected_uuid || snapshot.generation == 0 {
+                return Err("FMC identity invalid");
+            }
+            let mut tod = [0u8; 4096];
+            store
+                .read_record(65_536, &mut tod)
+                .map_err(|_| "TOD recovery failed")?;
+            let directory = TodDirectory::decode_page(&tod).map_err(|_| "TOD invalid")?;
+            if directory.current(snapshot.identity.data_id).is_err() {
+                return Err("TOD current missing");
+            }
+            let mut evidence = [0u8; 4096];
+            store
+                .read_record(2_048, &mut evidence)
+                .map_err(|_| "Commit Evidence recovery failed")?;
+            let record =
+                CommitEvidence::decode(&evidence).map_err(|_| "Commit Evidence invalid")?;
+            if record.fs_uuid != expected_uuid || record.data_id != snapshot.identity.data_id {
+                return Err("Commit identity mismatch");
+            }
+            serial_println!("TUFF-STORAGE: P3_P5_RESTART_RECOVERY_VERIFIED");
+            serial_println!("TUFF-STORAGE: P3_P5_RAW_RECOVERY_VERIFIED");
+            Ok(())
+        })();
+        if let Err(reason) = result {
+            serial_println!("TUFF-STORAGE: RECOVER Failed {}", reason);
         }
     }
 
