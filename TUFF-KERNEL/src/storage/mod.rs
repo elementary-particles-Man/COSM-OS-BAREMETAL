@@ -1,4 +1,5 @@
 pub mod block_device;
+pub mod commit_evidence;
 pub mod cse_storage_bridge;
 pub mod data_id_allocator;
 pub mod db_chunk;
@@ -13,6 +14,7 @@ pub mod j_guard;
 pub mod logical_io;
 pub mod map_chunk;
 pub mod physical_rw_queue;
+pub mod publication;
 pub mod replica_3n;
 pub mod tod;
 #[cfg(any(
