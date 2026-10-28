@@ -1,0 +1,58 @@
+use super::genesis_identity::{DataId, FsUuid};
+pub const FMC_BYTES: usize = 4096;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FmcControlSnapshot {
+    pub identity: super::genesis_identity::ObjectIdentity,
+    pub generation: u64,
+    pub secid: u8,
+    pub j_generation: u64,
+    pub last_marker: u64,
+    pub pending_count: u8,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FmcError {
+    Invalid,
+    Unsupported,
+    Overflow,
+    TooManyPending,
+}
+impl FmcControlSnapshot {
+    pub fn encode(&self) -> Result<[u8; FMC_BYTES], FmcError> {
+        if self.pending_count > 5 {
+            return Err(FmcError::TooManyPending);
+        }
+        let mut b = [0; FMC_BYTES];
+        b[..4].copy_from_slice(b"FMC1");
+        b[4..20].copy_from_slice(&self.identity.fs_uuid.0);
+        b[20..28].copy_from_slice(&self.identity.data_id.0.to_le_bytes());
+        b[28..36].copy_from_slice(&self.generation.to_le_bytes());
+        b[36] = self.secid;
+        b[37..45].copy_from_slice(&self.j_generation.to_le_bytes());
+        b[45..53].copy_from_slice(&self.last_marker.to_le_bytes());
+        b[53] = self.pending_count;
+        Ok(b)
+    }
+    pub fn decode(b: &[u8; FMC_BYTES]) -> Result<Self, FmcError> {
+        if &b[..4] != b"FMC1" {
+            return Err(FmcError::Invalid);
+        };
+        let p = b[53];
+        if p > 5 {
+            return Err(FmcError::TooManyPending);
+        };
+        Ok(Self {
+            identity: super::genesis_identity::ObjectIdentity::new(
+                FsUuid(b[4..20].try_into().unwrap()),
+                DataId(u64::from_le_bytes(b[20..28].try_into().unwrap())),
+            ),
+            generation: u64::from_le_bytes(b[28..36].try_into().unwrap()),
+            secid: b[36],
+            j_generation: u64::from_le_bytes(b[37..45].try_into().unwrap()),
+            last_marker: u64::from_le_bytes(b[45..53].try_into().unwrap()),
+            pending_count: p,
+        })
+    }
+    pub fn next_generation(&self) -> Result<u64, FmcError> {
+        self.generation.checked_add(1).ok_or(FmcError::Overflow)
+    }
+}

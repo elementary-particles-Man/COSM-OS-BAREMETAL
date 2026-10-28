@@ -3,6 +3,7 @@ pub mod cse_storage_bridge;
 pub mod data_id_allocator;
 pub mod db_chunk;
 pub mod fic;
+pub mod fmc_format;
 pub mod folder_policy;
 pub mod frontier_journal;
 pub mod genesis;
@@ -13,6 +14,7 @@ pub mod logical_io;
 pub mod map_chunk;
 pub mod physical_rw_queue;
 pub mod replica_3n;
+pub mod tod;
 #[cfg(any(
     feature = "storage-qemu-probe",
     feature = "storage-qemu-3n-probe",
