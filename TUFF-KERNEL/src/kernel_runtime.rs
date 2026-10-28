@@ -2,6 +2,8 @@ use crate::gdt;
 use crate::task::executor::Executor;
 use crate::{interrupts, kernel_security};
 use core::arch::asm;
+#[cfg(feature = "storage-qemu-p3-p5-integrated-probe")]
+use sha2::Digest;
 use tuff_kernel::boot::boot_info::BootInfo;
 #[cfg(any(
     feature = "storage-qemu-3n-probe",
@@ -15,6 +17,8 @@ use tuff_kernel::bus::pcie;
 use tuff_kernel::cpu;
 use tuff_kernel::memory::{frame_allocator::FRAME_ALLOCATOR, heap, paging};
 use tuff_kernel::simd;
+#[cfg(feature = "storage-qemu-p3-p5-integrated-probe")]
+use tuff_kernel::storage::commit_evidence::CommitEvidence;
 #[cfg(feature = "storage-qemu-p3-p5-integrated-probe")]
 use tuff_kernel::storage::fmc_format::FmcControlSnapshot;
 #[cfg(feature = "storage-qemu-p3-p5-integrated-probe")]
@@ -33,6 +37,8 @@ use tuff_kernel::storage::metadata_store::{ReplicaDevices, ThreeReplicaMetadataS
 use tuff_kernel::storage::physical_rw_queue::{
     DataType, PhysicalRwQueue, PhysicalRwRequest, PlacementCondition,
 };
+#[cfg(feature = "storage-qemu-p3-p5-integrated-probe")]
+use tuff_kernel::storage::publication::{PhysicalPublicationBackend, PublicationEngine};
 #[cfg(any(
     feature = "storage-qemu-3n-verify-probe",
     feature = "storage-qemu-3n-4096-verify-probe",
@@ -243,10 +249,40 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             if loaded_tod.current(DataId(1)).map_err(|_| "TOD missing")? != locator {
                 return Err("TOD mismatch");
             }
+            let backend =
+                PhysicalPublicationBackend::prepare(cow.store, 16_384, 65_536, &fmc, &tod)
+                    .map_err(|_| "publication prepare failed")?;
+            let mut publication = PublicationEngine::new(backend);
+            let fmc_digest =
+                sha2::Sha256::digest(fmc.encode().map_err(|_| "FMC encode failed")?).into();
+            let tod_digest =
+                sha2::Sha256::digest(tod.encode_page().map_err(|_| "TOD encode failed")?).into();
+            let evidence = CommitEvidence {
+                fs_uuid,
+                transaction_id: 1,
+                data_id: DataId(1),
+                generation: 1,
+                previous_digest: [0; 32],
+                fmc_lba: 16_384,
+                fmc_digest,
+                tod_lba: 65_536,
+                tod_digest,
+                frontier_high_water: 2,
+            };
+            publication
+                .publish(evidence, (0, [0; 32]))
+                .map_err(|_| "publication failed")?;
+            if publication.state() != tuff_kernel::storage::publication::PublicationState::Committed
+            {
+                return Err("publication not committed");
+            }
             Ok(())
         })();
         match result {
-            Ok(()) => serial_println!("TUFF-STORAGE: P3_P5_METADATA_3N_VERIFIED"),
+            Ok(()) => {
+                serial_println!("TUFF-STORAGE: P3_P5_METADATA_3N_VERIFIED");
+                serial_println!("TUFF-STORAGE: P3_P5_PUBLICATION_VERIFIED");
+            }
             Err(reason) => serial_println!("TUFF-STORAGE: P3_P5 Failed {}", reason),
         }
     }
