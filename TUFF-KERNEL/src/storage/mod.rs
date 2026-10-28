@@ -13,10 +13,13 @@ pub mod j_generation;
 pub mod j_guard;
 pub mod logical_io;
 pub mod map_chunk;
+pub mod n_control;
 pub mod physical_rw_queue;
 pub mod publication;
+pub mod raw_recovery;
 pub mod replica_3n;
 pub mod tod;
+pub mod tod_recovery;
 #[cfg(any(
     feature = "storage-qemu-probe",
     feature = "storage-qemu-3n-probe",
