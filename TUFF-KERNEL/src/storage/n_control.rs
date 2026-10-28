@@ -43,4 +43,11 @@ impl NState {
         self.pending = [None; 5];
         Ok(())
     }
+
+    pub fn pending_count(&self) -> u8 {
+        self.pending.iter().filter(|x| x.is_some()).count() as u8
+    }
+    pub fn committed(&self) -> Option<DataId> {
+        self.committed
+    }
 }
