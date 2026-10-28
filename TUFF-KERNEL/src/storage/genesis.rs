@@ -1,4 +1,6 @@
+use super::block_device::BlockDevice;
 use super::genesis_identity::FsUuid;
+use super::metadata_store::{ThreeReplicaMetadataStore, METADATA_RECORD_BYTES};
 
 pub const GENESIS_BYTES: usize = 4096;
 const MAGIC: &[u8; 8] = b"TUFFGEN1";
@@ -9,6 +11,26 @@ pub struct GenesisRecord {
     pub block_size: u32,
     pub replica_count: u8,
     pub version: u16,
+}
+
+impl GenesisRecord {
+    pub fn persist<D0: BlockDevice, D1: BlockDevice, D2: BlockDevice>(
+        &self,
+        store: &mut ThreeReplicaMetadataStore<D0, D1, D2>,
+    ) -> Result<(), super::replica_3n::Replica3nError> {
+        let encoded = self.encode();
+        store.write_record(0, &encoded)
+    }
+
+    pub fn load<D0: BlockDevice, D1: BlockDevice, D2: BlockDevice>(
+        store: &mut ThreeReplicaMetadataStore<D0, D1, D2>,
+    ) -> Result<Self, &'static str> {
+        let mut bytes = [0u8; METADATA_RECORD_BYTES];
+        store
+            .read_record(0, &mut bytes)
+            .map_err(|_| "genesis read failed")?;
+        Self::decode(&bytes).map_err(|_| "genesis decode failed")
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
