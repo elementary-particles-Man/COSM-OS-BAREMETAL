@@ -10,7 +10,7 @@ pub fn select_current(
     fs: FsUuid,
     records: &[CommitEvidence],
 ) -> Result<CommitEvidence, RecoveryError> {
-    let mut selected = None;
+    let mut selected: Option<CommitEvidence> = None;
     for r in records {
         if r.fs_uuid != fs {
             return Err(RecoveryError::WrongFs);
