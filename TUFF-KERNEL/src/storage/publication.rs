@@ -1,6 +1,11 @@
+use super::block_device::BlockDevice;
 use super::commit_evidence::CommitEvidence;
+use super::fmc_format::FmcControlSnapshot;
 use super::genesis_identity::{DataId, FsUuid};
+use super::metadata_store::ThreeReplicaMetadataStore;
 use super::publication_lock::{LockError, PublicationLock};
+use super::tod::TodDirectory;
+use sha2::{Digest, Sha256};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PublicationState {
     Prepared,
@@ -25,6 +30,71 @@ pub trait PublicationBackend {
     fn persist_tod(&mut self) -> Result<(), ()>;
     fn append_evidence(&mut self, evidence: CommitEvidence) -> Result<(), ()>;
     fn activate(&mut self) -> Result<(), ()>;
+}
+
+pub struct PhysicalPublicationBackend<D0, D1, D2> {
+    pub store: ThreeReplicaMetadataStore<D0, D1, D2>,
+    pub fmc_lba: u64,
+    pub tod_lba: u64,
+    pub current: (u64, [u8; 32]),
+    pub candidate_fmc: [u8; 4096],
+    pub candidate_tod: [u8; 4096],
+    pub evidence_index: u64,
+}
+
+impl<D0: BlockDevice, D1: BlockDevice, D2: BlockDevice> PhysicalPublicationBackend<D0, D1, D2> {
+    pub fn prepare(
+        store: ThreeReplicaMetadataStore<D0, D1, D2>,
+        fmc_lba: u64,
+        tod_lba: u64,
+        fmc: &FmcControlSnapshot,
+        tod: &TodDirectory,
+    ) -> Result<Self, PublicationError> {
+        let candidate_fmc = fmc.encode().map_err(|_| PublicationError::PhysicalFailed)?;
+        let candidate_tod = tod.encode_page().map_err(|_| PublicationError::TodFailed)?;
+        Ok(Self {
+            store,
+            fmc_lba,
+            tod_lba,
+            current: (0, [0; 32]),
+            candidate_fmc,
+            candidate_tod,
+            evidence_index: 0,
+        })
+    }
+}
+
+impl<D0: BlockDevice, D1: BlockDevice, D2: BlockDevice> PublicationBackend
+    for PhysicalPublicationBackend<D0, D1, D2>
+{
+    fn current(&mut self) -> Result<(u64, [u8; 32]), ()> {
+        Ok(self.current)
+    }
+    fn persist_fmc(&mut self) -> Result<(), ()> {
+        self.store
+            .write_record(self.fmc_lba, &self.candidate_fmc)
+            .map_err(|_| ())
+    }
+    fn persist_tod(&mut self) -> Result<(), ()> {
+        self.store
+            .write_record(self.tod_lba, &self.candidate_tod)
+            .map_err(|_| ())
+    }
+    fn append_evidence(&mut self, evidence: CommitEvidence) -> Result<(), ()> {
+        let bytes = evidence.encode();
+        self.store
+            .write_record(2048 + self.evidence_index * 8, &bytes)
+            .map_err(|_| ())?;
+        self.evidence_index = self.evidence_index.checked_add(1).ok_or(())?;
+        Ok(())
+    }
+    fn activate(&mut self) -> Result<(), ()> {
+        self.current = (
+            self.current.0.checked_add(1).ok_or(())?,
+            Sha256::digest(self.candidate_fmc).into(),
+        );
+        Ok(())
+    }
 }
 pub struct PublicationEngine<B: PublicationBackend> {
     backend: B,
