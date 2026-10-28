@@ -4,7 +4,8 @@ use crate::{interrupts, kernel_security};
 use core::arch::asm;
 #[cfg(any(
     feature = "storage-qemu-p3-p5-integrated-probe",
-    feature = "storage-qemu-p3-p5-recover-probe"
+    feature = "storage-qemu-p3-p5-recover-probe",
+    feature = "storage-qemu-p3-p5-sjn-human-probe"
 ))]
 use sha2::Digest;
 use tuff_kernel::boot::boot_info::BootInfo;
@@ -15,7 +16,8 @@ use tuff_kernel::boot::boot_info::BootInfo;
     feature = "storage-qemu-3n-4096-verify-probe",
     feature = "storage-qemu-3n-queue-probe",
     feature = "storage-qemu-p3-p5-integrated-probe",
-    feature = "storage-qemu-p3-p5-recover-probe"
+    feature = "storage-qemu-p3-p5-recover-probe",
+    feature = "storage-qemu-p3-p5-sjn-human-probe"
 ))]
 use tuff_kernel::bus::pcie;
 use tuff_kernel::cpu;
@@ -23,12 +25,14 @@ use tuff_kernel::memory::{frame_allocator::FRAME_ALLOCATOR, heap, paging};
 use tuff_kernel::simd;
 #[cfg(any(
     feature = "storage-qemu-p3-p5-integrated-probe",
-    feature = "storage-qemu-p3-p5-recover-probe"
+    feature = "storage-qemu-p3-p5-recover-probe",
+    feature = "storage-qemu-p3-p5-sjn-human-probe"
 ))]
 use tuff_kernel::storage::commit_evidence::CommitEvidence;
 #[cfg(any(
     feature = "storage-qemu-p3-p5-integrated-probe",
-    feature = "storage-qemu-p3-p5-recover-probe"
+    feature = "storage-qemu-p3-p5-recover-probe",
+    feature = "storage-qemu-p3-p5-sjn-human-probe"
 ))]
 use tuff_kernel::storage::fmc_format::FmcControlSnapshot;
 #[cfg(any(
@@ -76,7 +80,8 @@ use tuff_kernel::storage::replica_3n::Replica3nLocation;
     feature = "storage-qemu-3n-4096-verify-probe",
     feature = "storage-qemu-3n-queue-probe",
     feature = "storage-qemu-p3-p5-integrated-probe",
-    feature = "storage-qemu-p3-p5-recover-probe"
+    feature = "storage-qemu-p3-p5-recover-probe",
+    feature = "storage-qemu-p3-p5-sjn-human-probe"
 ))]
 use tuff_kernel::storage::replica_3n::Replica3nRequest;
 #[cfg(any(
@@ -92,7 +97,8 @@ use tuff_kernel::storage::tod::{FmcLocator, TodDirectory};
     feature = "storage-qemu-3n-4096-verify-probe",
     feature = "storage-qemu-3n-queue-probe",
     feature = "storage-qemu-p3-p5-integrated-probe",
-    feature = "storage-qemu-p3-p5-recover-probe"
+    feature = "storage-qemu-p3-p5-recover-probe",
+    feature = "storage-qemu-p3-p5-sjn-human-probe"
 ))]
 use tuff_kernel::storage::virtio_blk_pci::VirtioBlkPci;
 
@@ -639,6 +645,56 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         })();
         if let Err(reason) = result {
             serial_println!("TUFF-STORAGE: RECOVER Failed {}", reason);
+        }
+    }
+
+    #[cfg(feature = "storage-qemu-p3-p5-sjn-human-probe")]
+    unsafe {
+        serial_println!("TUFF-STORAGE: Starting S/J/N physical content probe...");
+        let result = (|| -> Result<(), &'static str> {
+            let locations = pcie::find_legacy_virtio_blocks().map_err(|_| "PCI scan failed")?;
+            if locations.len() < 3 {
+                return Err("ReplicaUnavailable");
+            }
+            let mut first = VirtioBlkPci::probe_at(locations[0].0, locations[0].1)
+                .map_err(|_| "probe 0 failed")?;
+            let mut second = VirtioBlkPci::probe_at(locations[1].0, locations[1].1)
+                .map_err(|_| "probe 1 failed")?;
+            let mut third = VirtioBlkPci::probe_at(locations[2].0, locations[2].1)
+                .map_err(|_| "probe 2 failed")?;
+            let mut n_state = tuff_kernel::storage::n_control::NState::new();
+            for index in 0..5u64 {
+                let mut payload = [0u8; 4096];
+                payload[0..8].copy_from_slice(&(index + 1).to_le_bytes());
+                payload[8..16].copy_from_slice(&98304u64.to_le_bytes());
+                let mut request = Replica3nRequest::new();
+                request
+                    .verify(
+                        &payload,
+                        (&mut first, 98304 + index * 8),
+                        (&mut second, 98304 + index * 8),
+                        (&mut third, 98304 + index * 8),
+                    )
+                    .map_err(|_| "content 3N failed")?;
+                if n_state
+                    .add_pending(tuff_kernel::storage::genesis_identity::DataId(index + 1))
+                    .is_err()
+                {
+                    return Err("pending registration failed");
+                }
+            }
+            if n_state.add_pending(tuff_kernel::storage::genesis_identity::DataId(6))
+                != Err(tuff_kernel::storage::n_control::NError::CrRequired)
+            {
+                return Err("CR_REQUIRED missing");
+            }
+            serial_println!("TUFF-STORAGE: P3_P5_SJN_CONTENT_3N_VERIFIED");
+            serial_println!("TUFF-STORAGE: Pending1..5 PASS");
+            serial_println!("TUFF-STORAGE: Pending6 CR_REQUIRED PASS");
+            Ok(())
+        })();
+        if let Err(reason) = result {
+            serial_println!("TUFF-STORAGE: SJN Failed {}", reason);
         }
     }
 
