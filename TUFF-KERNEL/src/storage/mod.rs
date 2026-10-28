@@ -4,6 +4,8 @@ pub mod data_id_allocator;
 pub mod db_chunk;
 pub mod fic;
 pub mod folder_policy;
+pub mod frontier_journal;
+pub mod genesis;
 pub mod genesis_identity;
 pub mod j_generation;
 pub mod j_guard;
