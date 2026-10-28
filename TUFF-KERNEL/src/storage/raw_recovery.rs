@@ -1,5 +1,5 @@
 use super::commit_evidence::CommitEvidence;
-use super::genesis_identity::{DataId, FsUuid};
+use super::genesis_identity::FsUuid;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RecoveryError {
     Conflict,
@@ -27,4 +27,35 @@ pub fn select_current(
         }
     }
     selected.ok_or(RecoveryError::Incomplete)
+}
+
+pub fn select_currents(
+    fs: FsUuid,
+    records: &[CommitEvidence],
+) -> Result<alloc::vec::Vec<CommitEvidence>, RecoveryError> {
+    let mut selected = alloc::vec::Vec::new();
+    for record in records {
+        if record.fs_uuid != fs {
+            return Err(RecoveryError::WrongFs);
+        }
+        if let Some(index) = selected
+            .iter()
+            .position(|x: &CommitEvidence| x.data_id == record.data_id)
+        {
+            let current = selected[index];
+            if current.generation == record.generation && current.digest() != record.digest() {
+                return Err(RecoveryError::Conflict);
+            }
+            if record.generation > current.generation {
+                selected[index] = *record;
+            }
+        } else {
+            selected.push(*record);
+        }
+    }
+    if selected.is_empty() {
+        return Err(RecoveryError::Incomplete);
+    }
+    selected.sort_by_key(|record| record.data_id.0);
+    Ok(selected)
 }

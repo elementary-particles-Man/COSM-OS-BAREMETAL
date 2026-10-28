@@ -1,9 +1,9 @@
 use super::genesis_identity::DataId;
-use super::tod::{FmcLocator, TodDirectory};
-pub fn rebuild(records: &[(DataId, FmcLocator)]) -> TodDirectory {
+use super::tod::{FmcLocator, TodDirectory, TodError};
+pub fn rebuild(records: &[(DataId, FmcLocator)]) -> Result<TodDirectory, TodError> {
     let mut t = TodDirectory::new();
     for (id, l) in records {
-        let _ = t.publish(*id, *l);
+        t.publish(*id, *l)?;
     }
-    t
+    Ok(t)
 }
