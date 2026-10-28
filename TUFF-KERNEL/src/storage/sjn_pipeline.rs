@@ -14,6 +14,7 @@ use crate::security::s::{
 pub enum SjnError {
     Denied,
     J(JGuardError),
+    JGuarded(u64),
     CrRequired,
     Cse(CseStorageError),
     Queue,
@@ -73,14 +74,15 @@ where
         .load_state(context.j_key)
         .map_err(SjnError::J)?;
     let now = context.clock.now_seconds().map_err(SjnError::J)?;
-    if !matches!(
-        context
-            .j_policy
-            .evaluate_guard(now, &j_state)
-            .map_err(SjnError::J)?,
-        JDecision::Allow
-    ) {
-        return Err(SjnError::J(JGuardError::BackendError));
+    match context
+        .j_policy
+        .evaluate_guard(now, &j_state)
+        .map_err(SjnError::J)?
+    {
+        JDecision::Allow => {}
+        JDecision::Guarded { remaining_seconds } => {
+            return Err(SjnError::JGuarded(remaining_seconds))
+        }
     }
     let encoded = context
         .cse
