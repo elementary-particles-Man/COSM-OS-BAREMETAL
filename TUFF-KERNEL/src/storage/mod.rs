@@ -23,6 +23,7 @@ pub mod publication;
 pub mod publication_lock;
 pub mod raw_recovery;
 pub mod replica_3n;
+pub mod sjn_pipeline;
 pub mod tod;
 pub mod tod_recovery;
 #[cfg(any(
