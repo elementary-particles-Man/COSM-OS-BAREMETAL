@@ -1,5 +1,7 @@
+#[cfg(not(test))]
 use super::block_device::BlockDevice;
 use super::genesis_identity::FsUuid;
+#[cfg(not(test))]
 use super::metadata_store::{ThreeReplicaMetadataStore, METADATA_RECORD_BYTES};
 
 pub const GENESIS_BYTES: usize = 4096;
@@ -13,6 +15,7 @@ pub struct GenesisRecord {
     pub version: u16,
 }
 
+#[cfg(not(test))]
 impl GenesisRecord {
     pub fn persist<D0: BlockDevice, D1: BlockDevice, D2: BlockDevice>(
         &self,

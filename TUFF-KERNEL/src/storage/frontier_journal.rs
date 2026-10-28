@@ -1,12 +1,17 @@
+#[cfg(not(test))]
 use super::block_device::BlockDevice;
 use super::data_id_allocator::{FrontierPersistence, FrontierRecord, FrontierState};
 use super::genesis_identity::{DataId, FsUuid};
+#[cfg(not(test))]
 use super::metadata_store::{ThreeReplicaMetadataStore, METADATA_RECORD_BYTES, SECTORS_PER_RECORD};
+#[cfg(not(test))]
 use super::replica_3n::Replica3nError;
+#[cfg(not(test))]
 use sha2::{Digest, Sha256};
 
 pub const FRONTIER_LBA: u64 = 24;
 
+#[cfg(not(test))]
 impl FrontierJournalRecord {
     pub fn encode(&self) -> [u8; METADATA_RECORD_BYTES] {
         let mut out = [0u8; METADATA_RECORD_BYTES];
@@ -43,6 +48,7 @@ impl FrontierJournalRecord {
     }
 }
 
+#[cfg(not(test))]
 pub struct PhysicalFrontierBackend<D0, D1, D2> {
     pub store: ThreeReplicaMetadataStore<D0, D1, D2>,
     pub fs_uuid: FsUuid,
@@ -50,6 +56,7 @@ pub struct PhysicalFrontierBackend<D0, D1, D2> {
     pub previous_digest: [u8; 32],
 }
 
+#[cfg(not(test))]
 impl<D0: BlockDevice, D1: BlockDevice, D2: BlockDevice> PhysicalFrontierBackend<D0, D1, D2> {
     pub fn persist_record(&mut self, next: DataId) -> Result<(), Replica3nError> {
         let sequence = self.sequence.checked_add(1).ok_or(Replica3nError {
@@ -75,6 +82,7 @@ impl<D0: BlockDevice, D1: BlockDevice, D2: BlockDevice> PhysicalFrontierBackend<
     }
 }
 
+#[cfg(not(test))]
 impl<D0: BlockDevice, D1: BlockDevice, D2: BlockDevice> FrontierPersistence
     for PhysicalFrontierBackend<D0, D1, D2>
 {
