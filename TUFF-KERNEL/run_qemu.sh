@@ -22,6 +22,8 @@ elif [[ "$STORAGE_PROBE" == "4096-verify" ]]; then
     BUILD_FEATURES+=(--features storage-qemu-3n-4096-verify-probe)
 elif [[ "$STORAGE_PROBE" == "queue-4096" ]]; then
     BUILD_FEATURES+=(--features storage-qemu-3n-queue-probe)
+elif [[ "$STORAGE_PROBE" == "p3-p5" ]]; then
+    BUILD_FEATURES+=(--features storage-qemu-p3-p5-integrated-probe)
 fi
 echo "Building TUFF-KERNEL..."
 cargo build "${BUILD_FEATURES[@]}"
