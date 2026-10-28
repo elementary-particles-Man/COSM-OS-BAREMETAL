@@ -1,8 +1,10 @@
 pub mod block_device;
 pub mod cse_storage_bridge;
+pub mod data_id_allocator;
 pub mod db_chunk;
 pub mod fic;
 pub mod folder_policy;
+pub mod genesis_identity;
 pub mod j_generation;
 pub mod j_guard;
 pub mod logical_io;
