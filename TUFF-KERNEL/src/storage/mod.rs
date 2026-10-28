@@ -3,6 +3,7 @@ pub mod commit_evidence;
 pub mod cse_storage_bridge;
 pub mod data_id_allocator;
 pub mod db_chunk;
+pub mod evidence_store;
 pub mod fic;
 pub mod fmc_format;
 pub mod folder_policy;
