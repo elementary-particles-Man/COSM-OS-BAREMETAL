@@ -577,14 +577,6 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             if snapshot.identity.fs_uuid != expected_uuid || snapshot.generation == 0 {
                 return Err("FMC identity invalid");
             }
-            let mut tod = [0u8; 4096];
-            store
-                .read_record(65_536, &mut tod)
-                .map_err(|_| "TOD recovery failed")?;
-            let directory = TodDirectory::decode_page(&tod).map_err(|_| "TOD invalid")?;
-            if directory.current(snapshot.identity.data_id).is_err() {
-                return Err("TOD current missing");
-            }
             let mut evidence = [0u8; 4096];
             store
                 .read_record(2_048, &mut evidence)
@@ -593,6 +585,53 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                 CommitEvidence::decode(&evidence).map_err(|_| "Commit Evidence invalid")?;
             if record.fs_uuid != expected_uuid || record.data_id != snapshot.identity.data_id {
                 return Err("Commit identity mismatch");
+            }
+            let mut tod = [0u8; 4096];
+            let directory = match store.read_record(65_536, &mut tod) {
+                Ok(()) => match TodDirectory::decode_page(&tod) {
+                    Ok(directory) => directory,
+                    Err(_) => {
+                        let mut rebuilt = TodDirectory::new();
+                        rebuilt
+                            .publish(
+                                record.data_id,
+                                FmcLocator {
+                                    lba: record.fmc_lba,
+                                    generation: record.generation,
+                                },
+                            )
+                            .map_err(|_| "TOD rebuild conflict")?;
+                        let page = rebuilt
+                            .encode_page()
+                            .map_err(|_| "TOD rebuild encode failed")?;
+                        store
+                            .write_record(65_544, &page)
+                            .map_err(|_| "TOD rebuild 3N failed")?;
+                        rebuilt
+                    }
+                },
+                Err(_) => {
+                    let mut rebuilt = TodDirectory::new();
+                    rebuilt
+                        .publish(
+                            record.data_id,
+                            FmcLocator {
+                                lba: record.fmc_lba,
+                                generation: record.generation,
+                            },
+                        )
+                        .map_err(|_| "TOD rebuild conflict")?;
+                    let page = rebuilt
+                        .encode_page()
+                        .map_err(|_| "TOD rebuild encode failed")?;
+                    store
+                        .write_record(65_544, &page)
+                        .map_err(|_| "TOD rebuild 3N failed")?;
+                    rebuilt
+                }
+            };
+            if directory.current(snapshot.identity.data_id).is_err() {
+                return Err("TOD current missing");
             }
             serial_println!("TUFF-STORAGE: P3_P5_RESTART_RECOVERY_VERIFIED");
             serial_println!("TUFF-STORAGE: P3_P5_RAW_RECOVERY_VERIFIED");
