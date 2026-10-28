@@ -32,4 +32,46 @@ impl<A: HumanAuthority> HumanController<A> {
         }
         state.reject().map_err(|_| HumanOperationError::NoPending)
     }
+
+    pub fn commit_published<F>(
+        &self,
+        state: &mut NState,
+        data_id: DataId,
+        publish: F,
+    ) -> Result<(), HumanOperationError>
+    where
+        F: FnOnce(&NState) -> Result<(), ()>,
+    {
+        if !self.authority.authorize(1, data_id) {
+            return Err(HumanOperationError::NotAuthorized);
+        }
+        let mut candidate = *state;
+        candidate
+            .commit()
+            .map_err(|_| HumanOperationError::NoPending)?;
+        publish(&candidate).map_err(|_| HumanOperationError::PublicationFailed)?;
+        *state = candidate;
+        Ok(())
+    }
+
+    pub fn reject_published<F>(
+        &self,
+        state: &mut NState,
+        data_id: DataId,
+        publish: F,
+    ) -> Result<(), HumanOperationError>
+    where
+        F: FnOnce(&NState) -> Result<(), ()>,
+    {
+        if !self.authority.authorize(2, data_id) {
+            return Err(HumanOperationError::NotAuthorized);
+        }
+        let mut candidate = *state;
+        candidate
+            .reject()
+            .map_err(|_| HumanOperationError::NoPending)?;
+        publish(&candidate).map_err(|_| HumanOperationError::PublicationFailed)?;
+        *state = candidate;
+        Ok(())
+    }
 }
