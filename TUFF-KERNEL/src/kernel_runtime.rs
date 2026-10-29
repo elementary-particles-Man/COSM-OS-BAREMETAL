@@ -5,7 +5,8 @@ use core::arch::asm;
 #[cfg(any(
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
-    feature = "storage-qemu-p3-p5-sjn-human-probe"
+    feature = "storage-qemu-p3-p5-sjn-human-probe",
+    feature = "storage-qemu-p3-p5-human-commit-probe"
 ))]
 use sha2::Digest;
 use tuff_kernel::boot::boot_info::BootInfo;
@@ -17,7 +18,8 @@ use tuff_kernel::boot::boot_info::BootInfo;
     feature = "storage-qemu-3n-queue-probe",
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
-    feature = "storage-qemu-p3-p5-sjn-human-probe"
+    feature = "storage-qemu-p3-p5-sjn-human-probe",
+    feature = "storage-qemu-p3-p5-human-commit-probe"
 ))]
 use tuff_kernel::bus::pcie;
 use tuff_kernel::cpu;
@@ -26,33 +28,39 @@ use tuff_kernel::simd;
 #[cfg(any(
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
-    feature = "storage-qemu-p3-p5-sjn-human-probe"
+    feature = "storage-qemu-p3-p5-sjn-human-probe",
+    feature = "storage-qemu-p3-p5-human-commit-probe"
 ))]
 use tuff_kernel::storage::commit_evidence::CommitEvidence;
 #[cfg(any(
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
-    feature = "storage-qemu-p3-p5-sjn-human-probe"
+    feature = "storage-qemu-p3-p5-sjn-human-probe",
+    feature = "storage-qemu-p3-p5-human-commit-probe"
 ))]
 use tuff_kernel::storage::fmc_format::FmcControlSnapshot;
 #[cfg(any(
     feature = "storage-qemu-p3-p5-integrated-probe",
-    feature = "storage-qemu-p3-p5-recover-probe"
+    feature = "storage-qemu-p3-p5-recover-probe",
+    feature = "storage-qemu-p3-p5-human-commit-probe"
 ))]
 use tuff_kernel::storage::genesis::GenesisRecord;
 #[cfg(any(
     feature = "storage-qemu-p3-p5-integrated-probe",
-    feature = "storage-qemu-p3-p5-recover-probe"
+    feature = "storage-qemu-p3-p5-recover-probe",
+    feature = "storage-qemu-p3-p5-human-commit-probe"
 ))]
 use tuff_kernel::storage::genesis_identity::{DataId, FsUuid, ObjectIdentity};
 #[cfg(any(
     feature = "storage-qemu-p3-p5-integrated-probe",
-    feature = "storage-qemu-p3-p5-recover-probe"
+    feature = "storage-qemu-p3-p5-recover-probe",
+    feature = "storage-qemu-p3-p5-human-commit-probe"
 ))]
 use tuff_kernel::storage::metadata_cow::PhysicalMetadataCow;
 #[cfg(any(
     feature = "storage-qemu-p3-p5-integrated-probe",
-    feature = "storage-qemu-p3-p5-recover-probe"
+    feature = "storage-qemu-p3-p5-recover-probe",
+    feature = "storage-qemu-p3-p5-human-commit-probe"
 ))]
 use tuff_kernel::storage::metadata_store::{ReplicaDevices, ThreeReplicaMetadataStore};
 #[cfg(any(
@@ -81,7 +89,8 @@ use tuff_kernel::storage::replica_3n::Replica3nLocation;
     feature = "storage-qemu-3n-queue-probe",
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
-    feature = "storage-qemu-p3-p5-sjn-human-probe"
+    feature = "storage-qemu-p3-p5-sjn-human-probe",
+    feature = "storage-qemu-p3-p5-human-commit-probe"
 ))]
 use tuff_kernel::storage::replica_3n::Replica3nRequest;
 #[cfg(any(
@@ -98,7 +107,8 @@ use tuff_kernel::storage::tod::{FmcLocator, TodDirectory};
     feature = "storage-qemu-3n-queue-probe",
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
-    feature = "storage-qemu-p3-p5-sjn-human-probe"
+    feature = "storage-qemu-p3-p5-sjn-human-probe",
+    feature = "storage-qemu-p3-p5-human-commit-probe"
 ))]
 use tuff_kernel::storage::virtio_blk_pci::VirtioBlkPci;
 
@@ -577,13 +587,20 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                 return Err("FS_UUID mismatch");
             }
             let mut fmc = [0u8; 4096];
-            store
-                .read_record(16_424, &mut fmc)
-                .or_else(|_| store.read_record(16_416, &mut fmc))
-                .or_else(|_| store.read_record(16_384, &mut fmc))
-                .map_err(|_| "FMC recovery failed")?;
-            let snapshot = tuff_kernel::storage::fmc_format::FmcControlSnapshot::decode(&fmc)
-                .map_err(|_| "FMC invalid")?;
+            let mut snapshot = None;
+            for lba in [16_424u64, 16_416, 16_384] {
+                let mut candidate = [0u8; 4096];
+                if store.read_record(lba, &mut candidate).is_ok() {
+                    if let Ok(decoded) =
+                        tuff_kernel::storage::fmc_format::FmcControlSnapshot::decode(&candidate)
+                    {
+                        fmc = candidate;
+                        snapshot = Some(decoded);
+                        break;
+                    }
+                }
+            }
+            let snapshot = snapshot.ok_or("FMC recovery failed")?;
             if snapshot.identity.fs_uuid != expected_uuid || snapshot.generation == 0 {
                 return Err("FMC identity invalid");
             }
@@ -682,7 +699,10 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         }
     }
 
-    #[cfg(feature = "storage-qemu-p3-p5-sjn-human-probe")]
+    #[cfg(any(
+        feature = "storage-qemu-p3-p5-sjn-human-probe",
+        feature = "storage-qemu-p3-p5-human-commit-probe"
+    ))]
     unsafe {
         use tuff_kernel::storage::commit_evidence::CommitEvidence;
         use tuff_kernel::storage::fmc_format::FmcControlSnapshot;
@@ -824,6 +844,12 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             human_publication
                 .publish(evidence_commit, (0, [0; 32]))
                 .map_err(|_| "Human commit publication failed")?;
+            serial_println!("TUFF-STORAGE: HUMAN_COMMIT_PHYSICAL_PUBLICATION_VERIFIED");
+            #[cfg(feature = "storage-qemu-p3-p5-human-commit-probe")]
+            {
+                serial_println!("TUFF-STORAGE: HUMAN_COMMIT_SCENARIO_READY_FOR_RECOVERY");
+                return Ok(());
+            }
             let backend = human_publication.into_backend();
             let fmc_reject = FmcControlSnapshot {
                 pending_count: 0,
@@ -865,7 +891,6 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             serial_println!("TUFF-STORAGE: P3_P5_SJN_CONTENT_PUBLICATION_VERIFIED");
             serial_println!("TUFF-STORAGE: Pending1..5 PASS");
             serial_println!("TUFF-STORAGE: Pending6 CR_REQUIRED PASS");
-            serial_println!("TUFF-STORAGE: HUMAN_COMMIT_PHYSICAL_PUBLICATION_VERIFIED");
             serial_println!("TUFF-STORAGE: HUMAN_REJECT_PHYSICAL_PUBLICATION_VERIFIED");
             Ok(())
         })();

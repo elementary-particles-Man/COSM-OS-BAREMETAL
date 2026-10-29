@@ -28,6 +28,8 @@ elif [[ "$STORAGE_PROBE" == "p3-p5-recover" ]]; then
     BUILD_FEATURES+=(--features storage-qemu-p3-p5-recover-probe)
 elif [[ "$STORAGE_PROBE" == "p3-p5-sjn-human" ]]; then
     BUILD_FEATURES+=(--features storage-qemu-p3-p5-sjn-human-probe)
+elif [[ "$STORAGE_PROBE" == "p3-p5-human-commit" ]]; then
+    BUILD_FEATURES+=(--features storage-qemu-p3-p5-human-commit-probe)
 fi
 echo "Building TUFF-KERNEL..."
 cargo build "${BUILD_FEATURES[@]}"
@@ -88,6 +90,12 @@ elif [[ "$STORAGE_PROBE" == "p3-p5-sjn-human" ]]; then
         image="$TARGET_DIR/storage-qemu-p3-p5-${index}.raw"
         [[ -f "$image" ]] || truncate -s 64M "$image"
         QEMU_STORAGE+=(-drive "id=storagesjn${index},if=none,format=raw,file=$image" -device "virtio-blk-pci,drive=storagesjn${index},disable-legacy=off")
+    done
+elif [[ "$STORAGE_PROBE" == "p3-p5-human-commit" ]]; then
+    for index in 0 1 2; do
+        image="$TARGET_DIR/storage-qemu-p3-p5-${index}.raw"
+        [[ -f "$image" ]] || truncate -s 64M "$image"
+        QEMU_STORAGE+=(-drive "id=storagecommit${index},if=none,format=raw,file=$image" -device "virtio-blk-pci,drive=storagecommit${index},disable-legacy=off")
     done
 elif [[ "$STORAGE_PROBE" == "verify" ]]; then
     for index in 0 1 2; do

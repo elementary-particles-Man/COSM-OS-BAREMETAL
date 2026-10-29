@@ -35,6 +35,7 @@ pub mod tod_recovery;
     feature = "storage-qemu-3n-queue-probe",
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
-    feature = "storage-qemu-p3-p5-sjn-human-probe"
+    feature = "storage-qemu-p3-p5-sjn-human-probe",
+    feature = "storage-qemu-p3-p5-human-commit-probe"
 ))]
 pub mod virtio_blk_pci;
