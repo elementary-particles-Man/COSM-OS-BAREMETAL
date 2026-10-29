@@ -131,6 +131,24 @@ impl Replica3nRequest {
         }
     }
 
+    pub fn verify_replica<D: BlockDevice>(
+        &mut self,
+        replica: u8,
+        payload: &[u8],
+        device: &mut D,
+        lba: u64,
+    ) -> Result<(), Replica3nError> {
+        if self.state != Replica3nState::Queued && self.state != Replica3nState::InFlight {
+            return Err(Replica3nError {
+                replica,
+                stage: Replica3nStage::Write,
+                reason: "3N request is not active",
+            });
+        }
+        self.state = Replica3nState::InFlight;
+        Self::run_replica(replica, payload, device, lba)
+    }
+
     pub fn verify_read<D0: BlockDevice, D1: BlockDevice, D2: BlockDevice>(
         payload: &[u8],
         output: &mut [u8],

@@ -758,13 +758,23 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                 payload[8..16].copy_from_slice(&98304u64.to_le_bytes());
                 let mut request = Replica3nRequest::new();
                 request
-                    .verify(
-                        &payload,
-                        (&mut first, 98304 + index * 8),
-                        (&mut second, 98304 + index * 8),
-                        (&mut third, 98304 + index * 8),
-                    )
-                    .map_err(|_| "content 3N failed")?;
+                    .verify_replica(0, &payload, &mut first, 98304 + index * 8)
+                    .map_err(|_| "content replica 0 failed")?;
+                serial_println!(
+                    "TUFF-STORAGE: P3P5_CONTENT_WRITE_{}_REPLICA0_COMPLETE",
+                    index + 1
+                );
+                // Keep the probe at the physical replica boundary long enough for
+                // the host stop harness to reap QEMU before replica 1 starts.
+                for _ in 0..5_000_000u32 {
+                    core::hint::spin_loop();
+                }
+                request
+                    .verify_replica(1, &payload, &mut second, 98304 + index * 8)
+                    .map_err(|_| "content replica 1 failed")?;
+                request
+                    .verify_replica(2, &payload, &mut third, 98304 + index * 8)
+                    .map_err(|_| "content replica 2 failed")?;
                 if n_state
                     .add_pending(tuff_kernel::storage::genesis_identity::DataId(index + 1))
                     .is_err()
