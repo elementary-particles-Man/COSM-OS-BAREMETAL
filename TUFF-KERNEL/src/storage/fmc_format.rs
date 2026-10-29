@@ -8,6 +8,8 @@ pub struct FmcControlSnapshot {
     pub j_generation: u64,
     pub last_marker: u64,
     pub pending_count: u8,
+    pub committed_ref: Option<DataId>,
+    pub pending_refs: [Option<DataId>; 5],
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FmcError {
@@ -30,6 +32,17 @@ impl FmcControlSnapshot {
         b[37..45].copy_from_slice(&self.j_generation.to_le_bytes());
         b[45..53].copy_from_slice(&self.last_marker.to_le_bytes());
         b[53] = self.pending_count;
+        if let Some(id) = self.committed_ref {
+            b[54] = 1;
+            b[55..63].copy_from_slice(&id.0.to_le_bytes());
+        }
+        for (i, id) in self.pending_refs.iter().enumerate() {
+            let at = 64 + i * 9;
+            if let Some(id) = id {
+                b[at] = 1;
+                b[at + 1..at + 9].copy_from_slice(&id.0.to_le_bytes());
+            }
+        }
         Ok(b)
     }
     pub fn decode(b: &[u8; FMC_BYTES]) -> Result<Self, FmcError> {
@@ -40,6 +53,22 @@ impl FmcControlSnapshot {
         if p > 5 {
             return Err(FmcError::TooManyPending);
         };
+        let committed_ref = match b[54] {
+            0 => None,
+            1 => Some(DataId(u64::from_le_bytes(b[55..63].try_into().unwrap()))),
+            _ => return Err(FmcError::Invalid),
+        };
+        let mut pending_refs = [None; 5];
+        for (i, slot) in pending_refs.iter_mut().enumerate() {
+            let at = 64 + i * 9;
+            *slot = match b[at] {
+                0 => None,
+                1 => Some(DataId(u64::from_le_bytes(
+                    b[at + 1..at + 9].try_into().unwrap(),
+                ))),
+                _ => return Err(FmcError::Invalid),
+            };
+        }
         Ok(Self {
             identity: super::genesis_identity::ObjectIdentity::new(
                 FsUuid(b[4..20].try_into().unwrap()),
@@ -50,6 +79,8 @@ impl FmcControlSnapshot {
             j_generation: u64::from_le_bytes(b[37..45].try_into().unwrap()),
             last_marker: u64::from_le_bytes(b[45..53].try_into().unwrap()),
             pending_count: p,
+            committed_ref,
+            pending_refs,
         })
     }
     pub fn next_generation(&self) -> Result<u64, FmcError> {

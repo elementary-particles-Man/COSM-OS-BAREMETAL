@@ -23,6 +23,14 @@ fn fmc_roundtrip_and_pending_limit() {
         j_generation: 5,
         last_marker: 6,
         pending_count: 5,
+        committed_ref: Some(DataId(1)),
+        pending_refs: [
+            Some(DataId(2)),
+            Some(DataId(3)),
+            Some(DataId(4)),
+            None,
+            None,
+        ],
     };
     assert_eq!(FmcControlSnapshot::decode(&x.encode().unwrap()).unwrap(), x);
     let mut y = x;

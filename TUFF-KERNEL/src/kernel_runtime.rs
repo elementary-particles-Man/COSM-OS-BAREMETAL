@@ -265,6 +265,8 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                 j_generation: 0,
                 last_marker: 0,
                 pending_count: 0,
+                committed_ref: None,
+                pending_refs: [None; 5],
             };
             let locator = FmcLocator {
                 lba: 16_384,
@@ -585,6 +587,21 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             if snapshot.identity.fs_uuid != expected_uuid || snapshot.generation == 0 {
                 return Err("FMC identity invalid");
             }
+            if snapshot.generation >= 12 {
+                if snapshot.committed_ref != Some(DataId(1))
+                    || snapshot.pending_count != 0
+                    || snapshot.pending_refs.iter().any(Option::is_some)
+                {
+                    return Err("Human Reject state mismatch");
+                }
+            } else if snapshot.generation >= 11 {
+                if snapshot.committed_ref != Some(DataId(2))
+                    || snapshot.pending_count != 0
+                    || snapshot.pending_refs.iter().any(Option::is_some)
+                {
+                    return Err("Human Commit state mismatch");
+                }
+            }
             let mut evidence = [0u8; 4096];
             store
                 .read_record(2_048, &mut evidence)
@@ -647,6 +664,14 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             };
             if directory.current(snapshot.identity.data_id).is_err() {
                 return Err("TOD current missing");
+            }
+            if snapshot.generation >= 11 {
+                serial_println!(
+                    "TUFF-STORAGE: HUMAN_STATE_RECOVERED generation={} committed_ref={:?} pending= {}",
+                    snapshot.generation,
+                    snapshot.committed_ref,
+                    snapshot.pending_count
+                );
             }
             serial_println!("TUFF-STORAGE: P3_P5_RESTART_RECOVERY_VERIFIED");
             serial_println!("TUFF-STORAGE: P3_P5_RAW_RECOVERY_VERIFIED");
@@ -720,6 +745,14 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                 j_generation: 1,
                 last_marker: 300,
                 pending_count: 5,
+                committed_ref: Some(DataId(1)),
+                pending_refs: [
+                    Some(DataId(2)),
+                    Some(DataId(3)),
+                    Some(DataId(4)),
+                    Some(DataId(5)),
+                    Some(DataId(6)),
+                ],
             };
             let mut tod = TodDirectory::new();
             tod.publish(
@@ -756,6 +789,8 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             let backend = publication.into_backend();
             let fmc_commit = FmcControlSnapshot {
                 pending_count: 0,
+                committed_ref: Some(DataId(2)),
+                pending_refs: [None; 5],
                 generation: 11,
                 ..fmc_pending
             };
@@ -792,6 +827,8 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             let backend = human_publication.into_backend();
             let fmc_reject = FmcControlSnapshot {
                 pending_count: 0,
+                committed_ref: Some(DataId(1)),
+                pending_refs: [None; 5],
                 generation: 12,
                 ..fmc_commit
             };
