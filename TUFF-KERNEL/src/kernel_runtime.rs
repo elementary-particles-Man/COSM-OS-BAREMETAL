@@ -633,12 +633,22 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                     return Err("Human Commit state mismatch");
                 }
             }
-            let mut evidence = [0u8; 4096];
-            store
-                .read_record(2_048, &mut evidence)
-                .map_err(|_| "Commit Evidence recovery failed")?;
-            let record =
-                CommitEvidence::decode(&evidence).map_err(|_| "Commit Evidence invalid")?;
+            let mut record = None;
+            for index in 0..8u64 {
+                let mut candidate = [0u8; 4096];
+                if store.read_record(2_048 + index * 8, &mut candidate).is_ok() {
+                    if let Ok(decoded) = CommitEvidence::decode(&candidate) {
+                        if record
+                            .as_ref()
+                            .map(|current: &CommitEvidence| current.generation < decoded.generation)
+                            .unwrap_or(true)
+                        {
+                            record = Some(decoded);
+                        }
+                    }
+                }
+            }
+            let record = record.ok_or("Commit Evidence recovery failed")?;
             if record.fs_uuid != expected_uuid || record.data_id != snapshot.identity.data_id {
                 return Err("Commit identity mismatch");
             }
@@ -698,9 +708,9 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             if directory.current(snapshot.identity.data_id).is_err() {
                 return Err("TOD current missing");
             }
-            if snapshot.generation >= 11 {
+            if snapshot.generation >= 10 {
                 serial_println!(
-                    "TUFF-STORAGE: HUMAN_STATE_RECOVERED generation={} committed_ref={:?} pending= {}",
+                    "TUFF-STORAGE: HUMAN_STATE_RECOVERED generation={} committed_ref={:?} pending={}",
                     snapshot.generation,
                     snapshot.committed_ref,
                     snapshot.pending_count
@@ -864,6 +874,13 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             };
             let mut human_publication = PublicationEngine::new(backend);
             serial_println!("TUFF-STORAGE: P3P5_STAGE_HUMAN_COMMIT_BEGIN");
+            #[cfg(any(
+                feature = "storage-qemu-p3-p5-sjn-human-probe",
+                feature = "storage-qemu-p3-p5-human-commit-probe"
+            ))]
+            for _ in 0..10_000_000u32 {
+                core::hint::spin_loop();
+            }
             human_publication
                 .publish(evidence_commit, (0, [0; 32]))
                 .map_err(|_| "Human commit publication failed")?;

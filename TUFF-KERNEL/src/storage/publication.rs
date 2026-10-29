@@ -59,7 +59,7 @@ impl<D0: BlockDevice, D1: BlockDevice, D2: BlockDevice> PhysicalPublicationBacke
             current: (0, [0; 32]),
             candidate_fmc,
             candidate_tod,
-            evidence_index: 0,
+            evidence_index: fmc.generation.saturating_sub(10),
         })
     }
 }
