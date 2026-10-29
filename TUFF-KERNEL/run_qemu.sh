@@ -148,7 +148,19 @@ qemu-system-x86_64 \
     -serial file:"$DIR/qemu_serial.log" &
 
 QEMU_PID=$!
-sleep "${QEMU_RUNTIME_SECONDS:-15}"
+if [[ -n "${QEMU_STOP_ON_SERIAL:-}" ]]; then
+    deadline=$((SECONDS + ${QEMU_STOP_TIMEOUT_SECONDS:-30}))
+    while kill -0 "$QEMU_PID" 2>/dev/null && (( SECONDS < deadline )); do
+        if [[ -f "$DIR/qemu_serial.log" ]] && rg -q -- "$QEMU_STOP_ON_SERIAL" "$DIR/qemu_serial.log"; then
+            echo "Stopping QEMU after serial marker: $QEMU_STOP_ON_SERIAL"
+            kill -KILL "$QEMU_PID" || true
+            break
+        fi
+        sleep 0.1
+    done
+else
+    sleep "${QEMU_RUNTIME_SECONDS:-15}"
+fi
 kill $QEMU_PID || true
 wait $QEMU_PID 2>/dev/null || true
 echo "QEMU run finished. Serial output captured in qemu_serial.log."
