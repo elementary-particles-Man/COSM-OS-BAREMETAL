@@ -724,6 +724,7 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             let mut third = VirtioBlkPci::probe_at(locations[2].0, locations[2].1)
                 .map_err(|_| "probe 2 failed")?;
             let mut n_state = tuff_kernel::storage::n_control::NState::new();
+            serial_println!("TUFF-STORAGE: P3P5_STAGE_CONTENT_BEGIN");
             for index in 0..5u64 {
                 let mut payload = [0u8; 4096];
                 payload[0..8].copy_from_slice(&(index + 1).to_le_bytes());
@@ -749,6 +750,7 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             {
                 return Err("CR_REQUIRED missing");
             }
+            serial_println!("TUFF-STORAGE: P3P5_STAGE_CONTENT_3N_COMPLETE");
             let replicas = tuff_kernel::storage::metadata_store::ReplicaDevices {
                 first: Replica3nLocation::new(locations[0].0, locations[0].1),
                 second: Replica3nLocation::new(locations[1].0, locations[1].1),
@@ -803,9 +805,11 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                 frontier_high_water: 3,
             };
             let mut publication = PublicationEngine::new(backend);
+            serial_println!("TUFF-STORAGE: P3P5_STAGE_FMC_TOD_EVIDENCE_BEGIN");
             publication
                 .publish(evidence, (0, [0; 32]))
                 .map_err(|_| "SJN publication failed")?;
+            serial_println!("TUFF-STORAGE: P3P5_STAGE_EVIDENCE_3N_COMPLETE");
             let backend = publication.into_backend();
             let fmc_commit = FmcControlSnapshot {
                 pending_count: 0,
@@ -841,6 +845,7 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                 frontier_high_water: 3,
             };
             let mut human_publication = PublicationEngine::new(backend);
+            serial_println!("TUFF-STORAGE: P3P5_STAGE_HUMAN_COMMIT_BEGIN");
             human_publication
                 .publish(evidence_commit, (0, [0; 32]))
                 .map_err(|_| "Human commit publication failed")?;
@@ -885,9 +890,11 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                 frontier_high_water: 3,
             };
             let mut reject_publication = PublicationEngine::new(backend);
+            serial_println!("TUFF-STORAGE: P3P5_STAGE_HUMAN_REJECT_BEGIN");
             reject_publication
                 .publish(evidence_reject, (0, [0; 32]))
                 .map_err(|_| "Human reject publication failed")?;
+            serial_println!("TUFF-STORAGE: P3P5_STAGE_HUMAN_REJECT_COMPLETE");
             serial_println!("TUFF-STORAGE: P3_P5_SJN_CONTENT_PUBLICATION_VERIFIED");
             serial_println!("TUFF-STORAGE: Pending1..5 PASS");
             serial_println!("TUFF-STORAGE: Pending6 CR_REQUIRED PASS");
