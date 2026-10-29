@@ -576,7 +576,8 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             }
             let mut fmc = [0u8; 4096];
             store
-                .read_record(16_384, &mut fmc)
+                .read_record(16_416, &mut fmc)
+                .or_else(|_| store.read_record(16_384, &mut fmc))
                 .map_err(|_| "FMC recovery failed")?;
             let snapshot = tuff_kernel::storage::fmc_format::FmcControlSnapshot::decode(&fmc)
                 .map_err(|_| "FMC invalid")?;
@@ -593,7 +594,12 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                 return Err("Commit identity mismatch");
             }
             let mut tod = [0u8; 4096];
-            let directory = match store.read_record(65_536, &mut tod) {
+            let tod_lba = if snapshot.generation >= 11 {
+                65_560
+            } else {
+                65_536
+            };
+            let directory = match store.read_record(tod_lba, &mut tod) {
                 Ok(()) => match TodDirectory::decode_page(&tod) {
                     Ok(directory) => directory,
                     Err(_) => {
