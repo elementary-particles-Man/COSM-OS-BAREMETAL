@@ -576,7 +576,8 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             }
             let mut fmc = [0u8; 4096];
             store
-                .read_record(16_416, &mut fmc)
+                .read_record(16_424, &mut fmc)
+                .or_else(|_| store.read_record(16_416, &mut fmc))
                 .or_else(|_| store.read_record(16_384, &mut fmc))
                 .map_err(|_| "FMC recovery failed")?;
             let snapshot = tuff_kernel::storage::fmc_format::FmcControlSnapshot::decode(&fmc)
@@ -594,7 +595,9 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                 return Err("Commit identity mismatch");
             }
             let mut tod = [0u8; 4096];
-            let tod_lba = if snapshot.generation >= 11 {
+            let tod_lba = if snapshot.generation >= 12 {
+                65_568
+            } else if snapshot.generation >= 11 {
                 65_560
             } else {
                 65_536
@@ -786,10 +789,47 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             human_publication
                 .publish(evidence_commit, (0, [0; 32]))
                 .map_err(|_| "Human commit publication failed")?;
+            let backend = human_publication.into_backend();
+            let fmc_reject = FmcControlSnapshot {
+                pending_count: 0,
+                generation: 12,
+                ..fmc_commit
+            };
+            let backend = PhysicalPublicationBackend::prepare(
+                backend.store,
+                16_424,
+                65_568,
+                &fmc_reject,
+                &tod,
+            )
+            .map_err(|_| "Human reject prepare failed")?;
+            let fmc_reject_digest = sha2::Sha256::digest(
+                fmc_reject
+                    .encode()
+                    .map_err(|_| "FMC reject encode failed")?,
+            )
+            .into();
+            let evidence_reject = CommitEvidence {
+                fs_uuid,
+                transaction_id: 12,
+                data_id: DataId(2),
+                generation: 12,
+                previous_digest: evidence_commit.digest(),
+                fmc_lba: 16_424,
+                fmc_digest: fmc_reject_digest,
+                tod_lba: 65_568,
+                tod_digest,
+                frontier_high_water: 3,
+            };
+            let mut reject_publication = PublicationEngine::new(backend);
+            reject_publication
+                .publish(evidence_reject, (0, [0; 32]))
+                .map_err(|_| "Human reject publication failed")?;
             serial_println!("TUFF-STORAGE: P3_P5_SJN_CONTENT_PUBLICATION_VERIFIED");
             serial_println!("TUFF-STORAGE: Pending1..5 PASS");
             serial_println!("TUFF-STORAGE: Pending6 CR_REQUIRED PASS");
             serial_println!("TUFF-STORAGE: HUMAN_COMMIT_PHYSICAL_PUBLICATION_VERIFIED");
+            serial_println!("TUFF-STORAGE: HUMAN_REJECT_PHYSICAL_PUBLICATION_VERIFIED");
             Ok(())
         })();
         if let Err(reason) = result {
