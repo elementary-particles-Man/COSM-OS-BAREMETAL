@@ -134,7 +134,7 @@ elif [[ "$STORAGE_PROBE" == "4096" || "$STORAGE_PROBE" == "4096-verify" ]]; then
         QEMU_STORAGE+=(-drive "id=storage4096${index},if=none,format=raw,file=$image" -device "virtio-blk-pci,drive=storage4096${index},disable-legacy=off")
     done
 fi
-qemu-system-x86_64 \
+setsid qemu-system-x86_64 \
     "${QEMU_ACCEL[@]}" \
     -machine q35 \
     -m 512M \
@@ -148,12 +148,13 @@ qemu-system-x86_64 \
     -serial file:"$DIR/qemu_serial.log" &
 
 QEMU_PID=$!
+QEMU_PGID="-$QEMU_PID"
 if [[ -n "${QEMU_STOP_ON_SERIAL:-}" ]]; then
     deadline=$((SECONDS + ${QEMU_STOP_TIMEOUT_SECONDS:-30}))
     while kill -0 "$QEMU_PID" 2>/dev/null && (( SECONDS < deadline )); do
         if [[ -f "$DIR/qemu_serial.log" ]] && rg -q -- "$QEMU_STOP_ON_SERIAL" "$DIR/qemu_serial.log"; then
             echo "Stopping QEMU after serial marker: $QEMU_STOP_ON_SERIAL"
-            kill -KILL "$QEMU_PID" || true
+            kill -KILL -- "$QEMU_PGID" 2>/dev/null || kill -KILL "$QEMU_PID" 2>/dev/null || true
             break
         fi
         sleep 0.1
@@ -161,6 +162,6 @@ if [[ -n "${QEMU_STOP_ON_SERIAL:-}" ]]; then
 else
     sleep "${QEMU_RUNTIME_SECONDS:-15}"
 fi
-kill $QEMU_PID || true
-wait $QEMU_PID 2>/dev/null || true
+kill "$QEMU_PID" 2>/dev/null || true
+wait "$QEMU_PID" 2>/dev/null || true
 echo "QEMU run finished. Serial output captured in qemu_serial.log."
