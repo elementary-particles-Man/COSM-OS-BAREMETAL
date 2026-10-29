@@ -111,6 +111,10 @@ impl<B: PublicationBackend> PublicationEngine<B> {
         self.state
     }
 
+    pub fn into_backend(self) -> B {
+        self.backend
+    }
+
     /// Publishes one object while holding the existing FS/DataID lock.
     /// The lock is acquired before any candidate backend mutation and is
     /// released on every return path, including physical and evidence errors.

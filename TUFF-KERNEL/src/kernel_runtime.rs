@@ -650,6 +650,13 @@ pub fn enter(boot_info: &BootInfo) -> ! {
 
     #[cfg(feature = "storage-qemu-p3-p5-sjn-human-probe")]
     unsafe {
+        use tuff_kernel::storage::commit_evidence::CommitEvidence;
+        use tuff_kernel::storage::fmc_format::FmcControlSnapshot;
+        use tuff_kernel::storage::genesis_identity::{DataId, FsUuid, ObjectIdentity};
+        use tuff_kernel::storage::metadata_store::{ReplicaDevices, ThreeReplicaMetadataStore};
+        use tuff_kernel::storage::publication::{PhysicalPublicationBackend, PublicationEngine};
+        use tuff_kernel::storage::replica_3n::Replica3nLocation;
+        use tuff_kernel::storage::tod::{FmcLocator, TodDirectory};
         serial_println!("TUFF-STORAGE: Starting S/J/N physical content probe...");
         let result = (|| -> Result<(), &'static str> {
             let locations = pcie::find_legacy_virtio_blocks().map_err(|_| "PCI scan failed")?;
@@ -688,9 +695,95 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             {
                 return Err("CR_REQUIRED missing");
             }
-            serial_println!("TUFF-STORAGE: P3_P5_SJN_CONTENT_3N_VERIFIED");
+            let replicas = tuff_kernel::storage::metadata_store::ReplicaDevices {
+                first: Replica3nLocation::new(locations[0].0, locations[0].1),
+                second: Replica3nLocation::new(locations[1].0, locations[1].1),
+                third: Replica3nLocation::new(locations[2].0, locations[2].1),
+            };
+            let mut store = ThreeReplicaMetadataStore::new(replicas, first, second, third)
+                .map_err(|_| "duplicate replica")?;
+            let fs_uuid = FsUuid([0x50, 0x33, 0x50, 0x35, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+            let identity = ObjectIdentity::new(fs_uuid, DataId(2));
+            let fmc_pending = FmcControlSnapshot {
+                identity,
+                generation: 10,
+                secid: 1,
+                j_generation: 1,
+                last_marker: 300,
+                pending_count: 5,
+            };
+            let mut tod = TodDirectory::new();
+            tod.publish(
+                DataId(2),
+                FmcLocator {
+                    lba: 16_408,
+                    generation: 10,
+                },
+            )
+            .map_err(|_| "TOD publish failed")?;
+            let backend =
+                PhysicalPublicationBackend::prepare(store, 16_408, 65_552, &fmc_pending, &tod)
+                    .map_err(|_| "SJN prepare failed")?;
+            let fmc_digest =
+                sha2::Sha256::digest(fmc_pending.encode().map_err(|_| "FMC encode failed")?).into();
+            let tod_digest =
+                sha2::Sha256::digest(tod.encode_page().map_err(|_| "TOD encode failed")?).into();
+            let evidence = CommitEvidence {
+                fs_uuid,
+                transaction_id: 10,
+                data_id: DataId(2),
+                generation: 10,
+                previous_digest: [0; 32],
+                fmc_lba: 16_408,
+                fmc_digest,
+                tod_lba: 65_552,
+                tod_digest,
+                frontier_high_water: 3,
+            };
+            let mut publication = PublicationEngine::new(backend);
+            publication
+                .publish(evidence, (0, [0; 32]))
+                .map_err(|_| "SJN publication failed")?;
+            let backend = publication.into_backend();
+            let fmc_commit = FmcControlSnapshot {
+                pending_count: 0,
+                generation: 11,
+                ..fmc_pending
+            };
+            let backend = PhysicalPublicationBackend::prepare(
+                backend.store,
+                16_416,
+                65_560,
+                &fmc_commit,
+                &tod,
+            )
+            .map_err(|_| "Human commit prepare failed")?;
+            let fmc_commit_digest = sha2::Sha256::digest(
+                fmc_commit
+                    .encode()
+                    .map_err(|_| "FMC commit encode failed")?,
+            )
+            .into();
+            let evidence_commit = CommitEvidence {
+                fs_uuid,
+                transaction_id: 11,
+                data_id: DataId(2),
+                generation: 11,
+                previous_digest: evidence.digest(),
+                fmc_lba: 16_416,
+                fmc_digest: fmc_commit_digest,
+                tod_lba: 65_560,
+                tod_digest,
+                frontier_high_water: 3,
+            };
+            let mut human_publication = PublicationEngine::new(backend);
+            human_publication
+                .publish(evidence_commit, (0, [0; 32]))
+                .map_err(|_| "Human commit publication failed")?;
+            serial_println!("TUFF-STORAGE: P3_P5_SJN_CONTENT_PUBLICATION_VERIFIED");
             serial_println!("TUFF-STORAGE: Pending1..5 PASS");
             serial_println!("TUFF-STORAGE: Pending6 CR_REQUIRED PASS");
+            serial_println!("TUFF-STORAGE: HUMAN_COMMIT_PHYSICAL_PUBLICATION_VERIFIED");
             Ok(())
         })();
         if let Err(reason) = result {
