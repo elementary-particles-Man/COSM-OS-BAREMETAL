@@ -588,7 +588,7 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             }
             let mut fmc = [0u8; 4096];
             let mut snapshot = None;
-            for lba in [16_424u64, 16_416, 16_384] {
+            for lba in [16_424u64, 16_416, 16_408, 16_384] {
                 let mut candidate = [0u8; 4096];
                 if store.read_record(lba, &mut candidate).is_ok() {
                     if let Ok(decoded) =
@@ -604,7 +604,21 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             if snapshot.identity.fs_uuid != expected_uuid || snapshot.generation == 0 {
                 return Err("FMC identity invalid");
             }
-            if snapshot.generation >= 12 {
+            if snapshot.generation == 10 {
+                if snapshot.committed_ref != Some(DataId(1))
+                    || snapshot.pending_count != 5
+                    || snapshot.pending_refs
+                        != [
+                            Some(DataId(2)),
+                            Some(DataId(3)),
+                            Some(DataId(4)),
+                            Some(DataId(5)),
+                            Some(DataId(6)),
+                        ]
+                {
+                    return Err("Human pre-commit state mismatch");
+                }
+            } else if snapshot.generation >= 12 {
                 if snapshot.committed_ref != Some(DataId(1))
                     || snapshot.pending_count != 0
                     || snapshot.pending_refs.iter().any(Option::is_some)
@@ -633,6 +647,8 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                 65_568
             } else if snapshot.generation >= 11 {
                 65_560
+            } else if snapshot.generation >= 10 {
+                65_552
             } else {
                 65_536
             };

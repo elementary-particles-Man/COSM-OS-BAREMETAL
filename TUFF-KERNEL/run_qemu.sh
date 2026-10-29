@@ -60,6 +60,7 @@ if [[ -e /dev/kvm && -r /dev/kvm && -w /dev/kvm ]]; then
 fi
 
 echo "Starting QEMU..."
+: > "$DIR/qemu_serial.log"
 QEMU_STORAGE=()
 if [[ "$STORAGE_PROBE" == "1" ]]; then
     STORAGE_IMAGE="$TARGET_DIR/storage-qemu-probe.raw"
