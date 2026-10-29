@@ -726,6 +726,7 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             let mut n_state = tuff_kernel::storage::n_control::NState::new();
             serial_println!("TUFF-STORAGE: P3P5_STAGE_CONTENT_BEGIN");
             for index in 0..5u64 {
+                serial_println!("TUFF-STORAGE: P3P5_CONTENT_WRITE_{}_BEGIN", index + 1);
                 let mut payload = [0u8; 4096];
                 payload[0..8].copy_from_slice(&(index + 1).to_le_bytes());
                 payload[8..16].copy_from_slice(&98304u64.to_le_bytes());
@@ -744,6 +745,7 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                 {
                     return Err("pending registration failed");
                 }
+                serial_println!("TUFF-STORAGE: P3P5_CONTENT_WRITE_{}_COMPLETE", index + 1);
             }
             if n_state.add_pending(tuff_kernel::storage::genesis_identity::DataId(6))
                 != Err(tuff_kernel::storage::n_control::NError::CrRequired)
