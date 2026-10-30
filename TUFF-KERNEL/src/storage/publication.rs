@@ -40,6 +40,7 @@ pub struct PhysicalPublicationBackend<D0, D1, D2> {
     pub candidate_fmc: [u8; 4096],
     pub candidate_tod: [u8; 4096],
     pub evidence_index: u64,
+    pub replica_hook: Option<fn(u8)>,
 }
 
 impl<D0: BlockDevice, D1: BlockDevice, D2: BlockDevice> PhysicalPublicationBackend<D0, D1, D2> {
@@ -60,7 +61,13 @@ impl<D0: BlockDevice, D1: BlockDevice, D2: BlockDevice> PhysicalPublicationBacke
             candidate_fmc,
             candidate_tod,
             evidence_index: fmc.generation.saturating_sub(10),
+            replica_hook: None,
         })
+    }
+
+    pub fn set_replica_hook(&mut self, hook: Option<fn(u8)>) {
+        self.replica_hook = hook;
+        self.store.set_replica_hook(hook);
     }
 }
 

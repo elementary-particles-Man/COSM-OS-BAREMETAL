@@ -826,6 +826,14 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             let backend =
                 PhysicalPublicationBackend::prepare(store, 16_408, 65_552, &fmc_pending, &tod)
                     .map_err(|_| "SJN prepare failed")?;
+            fn p3p5_replica_hook(replica: u8) {
+                serial_println!(
+                    "TUFF-STORAGE: P3P5_METADATA_REPLICA{}_COMPLETE",
+                    replica + 1
+                );
+            }
+            let mut backend = backend;
+            backend.set_replica_hook(Some(p3p5_replica_hook));
             let fmc_digest =
                 sha2::Sha256::digest(fmc_pending.encode().map_err(|_| "FMC encode failed")?).into();
             let tod_digest =

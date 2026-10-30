@@ -31,6 +31,7 @@ pub struct ThreeReplicaMetadataStore<D0, D1, D2> {
     pub first: D0,
     pub second: D1,
     pub third: D2,
+    replica_hook: Option<fn(u8)>,
 }
 
 impl<D0: BlockDevice, D1: BlockDevice, D2: BlockDevice> ThreeReplicaMetadataStore<D0, D1, D2> {
@@ -46,7 +47,12 @@ impl<D0: BlockDevice, D1: BlockDevice, D2: BlockDevice> ThreeReplicaMetadataStor
             first,
             second,
             third,
+            replica_hook: None,
         })
+    }
+
+    pub fn set_replica_hook(&mut self, hook: Option<fn(u8)>) {
+        self.replica_hook = hook;
     }
 
     pub fn write_record(
@@ -62,12 +68,19 @@ impl<D0: BlockDevice, D1: BlockDevice, D2: BlockDevice> ThreeReplicaMetadataStor
             });
         }
         let mut request = Replica3nRequest::new();
-        request.verify(
-            record,
-            (&mut self.first, lba),
-            (&mut self.second, lba),
-            (&mut self.third, lba),
-        )
+        request.verify_replica(0, record, &mut self.first, lba)?;
+        if let Some(hook) = self.replica_hook {
+            hook(0);
+        }
+        request.verify_replica(1, record, &mut self.second, lba)?;
+        if let Some(hook) = self.replica_hook {
+            hook(1);
+        }
+        request.verify_replica(2, record, &mut self.third, lba)?;
+        if let Some(hook) = self.replica_hook {
+            hook(2);
+        }
+        Ok(())
     }
 
     pub fn read_record(
