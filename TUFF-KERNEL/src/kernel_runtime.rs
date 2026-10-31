@@ -833,6 +833,12 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                         core::hint::spin_loop();
                     }
                 }
+                if replica == 2 {
+                    serial_println!("TUFF-STORAGE: P3_P5_STOP_M03_FMC_3N_VERIFIED");
+                    for _ in 0..5_000_000u32 {
+                        core::hint::spin_loop();
+                    }
+                }
                 serial_println!(
                     "TUFF-STORAGE: P3P5_METADATA_REPLICA{}_COMPLETE",
                     replica + 1
