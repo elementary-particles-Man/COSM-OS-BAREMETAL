@@ -827,6 +827,12 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                 PhysicalPublicationBackend::prepare(store, 16_408, 65_552, &fmc_pending, &tod)
                     .map_err(|_| "SJN prepare failed")?;
             fn p3p5_replica_hook(replica: u8) {
+                if replica == 0 {
+                    serial_println!("TUFF-STORAGE: P3_P5_STOP_M02_FMC_REPLICA1_VERIFIED");
+                    for _ in 0..5_000_000u32 {
+                        core::hint::spin_loop();
+                    }
+                }
                 serial_println!(
                     "TUFF-STORAGE: P3P5_METADATA_REPLICA{}_COMPLETE",
                     replica + 1
