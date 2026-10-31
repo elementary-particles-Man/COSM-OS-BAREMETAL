@@ -29,3 +29,6 @@ TUFF-PAL/UpperLinux/tufflnx/
 
 # UEFI dist artifacts
 dist/
+
+# Local source snapshot used for code review
+TUFF-OS-BAREMETAL_SOURCE_SNAPSHOT.md
