@@ -588,15 +588,37 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             }
             let mut fmc = [0u8; 4096];
             let mut snapshot = None;
+            let mut record = None;
             for lba in [16_424u64, 16_416, 16_408, 16_384] {
                 let mut candidate = [0u8; 4096];
                 if store.read_record(lba, &mut candidate).is_ok() {
                     if let Ok(decoded) =
                         tuff_kernel::storage::fmc_format::FmcControlSnapshot::decode(&candidate)
                     {
-                        fmc = candidate;
-                        snapshot = Some(decoded);
-                        break;
+                        let fmc_digest: [u8; 32] = sha2::Sha256::digest(candidate).into();
+                        for index in 0..8u64 {
+                            let mut evidence_bytes = [0u8; 4096];
+                            if store
+                                .read_record(2_048 + index * 8, &mut evidence_bytes)
+                                .is_ok()
+                            {
+                                if let Ok(evidence) = CommitEvidence::decode(&evidence_bytes) {
+                                    if evidence.fs_uuid == expected_uuid
+                                        && evidence.generation == decoded.generation
+                                        && evidence.fmc_lba == lba
+                                        && evidence.fmc_digest == fmc_digest
+                                    {
+                                        fmc = candidate;
+                                        snapshot = Some(decoded);
+                                        record = Some(evidence);
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        if snapshot.is_some() {
+                            break;
+                        }
                     }
                 }
             }
@@ -631,21 +653,6 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                     || snapshot.pending_refs.iter().any(Option::is_some)
                 {
                     return Err("Human Commit state mismatch");
-                }
-            }
-            let mut record = None;
-            for index in 0..8u64 {
-                let mut candidate = [0u8; 4096];
-                if store.read_record(2_048 + index * 8, &mut candidate).is_ok() {
-                    if let Ok(decoded) = CommitEvidence::decode(&candidate) {
-                        if record
-                            .as_ref()
-                            .map(|current: &CommitEvidence| current.generation < decoded.generation)
-                            .unwrap_or(true)
-                        {
-                            record = Some(decoded);
-                        }
-                    }
                 }
             }
             let record = record.ok_or("Commit Evidence recovery failed")?;
