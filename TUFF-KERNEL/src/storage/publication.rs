@@ -41,6 +41,7 @@ pub struct PhysicalPublicationBackend<D0, D1, D2> {
     pub candidate_tod: [u8; 4096],
     pub evidence_index: u64,
     pub replica_hook: Option<fn(u8)>,
+    pub tod_replica_hook: Option<fn(u8)>,
     pub stage_hook: Option<fn(u8)>,
 }
 
@@ -63,6 +64,7 @@ impl<D0: BlockDevice, D1: BlockDevice, D2: BlockDevice> PhysicalPublicationBacke
             candidate_tod,
             evidence_index: fmc.generation.saturating_sub(10),
             replica_hook: None,
+            tod_replica_hook: None,
             stage_hook: None,
         })
     }
@@ -74,6 +76,10 @@ impl<D0: BlockDevice, D1: BlockDevice, D2: BlockDevice> PhysicalPublicationBacke
 
     pub fn set_stage_hook(&mut self, hook: Option<fn(u8)>) {
         self.stage_hook = hook;
+    }
+
+    pub fn set_tod_replica_hook(&mut self, hook: Option<fn(u8)>) {
+        self.tod_replica_hook = hook;
     }
 }
 
@@ -95,9 +101,13 @@ impl<D0: BlockDevice, D1: BlockDevice, D2: BlockDevice> PublicationBackend
         if let Some(hook) = self.stage_hook {
             hook(1);
         }
-        self.store
+        self.store.set_replica_hook(self.tod_replica_hook);
+        let result = self
+            .store
             .write_record(self.tod_lba, &self.candidate_tod)
-            .map_err(|_| ())
+            .map_err(|_| ());
+        self.store.set_replica_hook(self.replica_hook);
+        result
     }
     fn append_evidence(&mut self, evidence: CommitEvidence) -> Result<(), ()> {
         if let Some(hook) = self.stage_hook {
