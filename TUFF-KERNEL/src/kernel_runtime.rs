@@ -687,7 +687,7 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                             .encode_page()
                             .map_err(|_| "TOD rebuild encode failed")?;
                         store
-                            .write_record(65_544, &page)
+                            .write_record(record.tod_lba, &page)
                             .map_err(|_| "TOD rebuild 3N failed")?;
                         rebuilt
                     }
@@ -707,7 +707,7 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                         .encode_page()
                         .map_err(|_| "TOD rebuild encode failed")?;
                     store
-                        .write_record(65_544, &page)
+                        .write_record(record.tod_lba, &page)
                         .map_err(|_| "TOD rebuild 3N failed")?;
                     rebuilt
                 }
