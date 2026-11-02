@@ -853,6 +853,15 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             }
             let mut backend = backend;
             backend.set_replica_hook(Some(p3p5_replica_hook));
+            fn p3p5_stage_hook(stage: u8) {
+                if stage == 1 {
+                    serial_println!("TUFF-STORAGE: P3_P5_STOP_T01_TOD_BEGIN");
+                    for _ in 0..5_000_000u32 {
+                        core::hint::spin_loop();
+                    }
+                }
+            }
+            backend.set_stage_hook(Some(p3p5_stage_hook));
             let fmc_digest =
                 sha2::Sha256::digest(fmc_pending.encode().map_err(|_| "FMC encode failed")?).into();
             let tod_digest =
