@@ -1,10 +1,63 @@
 use super::commit_evidence::CommitEvidence;
+use super::fmc_format::FmcControlSnapshot;
 use super::genesis_identity::FsUuid;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RecoveryError {
     Conflict,
     Incomplete,
     WrongFs,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CommittedCurrent {
+    pub fmc_lba: u64,
+    pub fmc: FmcControlSnapshot,
+    pub evidence: CommitEvidence,
+}
+
+/// Resolves an already verified committed Evidence set to its matching FMC.
+///
+/// This is deliberately read-only: it does not repair TOD, publish metadata,
+/// or promote an uncommitted FMC. The caller must provide only Evidence that
+/// has already passed the physical replica verification for the operation.
+pub fn select_committed_current(
+    fs: FsUuid,
+    data_id: super::genesis_identity::DataId,
+    evidence: &[CommitEvidence],
+    fmc_candidates: &[(u64, FmcControlSnapshot)],
+) -> Result<CommittedCurrent, RecoveryError> {
+    let matching: alloc::vec::Vec<CommitEvidence> = evidence
+        .iter()
+        .copied()
+        .filter(|record| record.data_id == data_id)
+        .collect();
+    let selected = select_current(fs, &matching)?;
+
+    for (fmc_lba, fmc) in fmc_candidates {
+        if fmc.identity.fs_uuid != fs
+            || fmc.identity.data_id != data_id
+            || fmc.generation != selected.generation
+        {
+            continue;
+        }
+        let encoded = match fmc.encode() {
+            Ok(bytes) => bytes,
+            Err(_) => continue,
+        };
+        if selected.fmc_lba == *fmc_lba && selected.fmc_digest == sha256(&encoded) {
+            return Ok(CommittedCurrent {
+                fmc_lba: *fmc_lba,
+                fmc: *fmc,
+                evidence: selected,
+            });
+        }
+    }
+    Err(RecoveryError::Incomplete)
+}
+
+fn sha256(bytes: &[u8; super::fmc_format::FMC_BYTES]) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes).into()
 }
 pub fn select_current(
     fs: FsUuid,
