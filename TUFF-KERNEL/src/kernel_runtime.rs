@@ -860,6 +860,12 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                         core::hint::spin_loop();
                     }
                 }
+                if stage == 2 {
+                    serial_println!("TUFF-STORAGE: P3_P5_STOP_E00_EVIDENCE_BEGIN");
+                    for _ in 0..5_000_000u32 {
+                        core::hint::spin_loop();
+                    }
+                }
             }
             backend.set_stage_hook(Some(p3p5_stage_hook));
             fn p3p5_tod_replica_hook(replica: u8) {
@@ -877,6 +883,27 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                 }
             }
             backend.set_tod_replica_hook(Some(p3p5_tod_replica_hook));
+            fn p3p5_evidence_replica_hook(replica: u8) {
+                if replica == 0 {
+                    serial_println!("TUFF-STORAGE: P3_P5_STOP_E01_EVIDENCE_REPLICA1_VERIFIED");
+                    for _ in 0..5_000_000u32 {
+                        core::hint::spin_loop();
+                    }
+                }
+                if replica == 1 {
+                    serial_println!("TUFF-STORAGE: P3_P5_STOP_E02_EVIDENCE_REPLICA2_VERIFIED");
+                    for _ in 0..5_000_000u32 {
+                        core::hint::spin_loop();
+                    }
+                }
+                if replica == 2 {
+                    serial_println!("TUFF-STORAGE: P3_P5_STOP_E04_EVIDENCE_3N_VERIFIED");
+                    for _ in 0..5_000_000u32 {
+                        core::hint::spin_loop();
+                    }
+                }
+            }
+            backend.set_evidence_replica_hook(Some(p3p5_evidence_replica_hook));
             let fmc_digest =
                 sha2::Sha256::digest(fmc_pending.encode().map_err(|_| "FMC encode failed")?).into();
             let tod_digest =

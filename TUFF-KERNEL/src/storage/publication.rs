@@ -42,6 +42,7 @@ pub struct PhysicalPublicationBackend<D0, D1, D2> {
     pub evidence_index: u64,
     pub replica_hook: Option<fn(u8)>,
     pub tod_replica_hook: Option<fn(u8)>,
+    pub evidence_replica_hook: Option<fn(u8)>,
     pub stage_hook: Option<fn(u8)>,
 }
 
@@ -62,9 +63,13 @@ impl<D0: BlockDevice, D1: BlockDevice, D2: BlockDevice> PhysicalPublicationBacke
             current: (0, [0; 32]),
             candidate_fmc,
             candidate_tod,
-            evidence_index: fmc.generation.saturating_sub(10),
+            // Keep the bootstrap generation-1 evidence in slot 0.  Generation
+            // 10+ publications use subsequent slots so an interrupted append
+            // cannot destroy the last fully committed evidence.
+            evidence_index: fmc.generation.saturating_sub(9),
             replica_hook: None,
             tod_replica_hook: None,
+            evidence_replica_hook: None,
             stage_hook: None,
         })
     }
@@ -80,6 +85,10 @@ impl<D0: BlockDevice, D1: BlockDevice, D2: BlockDevice> PhysicalPublicationBacke
 
     pub fn set_tod_replica_hook(&mut self, hook: Option<fn(u8)>) {
         self.tod_replica_hook = hook;
+    }
+
+    pub fn set_evidence_replica_hook(&mut self, hook: Option<fn(u8)>) {
+        self.evidence_replica_hook = hook;
     }
 }
 
@@ -114,9 +123,13 @@ impl<D0: BlockDevice, D1: BlockDevice, D2: BlockDevice> PublicationBackend
             hook(2);
         }
         let bytes = evidence.encode();
-        self.store
+        self.store.set_replica_hook(self.evidence_replica_hook);
+        let result = self
+            .store
             .write_record(2048 + self.evidence_index * 8, &bytes)
-            .map_err(|_| ())?;
+            .map_err(|_| ());
+        self.store.set_replica_hook(self.replica_hook);
+        result?;
         self.evidence_index = self.evidence_index.checked_add(1).ok_or(())?;
         Ok(())
     }
