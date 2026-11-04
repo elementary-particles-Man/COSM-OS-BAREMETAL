@@ -1,6 +1,7 @@
 use super::commit_evidence::CommitEvidence;
 use super::fmc_format::FmcControlSnapshot;
 use super::genesis_identity::FsUuid;
+use super::replica_3n::Replica3nLocation;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RecoveryError {
     Conflict,
@@ -13,6 +14,39 @@ pub struct CommittedCurrent {
     pub fmc_lba: u64,
     pub fmc: FmcControlSnapshot,
     pub evidence: CommitEvidence,
+}
+
+/// Selects one committed candidate per independent physical replica and only
+/// returns a candidate observed on all three distinct replicas.
+pub fn select_committed_current_3n(
+    fs: FsUuid,
+    data_id: super::genesis_identity::DataId,
+    replicas: [(Replica3nLocation, &[CommitEvidence]); 3],
+    fmc_candidates: &[(u64, FmcControlSnapshot)],
+) -> Result<CommittedCurrent, RecoveryError> {
+    if replicas[0].0 == replicas[1].0
+        || replicas[0].0 == replicas[2].0
+        || replicas[1].0 == replicas[2].0
+    {
+        return Err(RecoveryError::Conflict);
+    }
+
+    let candidates = replicas.map(|(_, records)| {
+        let matching: alloc::vec::Vec<CommitEvidence> = records
+            .iter()
+            .copied()
+            .filter(|record| record.data_id == data_id)
+            .collect();
+        select_current(fs, &matching)
+    });
+    let [first, second, third] = candidates;
+    let first = first?;
+    let second = second?;
+    let third = third?;
+    if first.digest() != second.digest() || first.digest() != third.digest() {
+        return Err(RecoveryError::Conflict);
+    }
+    select_committed_current(fs, data_id, &[first], fmc_candidates)
 }
 
 /// Resolves an already verified committed Evidence set to its matching FMC.

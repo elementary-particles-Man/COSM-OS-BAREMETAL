@@ -1,7 +1,10 @@
 use tuff_kernel::storage::commit_evidence::CommitEvidence;
 use tuff_kernel::storage::fmc_format::FmcControlSnapshot;
 use tuff_kernel::storage::genesis_identity::{DataId, FsUuid, ObjectIdentity};
-use tuff_kernel::storage::raw_recovery::{select_committed_current, RecoveryError};
+use tuff_kernel::storage::raw_recovery::{
+    select_committed_current, select_committed_current_3n, RecoveryError,
+};
+use tuff_kernel::storage::replica_3n::Replica3nLocation;
 
 fn fixture() -> (FsUuid, DataId, FmcControlSnapshot, CommitEvidence) {
     let fs = FsUuid([0x11; 16]);
@@ -80,5 +83,42 @@ fn committed_current_rejects_orphan_fmc_and_digest_mismatch() {
     assert_eq!(
         select_committed_current(fs, data_id, &[wrong_digest], &[(16408, fmc)]),
         Err(RecoveryError::Incomplete)
+    );
+}
+
+#[test]
+fn committed_current_3n_requires_one_matching_vote_per_physical_replica() {
+    let (fs, data_id, fmc, evidence) = fixture();
+    let replicas = [
+        (Replica3nLocation::new(0, 1), &[evidence][..]),
+        (Replica3nLocation::new(0, 2), &[evidence][..]),
+        (Replica3nLocation::new(0, 3), &[evidence][..]),
+    ];
+    let current = select_committed_current_3n(fs, data_id, replicas, &[(16408, fmc)]).unwrap();
+    assert_eq!(current.fmc_lba, 16408);
+}
+
+#[test]
+fn committed_current_3n_rejects_partial_and_conflicting_votes() {
+    let (fs, data_id, fmc, evidence) = fixture();
+    let mut other = evidence;
+    other.transaction_id += 1;
+    let partial = [
+        (Replica3nLocation::new(0, 1), &[evidence][..]),
+        (Replica3nLocation::new(0, 2), &[evidence][..]),
+        (Replica3nLocation::new(0, 3), &[][..]),
+    ];
+    assert_eq!(
+        select_committed_current_3n(fs, data_id, partial, &[(16408, fmc)]),
+        Err(RecoveryError::Incomplete)
+    );
+    let conflict = [
+        (Replica3nLocation::new(0, 1), &[evidence][..]),
+        (Replica3nLocation::new(0, 2), &[other][..]),
+        (Replica3nLocation::new(0, 3), &[evidence][..]),
+    ];
+    assert_eq!(
+        select_committed_current_3n(fs, data_id, conflict, &[(16408, fmc)]),
+        Err(RecoveryError::Conflict)
     );
 }
