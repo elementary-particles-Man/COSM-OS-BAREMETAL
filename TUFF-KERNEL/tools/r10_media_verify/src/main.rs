@@ -1,7 +1,7 @@
 use std::{
     env,
     fs::File,
-    io::{self, Read},
+    io::{self, Read, Seek, SeekFrom, Write},
     path::Path,
     process::{Command, Stdio},
     thread,
@@ -73,6 +73,95 @@ fn compare(before: &str, after: &str) -> io::Result<()> {
             offset, before[offset], after[offset]
         ),
     ))
+}
+
+fn compare_except(before: &str, after: &str, offset: usize, length: usize) -> io::Result<()> {
+    let before = read_all(before)?;
+    let after = read_all(after)?;
+    for index in 0..before.len() {
+        if index >= offset && index < offset + length {
+            continue;
+        }
+        if before[index] != after[index] {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!(
+                    "UNEXPECTED_CHANGE offset={} before={:02x} after={:02x}",
+                    index, before[index], after[index]
+                ),
+            ));
+        }
+    }
+    println!("UNCHANGED_OUTSIDE offset={} length={}", offset, length);
+    Ok(())
+}
+
+fn latest_tod_lba(path: &str) -> io::Result<(u64, u64)> {
+    let bytes = read_all(path)?;
+    let mut latest = None;
+    for slot in 0..EVIDENCE_SLOTS {
+        let offset = ((EVIDENCE_LBA + slot * 8) * 512) as usize;
+        let record: &[u8; RECORD_BYTES] = bytes[offset..offset + RECORD_BYTES]
+            .try_into()
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "evidence range"))?;
+        if let Ok(decoded) = CommitEvidence::decode(record) {
+            if latest
+                .map(|(_, generation)| decoded.generation > generation)
+                .unwrap_or(true)
+            {
+                latest = Some((decoded.tod_lba, decoded.generation));
+            }
+        }
+    }
+    latest.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no valid Commit Evidence"))
+}
+
+fn tod_mutate(mode: &str, paths: &[String]) -> io::Result<()> {
+    if paths.is_empty()
+        || (mode == "corrupt" && paths.len() != 1)
+        || (mode == "erase" && paths.len() != 3)
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "corrupt requires one media; erase requires three",
+        ));
+    }
+    let (tod_lba, generation) = latest_tod_lba(&paths[0])?;
+    let offset = tod_lba
+        .checked_mul(512)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "TOD LBA overflow"))?;
+    for path in paths {
+        let (candidate_lba, candidate_generation) = latest_tod_lba(path)?;
+        if candidate_lba != tod_lba || candidate_generation != generation {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "replica Evidence mismatch",
+            ));
+        }
+        let mut file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(path)?;
+        file.seek(SeekFrom::Start(offset))?;
+        file.write_all(&[0u8; RECORD_BYTES])?;
+        file.sync_all()?;
+        file.seek(SeekFrom::Start(offset))?;
+        let mut readback = [0u8; RECORD_BYTES];
+        file.read_exact(&mut readback)?;
+        if readback != [0u8; RECORD_BYTES] {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "TOD readback mismatch",
+            ));
+        }
+    }
+    println!(
+        "tod_lba={} generation={} mutated_replicas={}",
+        tod_lba,
+        generation,
+        paths.len()
+    );
+    Ok(())
 }
 
 fn wait_for_file(path: &str) -> io::Result<String> {
@@ -165,9 +254,21 @@ fn main() -> io::Result<()> {
     match args.get(1).map(String::as_str) {
         Some("evidence") if args.len() >= 3 => evidence(&args[2]),
         Some("compare") if args.len() >= 4 => compare(&args[2], &args[3]),
+        Some("compare-except") if args.len() >= 6 => compare_except(
+            &args[2],
+            &args[3],
+            args[4]
+                .parse()
+                .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "bad offset"))?,
+            args[5]
+                .parse()
+                .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "bad length"))?,
+        ),
+        Some("tod-corrupt") if args.len() >= 3 => tod_mutate("corrupt", &args[2..]),
+        Some("tod-erase") if args.len() >= 5 => tod_mutate("erase", &args[2..]),
         Some("r11-reader") if args.len() >= 4 => r11_reader(&args[2], &args[3]),
         _ => {
-            eprintln!("usage: {} evidence MEDIA | compare BEFORE AFTER | r11-reader KERNEL_ROOT TARGET_DIR", Path::new(&args[0]).display());
+            eprintln!("usage: {} evidence MEDIA | compare BEFORE AFTER | compare-except BEFORE AFTER OFFSET LENGTH | tod-corrupt MEDIA | tod-erase MEDIA0 MEDIA1 MEDIA2 | r11-reader KERNEL_ROOT TARGET_DIR", Path::new(&args[0]).display());
             Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "invalid arguments",
