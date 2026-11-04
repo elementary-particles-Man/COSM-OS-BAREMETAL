@@ -152,6 +152,18 @@ setsid qemu-system-x86_64 \
 
 QEMU_PID=$!
 QEMU_PGID="-$QEMU_PID"
+if [[ -n "${QEMU_EXTERNAL_PID_FILE:-}" ]]; then
+    printf '%s\n' "$QEMU_PID" > "$QEMU_EXTERNAL_PID_FILE"
+    if wait "$QEMU_PID"; then
+        qemu_status=0
+    else
+        qemu_status=$?
+    fi
+    if [[ -n "${QEMU_EXTERNAL_STATUS_FILE:-}" ]]; then
+        printf '%s\n' "$qemu_status" > "$QEMU_EXTERNAL_STATUS_FILE"
+    fi
+    exit 0
+fi
 if [[ -n "${QEMU_STOP_ON_SERIAL:-}" ]]; then
     deadline=$((SECONDS + ${QEMU_STOP_TIMEOUT_SECONDS:-30}))
     while kill -0 "$QEMU_PID" 2>/dev/null && (( SECONDS < deadline )); do
