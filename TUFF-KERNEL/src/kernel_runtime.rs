@@ -25,6 +25,8 @@ use tuff_kernel::bus::pcie;
 use tuff_kernel::cpu;
 use tuff_kernel::memory::{frame_allocator::FRAME_ALLOCATOR, heap, paging};
 use tuff_kernel::simd;
+#[cfg(feature = "storage-qemu-p3-p5-recover-probe")]
+use tuff_kernel::storage::block_device::BlockDevice;
 #[cfg(any(
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
@@ -582,13 +584,38 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             };
             let mut store = ThreeReplicaMetadataStore::new(replicas, first, second, third)
                 .map_err(|_| "duplicate replica")?;
-            let genesis = GenesisRecord::load(&mut store).map_err(|_| "Genesis recovery failed")?;
+            let genesis = match GenesisRecord::load(&mut store) {
+                Ok(genesis) => genesis,
+                Err(_) => {
+                    let mut records = [[0u8; 4096], [0u8; 4096], [0u8; 4096]];
+                    store
+                        .first
+                        .read_blocks(0, &mut records[0])
+                        .map_err(|_| "Genesis recovery failed")?;
+                    store
+                        .second
+                        .read_blocks(0, &mut records[1])
+                        .map_err(|_| "Genesis recovery failed")?;
+                    store
+                        .third
+                        .read_blocks(0, &mut records[2])
+                        .map_err(|_| "Genesis recovery failed")?;
+                    let decoded = [
+                        GenesisRecord::decode(&records[0])
+                            .map_err(|_| "Genesis recovery failed")?,
+                        GenesisRecord::decode(&records[1])
+                            .map_err(|_| "Genesis recovery failed")?,
+                        GenesisRecord::decode(&records[2])
+                            .map_err(|_| "Genesis recovery failed")?,
+                    ];
+                    GenesisRecord::require_equal(&decoded).map_err(|_| "Genesis recovery failed")?
+                }
+            };
             let expected_uuid =
                 FsUuid([0x50, 0x33, 0x50, 0x35, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
             if genesis.fs_uuid != expected_uuid {
                 return Err("FS_UUID mismatch");
             }
-            let mut fmc = [0u8; 4096];
             let mut snapshot = None;
             let mut record = None;
             for lba in [16_424u64, 16_416, 16_408, 16_384] {
@@ -597,28 +624,53 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                     if let Ok(decoded) =
                         tuff_kernel::storage::fmc_format::FmcControlSnapshot::decode(&candidate)
                     {
-                        let fmc_digest: [u8; 32] = sha2::Sha256::digest(candidate).into();
+                        let mut evidence_by_replica: [alloc::vec::Vec<CommitEvidence>; 3] =
+                            core::array::from_fn(|_| alloc::vec::Vec::new());
                         for index in 0..8u64 {
+                            let evidence_lba = 2_048 + index * 8;
                             let mut evidence_bytes = [0u8; 4096];
                             if store
-                                .read_record(2_048 + index * 8, &mut evidence_bytes)
+                                .first
+                                .read_blocks(evidence_lba, &mut evidence_bytes)
                                 .is_ok()
                             {
                                 if let Ok(evidence) = CommitEvidence::decode(&evidence_bytes) {
-                                    if evidence.fs_uuid == expected_uuid
-                                        && evidence.generation == decoded.generation
-                                        && evidence.fmc_lba == lba
-                                        && evidence.fmc_digest == fmc_digest
-                                    {
-                                        fmc = candidate;
-                                        snapshot = Some(decoded);
-                                        record = Some(evidence);
-                                        break;
-                                    }
+                                    evidence_by_replica[0].push(evidence);
+                                }
+                            }
+                            evidence_bytes = [0u8; 4096];
+                            if store
+                                .second
+                                .read_blocks(evidence_lba, &mut evidence_bytes)
+                                .is_ok()
+                            {
+                                if let Ok(evidence) = CommitEvidence::decode(&evidence_bytes) {
+                                    evidence_by_replica[1].push(evidence);
+                                }
+                            }
+                            evidence_bytes = [0u8; 4096];
+                            if store
+                                .third
+                                .read_blocks(evidence_lba, &mut evidence_bytes)
+                                .is_ok()
+                            {
+                                if let Ok(evidence) = CommitEvidence::decode(&evidence_bytes) {
+                                    evidence_by_replica[2].push(evidence);
                                 }
                             }
                         }
-                        if snapshot.is_some() {
+                        if let Ok(current) = select_committed_current_3n(
+                            expected_uuid,
+                            decoded.identity.data_id,
+                            [
+                                (replicas.first, &evidence_by_replica[0]),
+                                (replicas.second, &evidence_by_replica[1]),
+                                (replicas.third, &evidence_by_replica[2]),
+                            ],
+                            &[(lba, decoded)],
+                        ) {
+                            snapshot = Some(current.fmc);
+                            record = Some(current.evidence);
                             break;
                         }
                     }
