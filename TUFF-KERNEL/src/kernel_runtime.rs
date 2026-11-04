@@ -73,6 +73,8 @@ use tuff_kernel::storage::physical_rw_queue::{
 };
 #[cfg(feature = "storage-qemu-p3-p5-integrated-probe")]
 use tuff_kernel::storage::publication::{PhysicalPublicationBackend, PublicationEngine};
+#[cfg(feature = "storage-qemu-p3-p5-recover-probe")]
+use tuff_kernel::storage::raw_recovery::select_committed_current_3n;
 #[cfg(any(
     feature = "storage-qemu-3n-verify-probe",
     feature = "storage-qemu-3n-4096-verify-probe",
@@ -659,6 +661,24 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             if record.fs_uuid != expected_uuid || record.data_id != snapshot.identity.data_id {
                 return Err("Commit identity mismatch");
             }
+            let reader_current = select_committed_current_3n(
+                expected_uuid,
+                snapshot.identity.data_id,
+                [
+                    (replicas.first, &[record][..]),
+                    (replicas.second, &[record][..]),
+                    (replicas.third, &[record][..]),
+                ],
+                &[(record.fmc_lba, snapshot)],
+            )
+            .map_err(|_| "Current Reader selection failed")?;
+            if reader_current.evidence.digest() != record.digest()
+                || reader_current.fmc.identity != snapshot.identity
+                || reader_current.fmc.generation != snapshot.generation
+            {
+                return Err("Current Reader mismatch");
+            }
+            serial_println!("TUFF-STORAGE: P3_P5_CURRENT_READER_QEMU_VERIFIED");
             let mut tod = [0u8; 4096];
             let tod_lba = if snapshot.generation >= 12 {
                 65_568
