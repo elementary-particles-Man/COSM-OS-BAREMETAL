@@ -731,6 +731,11 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                 return Err("Current Reader mismatch");
             }
             serial_println!("TUFF-STORAGE: P3_P5_CURRENT_READER_QEMU_VERIFIED");
+            #[cfg(feature = "storage-qemu-p3-p5-reader-probe")]
+            {
+                serial_println!("TUFF-STORAGE: P3_P5_READER_ONLY_COMPLETED");
+                return Ok(());
+            }
             let mut tod = [0u8; 4096];
             let tod_lba = if snapshot.generation >= 12 {
                 65_568

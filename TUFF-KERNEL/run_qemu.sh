@@ -26,6 +26,8 @@ elif [[ "$STORAGE_PROBE" == "p3-p5" ]]; then
     BUILD_FEATURES+=(--features storage-qemu-p3-p5-integrated-probe)
 elif [[ "$STORAGE_PROBE" == "p3-p5-recover" ]]; then
     BUILD_FEATURES+=(--features storage-qemu-p3-p5-recover-probe)
+elif [[ "$STORAGE_PROBE" == "p3-p5-reader" ]]; then
+    BUILD_FEATURES+=(--features storage-qemu-p3-p5-reader-probe)
 elif [[ "$STORAGE_PROBE" == "p3-p5-sjn-human" ]]; then
     BUILD_FEATURES+=(--features storage-qemu-p3-p5-sjn-human-probe)
 elif [[ "$STORAGE_PROBE" == "p3-p5-human-commit" ]]; then
@@ -76,10 +78,10 @@ elif [[ "$STORAGE_PROBE" == "3" ]]; then
         fi
         QEMU_STORAGE+=(-drive "id=storageprobe${index},if=none,format=raw,file=$image" -device "virtio-blk-pci,drive=storageprobe${index},disable-legacy=off")
     done
-elif [[ "$STORAGE_PROBE" == "p3-p5" || "$STORAGE_PROBE" == "p3-p5-recover" ]]; then
+elif [[ "$STORAGE_PROBE" == "p3-p5" || "$STORAGE_PROBE" == "p3-p5-recover" || "$STORAGE_PROBE" == "p3-p5-reader" ]]; then
     for index in 0 1 2; do
         image="$TARGET_DIR/storage-qemu-p3-p5-${index}.raw"
-        if [[ ! -f "$image" && "$STORAGE_PROBE" == "p3-p5-recover" ]]; then
+        if [[ ! -f "$image" && ( "$STORAGE_PROBE" == "p3-p5-recover" || "$STORAGE_PROBE" == "p3-p5-reader" ) ]]; then
             echo "Missing P3-P5 recovery image: $image" >&2
             exit 1
         fi
