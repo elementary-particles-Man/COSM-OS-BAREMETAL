@@ -48,5 +48,5 @@ test = false
 bench = false
 
 [lib]
-test = false
+test = true
 bench = false

@@ -31,22 +31,53 @@ pub fn select_committed_current_3n(
         return Err(RecoveryError::Conflict);
     }
 
-    let candidates = replicas.map(|(_, records)| {
-        let matching: alloc::vec::Vec<CommitEvidence> = records
-            .iter()
-            .copied()
-            .filter(|record| record.data_id == data_id)
-            .collect();
-        select_current(fs, &matching)
-    });
-    let [first, second, third] = candidates;
-    let first = first?;
-    let second = second?;
-    let third = third?;
-    if first.digest() != second.digest() || first.digest() != third.digest() {
-        return Err(RecoveryError::Conflict);
+    let mut candidates = alloc::vec::Vec::new();
+    for (_, records) in replicas {
+        for record in records {
+            if record.fs_uuid != fs {
+                return Err(RecoveryError::WrongFs);
+            }
+            if record.data_id != data_id {
+                continue;
+            }
+            if !candidates
+                .iter()
+                .any(|candidate: &CommitEvidence| candidate.digest() == record.digest())
+            {
+                candidates.push(*record);
+            }
+        }
     }
-    select_committed_current(fs, data_id, &[first], fmc_candidates)
+    let mut selected: Option<CommitEvidence> = None;
+    for candidate in candidates {
+        let votes = replicas
+            .iter()
+            .filter(|(_, records)| {
+                records.iter().any(|record| {
+                    record.data_id == data_id && record.digest() == candidate.digest()
+                })
+            })
+            .count();
+        if votes != 3 {
+            continue;
+        }
+        if let Some(current) = selected {
+            if current.generation == candidate.generation && current.digest() != candidate.digest()
+            {
+                return Err(RecoveryError::Conflict);
+            }
+            if candidate.generation > current.generation {
+                selected = Some(candidate);
+            }
+        } else {
+            selected = Some(candidate);
+        }
+    }
+    let selected = selected.ok_or(RecoveryError::Incomplete)?;
+    if selected.fs_uuid != fs || selected.data_id != data_id {
+        return Err(RecoveryError::WrongFs);
+    }
+    select_committed_current(fs, data_id, &[selected], fmc_candidates)
 }
 
 /// Resolves an already verified committed Evidence set to its matching FMC.
@@ -145,4 +176,94 @@ pub fn select_currents(
     }
     selected.sort_by_key(|record| record.data_id.0);
     Ok(selected)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::genesis_identity::{DataId, ObjectIdentity};
+
+    fn fixture(
+        generation: u64,
+        transaction_id: u64,
+    ) -> (FsUuid, DataId, FmcControlSnapshot, CommitEvidence) {
+        let fs = FsUuid([0x11; 16]);
+        let data_id = DataId(7);
+        let fmc = FmcControlSnapshot {
+            identity: ObjectIdentity::new(fs, data_id),
+            generation,
+            secid: 42,
+            j_generation: 2,
+            last_marker: 9,
+            pending_count: 0,
+            committed_ref: Some(data_id),
+            pending_refs: [None; 5],
+        };
+        let fmc_digest = sha256(&fmc.encode().unwrap());
+        let evidence = CommitEvidence {
+            fs_uuid: fs,
+            transaction_id,
+            data_id,
+            generation,
+            previous_digest: [0; 32],
+            fmc_lba: 16408,
+            fmc_digest,
+            tod_lba: 2051,
+            tod_digest: [1; 32],
+            frontier_high_water: 8,
+        };
+        (fs, data_id, fmc, evidence)
+    }
+
+    #[test]
+    fn one_and_two_replica_new_candidates_keep_old_three_replica_current() {
+        let (fs, data_id, old_fmc, old) = fixture(2, 2);
+        let (_, _, new_fmc, new) = fixture(3, 3);
+        let one_new = [
+            (Replica3nLocation::new(0, 1), &[new, old][..]),
+            (Replica3nLocation::new(0, 2), &[old][..]),
+            (Replica3nLocation::new(0, 3), &[old][..]),
+        ];
+        let current = select_committed_current_3n(
+            fs,
+            data_id,
+            one_new,
+            &[(16408, old_fmc), (16408, new_fmc)],
+        )
+        .unwrap();
+        assert_eq!(current.evidence.generation, 2);
+
+        let two_new = [
+            (Replica3nLocation::new(0, 1), &[new, old][..]),
+            (Replica3nLocation::new(0, 2), &[new, old][..]),
+            (Replica3nLocation::new(0, 3), &[old][..]),
+        ];
+        let current = select_committed_current_3n(
+            fs,
+            data_id,
+            two_new,
+            &[(16408, old_fmc), (16408, new_fmc)],
+        )
+        .unwrap();
+        assert_eq!(current.evidence.generation, 2);
+    }
+
+    #[test]
+    fn three_matching_replica_candidates_select_new_current() {
+        let (fs, data_id, old_fmc, old) = fixture(2, 2);
+        let (_, _, new_fmc, new) = fixture(3, 3);
+        let replicas = [
+            (Replica3nLocation::new(0, 1), &[new, old][..]),
+            (Replica3nLocation::new(0, 2), &[new, old][..]),
+            (Replica3nLocation::new(0, 3), &[new, old][..]),
+        ];
+        let current = select_committed_current_3n(
+            fs,
+            data_id,
+            replicas,
+            &[(16408, old_fmc), (16408, new_fmc)],
+        )
+        .unwrap();
+        assert_eq!(current.evidence.generation, 3);
+    }
 }
