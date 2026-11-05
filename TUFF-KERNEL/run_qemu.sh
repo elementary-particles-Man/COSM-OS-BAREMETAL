@@ -6,6 +6,7 @@ set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$DIR"
 TARGET_DIR="${CARGO_TARGET_DIR:-$DIR/target}"
+MEDIA_DIR="${QEMU_MEDIA_DIR:-$TARGET_DIR}"
 
 # 1. ビルド
 STORAGE_PROBE=${STORAGE_PROBE:-0}
@@ -65,14 +66,14 @@ echo "Starting QEMU..."
 : > "$DIR/qemu_serial.log"
 QEMU_STORAGE=()
 if [[ "$STORAGE_PROBE" == "1" ]]; then
-    STORAGE_IMAGE="$TARGET_DIR/storage-qemu-probe.raw"
+    STORAGE_IMAGE="$MEDIA_DIR/storage-qemu-probe.raw"
     if [[ ! -f "$STORAGE_IMAGE" ]]; then
         truncate -s 64M "$STORAGE_IMAGE"
     fi
     QEMU_STORAGE=(-drive "id=storageprobe,if=none,format=raw,file=$STORAGE_IMAGE" -device virtio-blk-pci,drive=storageprobe,disable-legacy=off)
 elif [[ "$STORAGE_PROBE" == "3" ]]; then
     for index in 0 1 2; do
-        image="$TARGET_DIR/storage-qemu-3n-${index}.raw"
+        image="$MEDIA_DIR/storage-qemu-3n-${index}.raw"
         if [[ ! -f "$image" ]]; then
             truncate -s 64M "$image"
         fi
@@ -80,7 +81,7 @@ elif [[ "$STORAGE_PROBE" == "3" ]]; then
     done
 elif [[ "$STORAGE_PROBE" == "p3-p5" || "$STORAGE_PROBE" == "p3-p5-recover" || "$STORAGE_PROBE" == "p3-p5-reader" ]]; then
     for index in 0 1 2; do
-        image="$TARGET_DIR/storage-qemu-p3-p5-${index}.raw"
+        image="$MEDIA_DIR/storage-qemu-p3-p5-${index}.raw"
         if [[ ! -f "$image" && ( "$STORAGE_PROBE" == "p3-p5-recover" || "$STORAGE_PROBE" == "p3-p5-reader" ) ]]; then
             echo "Missing P3-P5 recovery image: $image" >&2
             exit 1
@@ -90,19 +91,19 @@ elif [[ "$STORAGE_PROBE" == "p3-p5" || "$STORAGE_PROBE" == "p3-p5-recover" || "$
     done
 elif [[ "$STORAGE_PROBE" == "p3-p5-sjn-human" ]]; then
     for index in 0 1 2; do
-        image="$TARGET_DIR/storage-qemu-p3-p5-${index}.raw"
+        image="$MEDIA_DIR/storage-qemu-p3-p5-${index}.raw"
         [[ -f "$image" ]] || truncate -s 64M "$image"
         QEMU_STORAGE+=(-drive "id=storagesjn${index},if=none,format=raw,file=$image" -device "virtio-blk-pci,drive=storagesjn${index},disable-legacy=off")
     done
 elif [[ "$STORAGE_PROBE" == "p3-p5-human-commit" ]]; then
     for index in 0 1 2; do
-        image="$TARGET_DIR/storage-qemu-p3-p5-${index}.raw"
+        image="$MEDIA_DIR/storage-qemu-p3-p5-${index}.raw"
         [[ -f "$image" ]] || truncate -s 64M "$image"
         QEMU_STORAGE+=(-drive "id=storagecommit${index},if=none,format=raw,file=$image" -device "virtio-blk-pci,drive=storagecommit${index},disable-legacy=off")
     done
 elif [[ "$STORAGE_PROBE" == "verify" ]]; then
     for index in 0 1 2; do
-        image="$TARGET_DIR/storage-qemu-3n-${index}.raw"
+        image="$MEDIA_DIR/storage-qemu-3n-${index}.raw"
         if [[ ! -f "$image" ]]; then
             echo "Missing restart-verify image: $image" >&2
             exit 1
@@ -114,7 +115,7 @@ elif [[ "$STORAGE_PROBE" == "verify" ]]; then
     done
 elif [[ "$STORAGE_PROBE" == "queue-4096" ]]; then
     for index in 0 1 2; do
-        image="$TARGET_DIR/storage-qemu-3n-queue-${index}.raw"
+        image="$MEDIA_DIR/storage-qemu-3n-queue-${index}.raw"
         [[ -f "$image" ]] || truncate -s 64M "$image"
         if [[ "${STORAGE_VERIFY_MISSING_INDEX:-}" == "$index" ]]; then
             continue
@@ -123,7 +124,7 @@ elif [[ "$STORAGE_PROBE" == "queue-4096" ]]; then
     done
 elif [[ "$STORAGE_PROBE" == "4096" || "$STORAGE_PROBE" == "4096-verify" ]]; then
     for index in 0 1 2; do
-        image="$TARGET_DIR/storage-qemu-3n-4096-${index}.raw"
+        image="$MEDIA_DIR/storage-qemu-3n-4096-${index}.raw"
         if [[ ! -f "$image" ]]; then
             if [[ "$STORAGE_PROBE" == "4096-verify" ]]; then
                 echo "Missing 4096 restart-verify image: $image" >&2

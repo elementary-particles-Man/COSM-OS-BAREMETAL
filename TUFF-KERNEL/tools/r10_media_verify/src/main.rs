@@ -8,6 +8,7 @@ use std::{
     time::Duration,
 };
 use tuff_kernel::storage::commit_evidence::CommitEvidence;
+use tuff_kernel::storage::tod::TodDirectory;
 
 const MEDIA_BYTES: u64 = 67_108_864;
 const RECORD_BYTES: usize = 4096;
@@ -249,6 +250,226 @@ fn r11_reader(root: &str, target: &str) -> io::Result<()> {
     Ok(())
 }
 
+fn wait_marker(serial: &str, marker: &str) -> io::Result<()> {
+    for _ in 0..600 {
+        if std::fs::read_to_string(serial)
+            .map(|s| s.contains(marker))
+            .unwrap_or(false)
+        {
+            return Ok(());
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    Err(io::Error::new(io::ErrorKind::TimedOut, marker))
+}
+
+fn prepare_case(root: &str, case_dir: &str) -> io::Result<()> {
+    let mut prepare = Command::new("bash")
+        .arg(format!("{}/run_qemu.sh", root))
+        .env("CARGO_TARGET_DIR", "/tmp/tuff-kernel-r12-prepare")
+        .env("QEMU_MEDIA_DIR", case_dir)
+        .env("STORAGE_PROBE", "p3-p5")
+        .env("QEMU_RUNTIME_SECONDS", "5")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let status = prepare.wait()?;
+    if !status.success() {
+        return Err(io::Error::new(
+            io::ErrorKind::Other,
+            "initial media preparation failed",
+        ));
+    }
+    Ok(())
+}
+
+fn r12_case(root: &str, case_name: &str, erase_all: bool) -> io::Result<()> {
+    let case_dir = format!("{}/evidence/r12/{}", root, case_name);
+    std::fs::create_dir_all(&case_dir)?;
+    prepare_case(root, &case_dir)?;
+    let serial = format!("{}/qemu_serial.log", root);
+    let pid_file = format!("{}/writer.pid", case_dir);
+    let status_file = format!("{}/writer.status", case_dir);
+    let _ = std::fs::remove_file(&pid_file);
+    let _ = std::fs::remove_file(&status_file);
+    let marker = "HUMAN_COMMIT_SCENARIO_READY_FOR_RECOVERY";
+    let mut writer = Command::new("bash")
+        .arg(format!("{}/run_qemu.sh", root))
+        .env(
+            "CARGO_TARGET_DIR",
+            format!("/tmp/tuff-kernel-r12-{}-writer", case_name),
+        )
+        .env("QEMU_MEDIA_DIR", &case_dir)
+        .env("STORAGE_PROBE", "p3-p5-human-commit")
+        .env("QEMU_EXTERNAL_PID_FILE", &pid_file)
+        .env("QEMU_EXTERNAL_STATUS_FILE", &status_file)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let writer_pid: i32 = wait_for_file(&pid_file)?
+        .parse()
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "bad Writer QEMU PID"))?;
+    wait_marker(&serial, marker)?;
+    let kill_status = Command::new("kill")
+        .args(["-KILL", &writer_pid.to_string()])
+        .status()?;
+    if !kill_status.success() {
+        return Err(io::Error::new(
+            io::ErrorKind::Other,
+            "Writer SIGKILL failed",
+        ));
+    }
+    let child_status = writer.wait()?;
+    let wait_status = wait_for_file(&status_file)?;
+    if wait_status != "137" {
+        return Err(io::Error::new(
+            io::ErrorKind::Other,
+            "Writer wait was not 137",
+        ));
+    }
+    let mut media = Vec::new();
+    for index in 0..3 {
+        let path = format!("{}/storage-qemu-p3-p5-{}.raw", case_dir, index);
+        let before = format!("{}/before-{}.raw", case_dir, index);
+        let bytes = read_all(&path)?;
+        std::fs::write(&before, &bytes)?;
+        media.push(path);
+    }
+    let (tod_lba, generation) = latest_tod_lba(&media[0])?;
+    let tod_offset = tod_lba.checked_mul(512).ok_or_else(|| {
+        io::Error::new(io::ErrorKind::InvalidData, "TOD physical offset overflow")
+    })?;
+    let evidence_counts: Vec<usize> = media
+        .iter()
+        .map(|path| {
+            let bytes = read_all(path)?;
+            let mut count = 0;
+            for slot in 0..EVIDENCE_SLOTS {
+                let offset = ((EVIDENCE_LBA + slot * 8) * 512) as usize;
+                let record: &[u8; RECORD_BYTES] = bytes[offset..offset + RECORD_BYTES]
+                    .try_into()
+                    .map_err(|_| {
+                    io::Error::new(io::ErrorKind::InvalidData, "evidence range")
+                })?;
+                if CommitEvidence::decode(record).is_ok() {
+                    count += 1;
+                }
+            }
+            Ok(count)
+        })
+        .collect::<io::Result<Vec<_>>>()?;
+    let committed = {
+        let bytes = read_all(&media[0])?;
+        let mut latest = None;
+        for slot in 0..EVIDENCE_SLOTS {
+            let offset = ((EVIDENCE_LBA + slot * 8) * 512) as usize;
+            let record: &[u8; RECORD_BYTES] = bytes[offset..offset + RECORD_BYTES]
+                .try_into()
+                .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "evidence range"))?;
+            if let Ok(record) = CommitEvidence::decode(record) {
+                if latest
+                    .map(|item: CommitEvidence| record.generation > item.generation)
+                    .unwrap_or(true)
+                {
+                    latest = Some(record);
+                }
+            }
+        }
+        latest.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no current evidence"))?
+    };
+    if evidence_counts.iter().any(|count| *count == 0) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "missing Commit Evidence",
+        ));
+    }
+    if erase_all {
+        tod_mutate("erase", &media)?;
+    } else {
+        tod_mutate("corrupt", &media[0..1])?;
+    }
+    let mut fault_readback = Vec::new();
+    for path in &media {
+        let bytes = read_all(path)?;
+        let page = &bytes[tod_offset as usize..tod_offset as usize + RECORD_BYTES];
+        fault_readback.push(page.iter().all(|byte| *byte == 0));
+    }
+    if erase_all && fault_readback.iter().any(|zero| !zero) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "R02 TOD fault readback failed",
+        ));
+    }
+    if !erase_all && !fault_readback[0] {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "R01 TOD fault readback failed",
+        ));
+    }
+    for (index, path) in media.iter().enumerate() {
+        let before = format!("{}/before-{}.raw", case_dir, index);
+        compare_except(&before, path, tod_offset as usize, RECORD_BYTES)?;
+    }
+    let recovery_pid_file = format!("{}/recovery.pid", case_dir);
+    let recovery_status_file = format!("{}/recovery.status", case_dir);
+    let _ = std::fs::remove_file(&recovery_pid_file);
+    let _ = std::fs::remove_file(&recovery_status_file);
+    let mut recovery = Command::new("bash")
+        .arg(format!("{}/run_qemu.sh", root))
+        .env(
+            "CARGO_TARGET_DIR",
+            format!("/tmp/tuff-kernel-r12-{}-recovery", case_name),
+        )
+        .env("QEMU_MEDIA_DIR", &case_dir)
+        .env("STORAGE_PROBE", "p3-p5-recover")
+        .env("QEMU_EXTERNAL_PID_FILE", &recovery_pid_file)
+        .env("QEMU_EXTERNAL_STATUS_FILE", &recovery_status_file)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let recovery_pid: i32 = wait_for_file(&recovery_pid_file)?
+        .parse()
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "bad Recovery QEMU PID"))?;
+    wait_marker(&serial, "P3_P5_RESTART_RECOVERY_VERIFIED")?;
+    let _ = Command::new("kill")
+        .args(["-KILL", &recovery_pid.to_string()])
+        .status()?;
+    let _ = recovery.wait()?;
+    let recovery_status = wait_for_file(&recovery_status_file)?;
+    let post = read_all(&media[0])?;
+    let rebuilt: &[u8; RECORD_BYTES] = post
+        [tod_offset as usize..tod_offset as usize + RECORD_BYTES]
+        .try_into()
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "rebuilt TOD range"))?;
+    if TodDirectory::decode_page(rebuilt).is_err() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "rebuilt TOD readback invalid",
+        ));
+    }
+    let evidence = format!("{}/result.json", case_dir);
+    std::fs::write(evidence, format!(
+        "{{\"case\":\"{}\",\"writer_pid\":{},\"writer_marker\":\"{}\",\"sigkill\":true,\"wait_status\":{},\"termination_signal\":9,\"child_status\":\"{}\",\"tod_lba\":{},\"generation\":{},\"evidence_data_id\":{},\"evidence_counts\":{:?},\"tod_fault_readback\":{:?},\"recovery_pid\":{},\"recovery_status\":{},\"reconstructed_tod_readback\":\"valid\"}}\n",
+        case_name, writer_pid, marker, wait_status, child_status, tod_lba, generation, committed.data_id.0, evidence_counts, fault_readback, recovery_pid, recovery_status
+    ))?;
+    Ok(())
+}
+
+fn r12(root: &str, mode: &str) -> io::Result<()> {
+    match mode {
+        "r12-r01" => r12_case(root, "r01", false),
+        "r12-r02" => r12_case(root, "r02", true),
+        "r12-all" => {
+            r12_case(root, "r01", false)?;
+            r12_case(root, "r02", true)
+        }
+        _ => Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid R12 mode",
+        )),
+    }
+}
+
 fn main() -> io::Result<()> {
     let args: Vec<String> = env::args().collect();
     match args.get(1).map(String::as_str) {
@@ -267,8 +488,9 @@ fn main() -> io::Result<()> {
         Some("tod-corrupt") if args.len() >= 3 => tod_mutate("corrupt", &args[2..]),
         Some("tod-erase") if args.len() >= 5 => tod_mutate("erase", &args[2..]),
         Some("r11-reader") if args.len() >= 4 => r11_reader(&args[2], &args[3]),
+        Some(mode @ ("r12-r01" | "r12-r02" | "r12-all")) if args.len() >= 3 => r12(&args[2], mode),
         _ => {
-            eprintln!("usage: {} evidence MEDIA | compare BEFORE AFTER | compare-except BEFORE AFTER OFFSET LENGTH | tod-corrupt MEDIA | tod-erase MEDIA0 MEDIA1 MEDIA2 | r11-reader KERNEL_ROOT TARGET_DIR", Path::new(&args[0]).display());
+            eprintln!("usage: {} evidence MEDIA | compare BEFORE AFTER | compare-except BEFORE AFTER OFFSET LENGTH | tod-corrupt MEDIA | tod-erase MEDIA0 MEDIA1 MEDIA2 | r11-reader KERNEL_ROOT TARGET_DIR | r12-r01|r12-r02|r12-all KERNEL_ROOT", Path::new(&args[0]).display());
             Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "invalid arguments",
