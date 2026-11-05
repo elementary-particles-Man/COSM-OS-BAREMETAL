@@ -1,0 +1,1 @@
+{"case":"r02","writer_pid":179740,"writer_marker":"HUMAN_COMMIT_SCENARIO_READY_FOR_RECOVERY","sigkill":true,"wait_status":137,"termination_signal":9,"child_status":"exit status: 0","tod_lba":65560,"generation":11,"evidence_counts":[3, 3, 3],"tod_fault_readback":[true, true, true],"recovery_pid":180874,"recovery_status":137,"reconstructed_tod_readback":"valid"}
