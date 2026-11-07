@@ -14,6 +14,12 @@ pub fn stop(point: &str) {
         "P3_P5_H02_HUMAN_COMMIT_EVIDENCE3_VERIFIED_PRE_CURRENT_SWAP" => {
             cfg!(feature = "p3p5-stop-h02")
         }
+        "P3_P5_H03_HUMAN_REJECT_EVIDENCE2_VERIFIED_PRE_REPLICA3" => {
+            cfg!(feature = "p3p5-stop-h03")
+        }
+        "P3_P5_H04_HUMAN_REJECT_EVIDENCE3_VERIFIED_PRE_CURRENT_SWAP" => {
+            cfg!(feature = "p3p5-stop-h04")
+        }
         _ => false,
     };
     if !selected {

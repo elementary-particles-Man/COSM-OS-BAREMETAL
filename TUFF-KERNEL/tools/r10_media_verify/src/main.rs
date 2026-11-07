@@ -762,6 +762,125 @@ fn r18_h02(root: &str) -> io::Result<()> {
     Ok(())
 }
 
+fn r19_case(root: &str, case_name: &str, fault_point: &str) -> io::Result<()> {
+    let case_dir = format!("{}/evidence/r19/{}", root, case_name);
+    std::fs::create_dir_all(&case_dir)?;
+    prepare_case(root, &case_dir)?;
+    let serial = format!("{}/qemu_serial.log", root);
+    let pid_file = format!("{}/writer.pid", case_dir);
+    let status_file = format!("{}/writer.status", case_dir);
+    let _ = std::fs::remove_file(&pid_file);
+    let _ = std::fs::remove_file(&status_file);
+    let marker = format!("TUFF-STORAGE: P3P5_FAULT_BOUNDARY={} VERIFIED", fault_point);
+    let mut writer = Command::new("bash")
+        .arg(format!("{}/run_qemu.sh", root))
+        .env(
+            "CARGO_TARGET_DIR",
+            format!("/tmp/tuff-kernel-r19-{}-writer", case_name),
+        )
+        .env("QEMU_MEDIA_DIR", &case_dir)
+        .env("STORAGE_PROBE", "p3-p5-sjn-human")
+        .env("P3P5_FAULT_POINT", fault_point)
+        .env("QEMU_EXTERNAL_PID_FILE", &pid_file)
+        .env("QEMU_EXTERNAL_STATUS_FILE", &status_file)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let writer_pid: i32 = wait_for_file(&pid_file)?
+        .parse()
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "bad H19 Writer PID"))?;
+    wait_marker(&serial, &marker)?;
+    std::fs::copy(&serial, format!("{}/writer.serial.log", case_dir))?;
+    if !Command::new("kill")
+        .args(["-KILL", &writer_pid.to_string()])
+        .status()?
+        .success()
+    {
+        return Err(io::Error::new(io::ErrorKind::Other, "H19 SIGKILL failed"));
+    }
+    let child_status = writer.wait()?;
+    let wait_status = wait_for_file(&status_file)?;
+    if wait_status != "137" {
+        return Err(io::Error::new(io::ErrorKind::Other, "H19 wait was not 137"));
+    }
+    for index in 0..3 {
+        let path = format!("{}/storage-qemu-p3-p5-{}.raw", case_dir, index);
+        std::fs::write(
+            format!("{}/before-{}.raw", case_dir, index),
+            read_all(&path)?,
+        )?;
+    }
+    let recovery_pid_file = format!("{}/recovery.pid", case_dir);
+    let recovery_status_file = format!("{}/recovery.status", case_dir);
+    let _ = std::fs::remove_file(&recovery_pid_file);
+    let _ = std::fs::remove_file(&recovery_status_file);
+    let mut recovery = Command::new("bash")
+        .arg(format!("{}/run_qemu.sh", root))
+        .env(
+            "CARGO_TARGET_DIR",
+            format!("/tmp/tuff-kernel-r19-{}-recovery", case_name),
+        )
+        .env("QEMU_MEDIA_DIR", &case_dir)
+        .env("STORAGE_PROBE", "p3-p5-recover")
+        .env("QEMU_EXTERNAL_PID_FILE", &recovery_pid_file)
+        .env("QEMU_EXTERNAL_STATUS_FILE", &recovery_status_file)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let recovery_pid: i32 = wait_for_file(&recovery_pid_file)?
+        .parse()
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "bad H19 Recovery PID"))?;
+    wait_marker(&serial, "TUFF-STORAGE: P3_P5_RECOVERY_SELECTED_CURRENT")?;
+    let recovery_serial = std::fs::read_to_string(&serial)?;
+    std::fs::copy(&serial, format!("{}/recovery.serial.log", case_dir))?;
+    let _ = Command::new("kill")
+        .args(["-KILL", &recovery_pid.to_string()])
+        .status()?;
+    let _ = recovery.wait()?;
+    let recovery_status = wait_for_file(&recovery_status_file)?;
+    let selected = recovery_serial
+        .lines()
+        .find(|line| line.contains("P3_P5_RECOVERY_SELECTED_CURRENT"))
+        .unwrap_or("");
+    let human = recovery_serial
+        .lines()
+        .find(|line| line.contains("HUMAN_STATE_RECOVERED"))
+        .unwrap_or("");
+    std::fs::write(format!("{}/result.json", case_dir), format!("{{\"case\":\"{}\",\"writer_pid\":{},\"wait_status\":{},\"termination_signal\":9,\"recovery_pid\":{},\"recovery_status\":{},\"selected_current\":{:?},\"human_state\":{:?}}}\n", case_name, writer_pid, wait_status, recovery_pid, recovery_status, selected, human))?;
+    Ok(())
+}
+
+fn r19(root: &str, mode: &str) -> io::Result<()> {
+    match mode {
+        "r19-h03" => r19_case(
+            root,
+            "h03",
+            "P3_P5_H03_HUMAN_REJECT_EVIDENCE2_VERIFIED_PRE_REPLICA3",
+        ),
+        "r19-h04" => r19_case(
+            root,
+            "h04",
+            "P3_P5_H04_HUMAN_REJECT_EVIDENCE3_VERIFIED_PRE_CURRENT_SWAP",
+        ),
+        "r19-all" => {
+            r19_case(
+                root,
+                "h03",
+                "P3_P5_H03_HUMAN_REJECT_EVIDENCE2_VERIFIED_PRE_REPLICA3",
+            )?;
+            r19_case(
+                root,
+                "h04",
+                "P3_P5_H04_HUMAN_REJECT_EVIDENCE3_VERIFIED_PRE_CURRENT_SWAP",
+            )
+        }
+        _ => Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid R19 mode",
+        )),
+    }
+}
+
 fn r17(root: &str, mode: &str) -> io::Result<()> {
     match mode {
         "r17-r04" => r15_case(root, "r17-r04", "EVIDENCE_REPLICA1_VERIFIED_PRE_REPLICA2"),
@@ -801,6 +920,7 @@ fn main() -> io::Result<()> {
         }
         Some(mode @ ("r17-r04" | "r17-r05" | "r17-all")) if args.len() >= 3 => r17(&args[2], mode),
         Some("r18-h02") if args.len() >= 3 => r18_h02(&args[2]),
+        Some(mode @ ("r19-h03" | "r19-h04" | "r19-all")) if args.len() >= 3 => r19(&args[2], mode),
         _ => {
             eprintln!("usage: {} ... | r12-r01|r12-r02|r12-all KERNEL_ROOT | r15-r03|r15-r04|r15-r05|r15-all KERNEL_ROOT", Path::new(&args[0]).display());
             Err(io::Error::new(

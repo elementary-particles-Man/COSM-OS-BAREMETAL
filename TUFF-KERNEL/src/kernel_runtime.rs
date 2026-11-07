@@ -1124,6 +1124,23 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                 frontier_high_water: 3,
             };
             let mut reject_publication = PublicationEngine::new(backend);
+            fn p3p5_human_reject_evidence_hook(replica: u8) {
+                if replica == 1 {
+                    #[cfg(feature = "p3p5_fault_probe")]
+                    tuff_kernel::storage::p3p5_fault_probe::stop(
+                        "P3_P5_H03_HUMAN_REJECT_EVIDENCE2_VERIFIED_PRE_REPLICA3",
+                    );
+                }
+                if replica == 2 {
+                    #[cfg(feature = "p3p5_fault_probe")]
+                    tuff_kernel::storage::p3p5_fault_probe::stop(
+                        "P3_P5_H04_HUMAN_REJECT_EVIDENCE3_VERIFIED_PRE_CURRENT_SWAP",
+                    );
+                }
+            }
+            let mut reject_backend = reject_publication.into_backend();
+            reject_backend.set_evidence_replica_hook(Some(p3p5_human_reject_evidence_hook));
+            let mut reject_publication = PublicationEngine::new(reject_backend);
             serial_println!("TUFF-STORAGE: P3P5_STAGE_HUMAN_REJECT_BEGIN");
             reject_publication
                 .publish(evidence_reject, (0, [0; 32]))
