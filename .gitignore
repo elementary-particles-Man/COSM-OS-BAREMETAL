@@ -37,6 +37,9 @@ TUFF-KERNEL/evidence/r12/**/x86_64-unknown-uefi/
 TUFF-KERNEL/evidence/r12/**/.rustc_info.json
 TUFF-KERNEL/evidence/r12/**/*.pid
 TUFF-KERNEL/evidence/r12/**/*.status
+TUFF-KERNEL/evidence/r15/**/*.raw
+TUFF-KERNEL/evidence/r15/**/*.pid
+TUFF-KERNEL/evidence/r15/**/*.status
 
 # Local source snapshot used for code review
 TUFF-OS-BAREMETAL_SOURCE_SNAPSHOT.md
