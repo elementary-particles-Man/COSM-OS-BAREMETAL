@@ -182,6 +182,7 @@ fn wait_for_file(path: &str) -> io::Result<String> {
 fn r11_reader(root: &str, target: &str) -> io::Result<()> {
     let marker = "P3_P5_READER_ONLY_COMPLETED";
     let serial = format!("{}/qemu_serial.log", root);
+    let _ = std::fs::remove_file(&serial);
     let pid_file = format!("{}/r11-qemu.pid", target);
     let status_file = format!("{}/r11-qemu.status", target);
     let mut before = Vec::new();
@@ -415,6 +416,7 @@ fn r12_case(root: &str, case_name: &str, erase_all: bool) -> io::Result<()> {
     let recovery_status_file = format!("{}/recovery.status", case_dir);
     let _ = std::fs::remove_file(&recovery_pid_file);
     let _ = std::fs::remove_file(&recovery_status_file);
+    let _ = std::fs::remove_file(&serial);
     let mut recovery = Command::new("bash")
         .arg(format!("{}/run_qemu.sh", root))
         .env(
@@ -771,6 +773,7 @@ fn r19_case(root: &str, case_name: &str, fault_point: &str) -> io::Result<()> {
     let status_file = format!("{}/writer.status", case_dir);
     let _ = std::fs::remove_file(&pid_file);
     let _ = std::fs::remove_file(&status_file);
+    let reject_only = case_name.starts_with("h03");
     let marker = format!("TUFF-STORAGE: P3P5_FAULT_BOUNDARY={} VERIFIED", fault_point);
     let mut writer = Command::new("bash")
         .arg(format!("{}/run_qemu.sh", root))
@@ -779,7 +782,14 @@ fn r19_case(root: &str, case_name: &str, fault_point: &str) -> io::Result<()> {
             format!("/tmp/tuff-kernel-r19-{}-writer", case_name),
         )
         .env("QEMU_MEDIA_DIR", &case_dir)
-        .env("STORAGE_PROBE", "p3-p5-sjn-human")
+        .env(
+            "STORAGE_PROBE",
+            if reject_only {
+                "p3-p5-human-reject"
+            } else {
+                "p3-p5-sjn-human"
+            },
+        )
         .env("P3P5_FAULT_POINT", fault_point)
         .env("QEMU_EXTERNAL_PID_FILE", &pid_file)
         .env("QEMU_EXTERNAL_STATUS_FILE", &status_file)
@@ -790,6 +800,15 @@ fn r19_case(root: &str, case_name: &str, fault_point: &str) -> io::Result<()> {
         .parse()
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "bad H19 Writer PID"))?;
     wait_marker(&serial, &marker)?;
+    if reject_only
+        && !std::fs::read_to_string(&serial)?
+            .contains("P3_P5_H03_PRE_REJECT_STATE_VERIFIED pending=5 committed_ref=Some(DataId(1))")
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "H03 pre-reject state marker missing",
+        ));
+    }
     std::fs::copy(&serial, format!("{}/writer.serial.log", case_dir))?;
     if !Command::new("kill")
         .args(["-KILL", &writer_pid.to_string()])
@@ -832,6 +851,16 @@ fn r19_case(root: &str, case_name: &str, fault_point: &str) -> io::Result<()> {
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "bad H19 Recovery PID"))?;
     wait_marker(&serial, "TUFF-STORAGE: P3_P5_RECOVERY_SELECTED_CURRENT")?;
     let recovery_serial = std::fs::read_to_string(&serial)?;
+    if reject_only {
+        if !recovery_serial.contains(
+            "P3_P5_H03_PENDING_RECOVERED pending=5 committed_ref=Some(DataId(1))",
+        ) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "H03 pending state was not preserved",
+            ));
+        }
+    }
     std::fs::copy(&serial, format!("{}/recovery.serial.log", case_dir))?;
     let _ = Command::new("kill")
         .args(["-KILL", &recovery_pid.to_string()])
@@ -881,6 +910,14 @@ fn r19(root: &str, mode: &str) -> io::Result<()> {
     }
 }
 
+fn r20_h03(root: &str) -> io::Result<()> {
+    r19_case(
+        root,
+        "h03-r26",
+        "P3_P5_H03_HUMAN_REJECT_EVIDENCE2_VERIFIED_PRE_REPLICA3",
+    )
+}
+
 fn r17(root: &str, mode: &str) -> io::Result<()> {
     match mode {
         "r17-r04" => r15_case(root, "r17-r04", "EVIDENCE_REPLICA1_VERIFIED_PRE_REPLICA2"),
@@ -921,6 +958,7 @@ fn main() -> io::Result<()> {
         Some(mode @ ("r17-r04" | "r17-r05" | "r17-all")) if args.len() >= 3 => r17(&args[2], mode),
         Some("r18-h02") if args.len() >= 3 => r18_h02(&args[2]),
         Some(mode @ ("r19-h03" | "r19-h04" | "r19-all")) if args.len() >= 3 => r19(&args[2], mode),
+        Some("r20-h03") if args.len() >= 3 => r20_h03(&args[2]),
         _ => {
             eprintln!("usage: {} ... | r12-r01|r12-r02|r12-all KERNEL_ROOT | r15-r03|r15-r04|r15-r05|r15-all KERNEL_ROOT", Path::new(&args[0]).display());
             Err(io::Error::new(

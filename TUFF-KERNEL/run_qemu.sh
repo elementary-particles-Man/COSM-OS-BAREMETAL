@@ -5,6 +5,7 @@ set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$DIR"
+: > "$DIR/qemu_serial.log"
 TARGET_DIR="${CARGO_TARGET_DIR:-$DIR/target}"
 MEDIA_DIR="${QEMU_MEDIA_DIR:-$TARGET_DIR}"
 
@@ -33,6 +34,8 @@ elif [[ "$STORAGE_PROBE" == "p3-p5-sjn-human" ]]; then
     BUILD_FEATURES+=(--features storage-qemu-p3-p5-sjn-human-probe)
 elif [[ "$STORAGE_PROBE" == "p3-p5-human-commit" ]]; then
     BUILD_FEATURES+=(--features storage-qemu-p3-p5-human-commit-probe)
+elif [[ "$STORAGE_PROBE" == "p3-p5-human-reject" ]]; then
+    BUILD_FEATURES+=(--features storage-qemu-p3-p5-human-reject-probe)
 fi
 if [[ -n "${P3P5_FAULT_POINT:-}" ]]; then
     case "$P3P5_FAULT_POINT" in
@@ -101,7 +104,7 @@ elif [[ "$STORAGE_PROBE" == "p3-p5" || "$STORAGE_PROBE" == "p3-p5-recover" || "$
         [[ -f "$image" ]] || truncate -s 64M "$image"
         QEMU_STORAGE+=(-drive "id=storagep3p5${index},if=none,format=raw,file=$image" -device "virtio-blk-pci,drive=storagep3p5${index},disable-legacy=off")
     done
-elif [[ "$STORAGE_PROBE" == "p3-p5-sjn-human" ]]; then
+elif [[ "$STORAGE_PROBE" == "p3-p5-sjn-human" || "$STORAGE_PROBE" == "p3-p5-human-reject" ]]; then
     for index in 0 1 2; do
         image="$MEDIA_DIR/storage-qemu-p3-p5-${index}.raw"
         [[ -f "$image" ]] || truncate -s 64M "$image"

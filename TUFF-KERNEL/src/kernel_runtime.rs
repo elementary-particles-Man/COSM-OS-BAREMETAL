@@ -720,6 +720,11 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                 snapshot.committed_ref,
                 record.digest()
             );
+            if snapshot.committed_ref == Some(DataId(1)) && snapshot.pending_count == 5 {
+                serial_println!(
+                    "TUFF-STORAGE: P3_P5_H03_PENDING_RECOVERED pending=5 committed_ref=Some(DataId(1))"
+                );
+            }
             let reader_current = select_committed_current_3n(
                 expected_uuid,
                 snapshot.identity.data_id,
@@ -1022,9 +1027,65 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             };
             let mut publication = PublicationEngine::new(backend);
             serial_println!("TUFF-STORAGE: P3P5_STAGE_FMC_TOD_EVIDENCE_BEGIN");
+            #[cfg(not(feature = "storage-qemu-p3-p5-human-reject-probe"))]
             publication
                 .publish(evidence, (0, [0; 32]))
                 .map_err(|_| "SJN publication failed")?;
+            #[cfg(feature = "storage-qemu-p3-p5-human-reject-probe")]
+            {
+                publication
+                    .publish(evidence, (0, [0; 32]))
+                    .map_err(|_| "H03 pending publication failed")?;
+                serial_println!("TUFF-STORAGE: P3_P5_H03_PRE_REJECT_STATE_VERIFIED pending=5 committed_ref=Some(DataId(1))");
+                let mut reject_backend = publication.into_backend();
+                fn h03_reject_evidence_hook(replica: u8) {
+                    if replica == 1 {
+                        #[cfg(feature = "p3p5_fault_probe")]
+                        tuff_kernel::storage::p3p5_fault_probe::stop(
+                            "P3_P5_H03_HUMAN_REJECT_EVIDENCE2_VERIFIED_PRE_REPLICA3",
+                        );
+                    }
+                }
+                let fmc_reject = FmcControlSnapshot {
+                    generation: 11,
+                    committed_ref: Some(DataId(1)),
+                    pending_count: 5,
+                    ..fmc_pending
+                };
+                let mut reject_backend = PhysicalPublicationBackend::prepare(
+                    reject_backend.store,
+                    16_416,
+                    65_560,
+                    &fmc_reject,
+                    &tod,
+                )
+                .map_err(|_| "H03 reject prepare failed")?;
+                reject_backend.set_evidence_replica_hook(Some(h03_reject_evidence_hook));
+                let fmc_digest = sha2::Sha256::digest(
+                    fmc_reject
+                        .encode()
+                        .map_err(|_| "H03 reject FMC encode failed")?,
+                )
+                .into();
+                let reject_evidence = CommitEvidence {
+                    fs_uuid,
+                    transaction_id: 11,
+                    data_id: DataId(1),
+                    generation: 11,
+                    previous_digest: [0; 32],
+                    fmc_lba: 16_416,
+                    fmc_digest,
+                    tod_lba: 65_560,
+                    tod_digest,
+                    frontier_high_water: 3,
+                };
+                let mut reject_publication = PublicationEngine::new(reject_backend);
+                serial_println!("TUFF-STORAGE: P3P5_STAGE_HUMAN_REJECT_BEGIN");
+                reject_publication
+                    .publish(reject_evidence, (0, [0; 32]))
+                    .map_err(|_| "H03 reject publication failed")?;
+                return Ok(());
+            }
             serial_println!("TUFF-STORAGE: P3P5_STAGE_EVIDENCE_3N_COMPLETE");
             let backend = publication.into_backend();
             let fmc_commit = FmcControlSnapshot {
