@@ -1,0 +1,1 @@
+{"case":"r03","fault_point":"FMC_REPLICA3_VERIFIED_PRE_EVIDENCE","writer_pid":1200156,"wait_status":137,"termination_signal":9,"child_status":"exit status: 0","fmc_generations":[10, 10, 10],"evidence_generations":[[1], [1], [1]],"recovery_pid":1200201,"recovery_status":137,"recovery_marker":"P3_P5_RESTART_RECOVERY_VERIFIED"}

@@ -713,6 +713,12 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             if record.fs_uuid != expected_uuid || record.data_id != snapshot.identity.data_id {
                 return Err("Commit identity mismatch");
             }
+            serial_println!(
+                "TUFF-STORAGE: P3_P5_RECOVERY_SELECTED data_id={} generation={} committed_ref={:?}",
+                snapshot.identity.data_id.0,
+                snapshot.generation,
+                snapshot.committed_ref
+            );
             let reader_current = select_committed_current_3n(
                 expected_uuid,
                 snapshot.identity.data_id,

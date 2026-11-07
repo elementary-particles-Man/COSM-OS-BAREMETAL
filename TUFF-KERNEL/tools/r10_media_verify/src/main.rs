@@ -8,6 +8,7 @@ use std::{
     time::Duration,
 };
 use tuff_kernel::storage::commit_evidence::CommitEvidence;
+use tuff_kernel::storage::fmc_format::FmcControlSnapshot;
 use tuff_kernel::storage::tod::TodDirectory;
 
 const MEDIA_BYTES: u64 = 67_108_864;
@@ -470,6 +471,156 @@ fn r12(root: &str, mode: &str) -> io::Result<()> {
     }
 }
 
+fn r15_case(root: &str, case_name: &str, fault_point: &str) -> io::Result<()> {
+    let case_dir = format!("{}/evidence/r15/{}", root, case_name);
+    std::fs::create_dir_all(&case_dir)?;
+    prepare_case(root, &case_dir)?;
+    let serial = format!("{}/qemu_serial.log", root);
+    let pid_file = format!("{}/writer.pid", case_dir);
+    let status_file = format!("{}/writer.status", case_dir);
+    let _ = std::fs::remove_file(&pid_file);
+    let _ = std::fs::remove_file(&status_file);
+    let marker = format!("TUFF-STORAGE: P3P5_FAULT_BOUNDARY={} VERIFIED", fault_point);
+    let mut writer = Command::new("bash")
+        .arg(format!("{}/run_qemu.sh", root))
+        .env(
+            "CARGO_TARGET_DIR",
+            format!("/tmp/tuff-kernel-r15-{}-writer", case_name),
+        )
+        .env("QEMU_MEDIA_DIR", &case_dir)
+        .env("STORAGE_PROBE", "p3-p5-sjn-human")
+        .env("P3P5_FAULT_POINT", fault_point)
+        .env("QEMU_EXTERNAL_PID_FILE", &pid_file)
+        .env("QEMU_EXTERNAL_STATUS_FILE", &status_file)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let writer_pid: i32 = wait_for_file(&pid_file)?
+        .parse()
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "bad Writer PID"))?;
+    wait_marker(&serial, &marker)?;
+    std::fs::copy(&serial, format!("{}/writer.serial.log", case_dir))?;
+    let kill_status = Command::new("kill")
+        .args(["-KILL", &writer_pid.to_string()])
+        .status()?;
+    if !kill_status.success() {
+        return Err(io::Error::new(
+            io::ErrorKind::Other,
+            "Writer SIGKILL failed",
+        ));
+    }
+    let child_status = writer.wait()?;
+    let wait_status = wait_for_file(&status_file)?;
+    if wait_status != "137" {
+        return Err(io::Error::new(
+            io::ErrorKind::Other,
+            "Writer wait was not 137",
+        ));
+    }
+    let mut media = Vec::new();
+    for index in 0..3 {
+        let path = format!("{}/storage-qemu-p3-p5-{}.raw", case_dir, index);
+        let before = format!("{}/before-{}.raw", case_dir, index);
+        std::fs::write(&before, read_all(&path)?)?;
+        media.push(path);
+    }
+    let mut evidence_generations = Vec::new();
+    let mut fmc_generations = Vec::new();
+    for path in &media {
+        let bytes = read_all(path)?;
+        let mut generations = Vec::new();
+        for slot in 0..EVIDENCE_SLOTS {
+            let offset = ((EVIDENCE_LBA + slot * 8) * 512) as usize;
+            let record: &[u8; RECORD_BYTES] = bytes[offset..offset + RECORD_BYTES]
+                .try_into()
+                .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "evidence range"))?;
+            if let Ok(record) = CommitEvidence::decode(record) {
+                generations.push(record.generation);
+            }
+        }
+        evidence_generations.push(generations);
+        let offset = (16_408 * 512) as usize;
+        let fmc: &[u8; RECORD_BYTES] = bytes[offset..offset + RECORD_BYTES]
+            .try_into()
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "FMC range"))?;
+        fmc_generations.push(
+            FmcControlSnapshot::decode(fmc)
+                .map(|snapshot| snapshot.generation)
+                .unwrap_or(0),
+        );
+    }
+    let expected_evidence = match case_name {
+        "r03" => evidence_generations
+            .iter()
+            .all(|items| !items.contains(&10)),
+        "r04" => evidence_generations[0].contains(&10) && !evidence_generations[1].contains(&10),
+        "r05" => {
+            evidence_generations[0].contains(&10)
+                && evidence_generations[1].contains(&10)
+                && !evidence_generations[2].contains(&10)
+        }
+        _ => false,
+    };
+    if !expected_evidence || fmc_generations.iter().any(|generation| *generation != 10) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "R15 Host FMC/Evidence boundary verification failed",
+        ));
+    }
+    let recovery_pid_file = format!("{}/recovery.pid", case_dir);
+    let recovery_status_file = format!("{}/recovery.status", case_dir);
+    let _ = std::fs::remove_file(&recovery_pid_file);
+    let _ = std::fs::remove_file(&recovery_status_file);
+    let mut recovery = Command::new("bash")
+        .arg(format!("{}/run_qemu.sh", root))
+        .env(
+            "CARGO_TARGET_DIR",
+            format!("/tmp/tuff-kernel-r15-{}-recovery", case_name),
+        )
+        .env("QEMU_MEDIA_DIR", &case_dir)
+        .env("STORAGE_PROBE", "p3-p5-recover")
+        .env("QEMU_EXTERNAL_PID_FILE", &recovery_pid_file)
+        .env("QEMU_EXTERNAL_STATUS_FILE", &recovery_status_file)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let recovery_pid: i32 = wait_for_file(&recovery_pid_file)?
+        .parse()
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "bad Recovery PID"))?;
+    wait_marker(&serial, "P3_P5_RESTART_RECOVERY_VERIFIED")?;
+    std::fs::copy(&serial, format!("{}/recovery.serial.log", case_dir))?;
+    let _ = Command::new("kill")
+        .args(["-KILL", &recovery_pid.to_string()])
+        .status()?;
+    let _ = recovery.wait()?;
+    let recovery_status = wait_for_file(&recovery_status_file)?;
+    for (index, path) in media.iter().enumerate() {
+        compare(&format!("{}/before-{}.raw", case_dir, index), path)?;
+    }
+    std::fs::write(format!("{}/result.json", case_dir), format!(
+        "{{\"case\":\"{}\",\"fault_point\":\"{}\",\"writer_pid\":{},\"wait_status\":{},\"termination_signal\":9,\"child_status\":\"{}\",\"fmc_generations\":{:?},\"evidence_generations\":{:?},\"recovery_pid\":{},\"recovery_status\":{},\"recovery_marker\":\"P3_P5_RESTART_RECOVERY_VERIFIED\"}}\n",
+        case_name, fault_point, writer_pid, wait_status, child_status, fmc_generations, evidence_generations, recovery_pid, recovery_status
+    ))?;
+    Ok(())
+}
+
+fn r15(root: &str, mode: &str) -> io::Result<()> {
+    match mode {
+        "r15-r03" => r15_case(root, "r03", "FMC_REPLICA3_VERIFIED_PRE_EVIDENCE"),
+        "r15-r04" => r15_case(root, "r04", "EVIDENCE_REPLICA1_VERIFIED_PRE_REPLICA2"),
+        "r15-r05" => r15_case(root, "r05", "EVIDENCE_REPLICA2_VERIFIED_PRE_REPLICA3"),
+        "r15-all" => {
+            r15_case(root, "r03", "FMC_REPLICA3_VERIFIED_PRE_EVIDENCE")?;
+            r15_case(root, "r04", "EVIDENCE_REPLICA1_VERIFIED_PRE_REPLICA2")?;
+            r15_case(root, "r05", "EVIDENCE_REPLICA2_VERIFIED_PRE_REPLICA3")
+        }
+        _ => Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid R15 mode",
+        )),
+    }
+}
+
 fn main() -> io::Result<()> {
     let args: Vec<String> = env::args().collect();
     match args.get(1).map(String::as_str) {
@@ -489,8 +640,11 @@ fn main() -> io::Result<()> {
         Some("tod-erase") if args.len() >= 5 => tod_mutate("erase", &args[2..]),
         Some("r11-reader") if args.len() >= 4 => r11_reader(&args[2], &args[3]),
         Some(mode @ ("r12-r01" | "r12-r02" | "r12-all")) if args.len() >= 3 => r12(&args[2], mode),
+        Some(mode @ ("r15-r03" | "r15-r04" | "r15-r05" | "r15-all")) if args.len() >= 3 => {
+            r15(&args[2], mode)
+        }
         _ => {
-            eprintln!("usage: {} evidence MEDIA | compare BEFORE AFTER | compare-except BEFORE AFTER OFFSET LENGTH | tod-corrupt MEDIA | tod-erase MEDIA0 MEDIA1 MEDIA2 | r11-reader KERNEL_ROOT TARGET_DIR | r12-r01|r12-r02|r12-all KERNEL_ROOT", Path::new(&args[0]).display());
+            eprintln!("usage: {} ... | r12-r01|r12-r02|r12-all KERNEL_ROOT | r15-r03|r15-r04|r15-r05|r15-all KERNEL_ROOT", Path::new(&args[0]).display());
             Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "invalid arguments",
