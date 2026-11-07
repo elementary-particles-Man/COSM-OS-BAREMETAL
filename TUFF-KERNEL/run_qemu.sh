@@ -34,6 +34,15 @@ elif [[ "$STORAGE_PROBE" == "p3-p5-sjn-human" ]]; then
 elif [[ "$STORAGE_PROBE" == "p3-p5-human-commit" ]]; then
     BUILD_FEATURES+=(--features storage-qemu-p3-p5-human-commit-probe)
 fi
+if [[ -n "${P3P5_FAULT_POINT:-}" ]]; then
+    case "$P3P5_FAULT_POINT" in
+        FMC_REPLICA3_VERIFIED_PRE_EVIDENCE) BUILD_FEATURES+=(--features p3p5-stop-fmc3) ;;
+        EVIDENCE_REPLICA1_VERIFIED_PRE_REPLICA2) BUILD_FEATURES+=(--features p3p5-stop-evidence1) ;;
+        EVIDENCE_REPLICA2_VERIFIED_PRE_REPLICA3) BUILD_FEATURES+=(--features p3p5-stop-evidence2) ;;
+        EVIDENCE_REPLICA3_VERIFIED_PRE_CURRENT_SWAP) BUILD_FEATURES+=(--features p3p5-stop-evidence3) ;;
+        *) echo "Unknown P3P5_FAULT_POINT: $P3P5_FAULT_POINT" >&2; exit 2 ;;
+    esac
+fi
 echo "Building TUFF-KERNEL..."
 cargo build "${BUILD_FEATURES[@]}"
 

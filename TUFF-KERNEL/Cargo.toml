@@ -41,6 +41,11 @@ storage-qemu-p3-p5-recover-probe = []
 storage-qemu-p3-p5-reader-probe = ["storage-qemu-p3-p5-recover-probe"]
 storage-qemu-p3-p5-sjn-human-probe = []
 storage-qemu-p3-p5-human-commit-probe = []
+p3p5_fault_probe = []
+p3p5-stop-fmc3 = ["p3p5_fault_probe"]
+p3p5-stop-evidence1 = ["p3p5_fault_probe"]
+p3p5-stop-evidence2 = ["p3p5_fault_probe"]
+p3p5-stop-evidence3 = ["p3p5_fault_probe"]
 
 [[bin]]
 name = "tuff-kernel"

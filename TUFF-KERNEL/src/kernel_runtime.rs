@@ -919,6 +919,10 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                 }
                 if replica == 2 {
                     serial_println!("TUFF-STORAGE: P3_P5_STOP_M03_FMC_3N_VERIFIED");
+                    #[cfg(feature = "p3p5_fault_probe")]
+                    tuff_kernel::storage::p3p5_fault_probe::stop(
+                        "FMC_REPLICA3_VERIFIED_PRE_EVIDENCE",
+                    );
                     for _ in 0..5_000_000u32 {
                         core::hint::spin_loop();
                     }
@@ -963,18 +967,30 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             fn p3p5_evidence_replica_hook(replica: u8) {
                 if replica == 0 {
                     serial_println!("TUFF-STORAGE: P3_P5_STOP_E01_EVIDENCE_REPLICA1_VERIFIED");
+                    #[cfg(feature = "p3p5_fault_probe")]
+                    tuff_kernel::storage::p3p5_fault_probe::stop(
+                        "EVIDENCE_REPLICA1_VERIFIED_PRE_REPLICA2",
+                    );
                     for _ in 0..5_000_000u32 {
                         core::hint::spin_loop();
                     }
                 }
                 if replica == 1 {
                     serial_println!("TUFF-STORAGE: P3_P5_STOP_E02_EVIDENCE_REPLICA2_VERIFIED");
+                    #[cfg(feature = "p3p5_fault_probe")]
+                    tuff_kernel::storage::p3p5_fault_probe::stop(
+                        "EVIDENCE_REPLICA2_VERIFIED_PRE_REPLICA3",
+                    );
                     for _ in 0..5_000_000u32 {
                         core::hint::spin_loop();
                     }
                 }
                 if replica == 2 {
                     serial_println!("TUFF-STORAGE: P3_P5_STOP_E04_EVIDENCE_3N_VERIFIED");
+                    #[cfg(feature = "p3p5_fault_probe")]
+                    tuff_kernel::storage::p3p5_fault_probe::stop(
+                        "EVIDENCE_REPLICA3_VERIFIED_PRE_CURRENT_SWAP",
+                    );
                     for _ in 0..5_000_000u32 {
                         core::hint::spin_loop();
                     }
