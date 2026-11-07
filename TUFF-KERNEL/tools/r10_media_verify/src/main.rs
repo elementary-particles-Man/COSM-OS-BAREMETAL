@@ -580,8 +580,10 @@ fn r15_case(root: &str, case_name: &str, fault_point: &str) -> io::Result<()> {
         "r03" => evidence_generations
             .iter()
             .all(|items| !items.contains(&10)),
-        "r04" => evidence_generations[0].contains(&10) && !evidence_generations[1].contains(&10),
-        "r05" => {
+        "r04" | "r17-r04" => {
+            evidence_generations[0].contains(&10) && !evidence_generations[1].contains(&10)
+        }
+        "r05" | "r17-r05" => {
             evidence_generations[0].contains(&10)
                 && evidence_generations[1].contains(&10)
                 && !evidence_generations[2].contains(&10)
@@ -662,6 +664,21 @@ fn r15(root: &str, mode: &str) -> io::Result<()> {
     }
 }
 
+fn r17(root: &str, mode: &str) -> io::Result<()> {
+    match mode {
+        "r17-r04" => r15_case(root, "r17-r04", "EVIDENCE_REPLICA1_VERIFIED_PRE_REPLICA2"),
+        "r17-r05" => r15_case(root, "r17-r05", "EVIDENCE_REPLICA2_VERIFIED_PRE_REPLICA3"),
+        "r17-all" => {
+            r15_case(root, "r17-r04", "EVIDENCE_REPLICA1_VERIFIED_PRE_REPLICA2")?;
+            r15_case(root, "r17-r05", "EVIDENCE_REPLICA2_VERIFIED_PRE_REPLICA3")
+        }
+        _ => Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid R17 mode",
+        )),
+    }
+}
+
 fn main() -> io::Result<()> {
     let args: Vec<String> = env::args().collect();
     match args.get(1).map(String::as_str) {
@@ -684,6 +701,7 @@ fn main() -> io::Result<()> {
         Some(mode @ ("r15-r03" | "r15-r04" | "r15-r05" | "r15-all")) if args.len() >= 3 => {
             r15(&args[2], mode)
         }
+        Some(mode @ ("r17-r04" | "r17-r05" | "r17-all")) if args.len() >= 3 => r17(&args[2], mode),
         _ => {
             eprintln!("usage: {} ... | r12-r01|r12-r02|r12-all KERNEL_ROOT | r15-r03|r15-r04|r15-r05|r15-all KERNEL_ROOT", Path::new(&args[0]).display());
             Err(io::Error::new(
