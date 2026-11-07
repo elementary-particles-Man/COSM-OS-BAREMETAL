@@ -714,10 +714,11 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                 return Err("Commit identity mismatch");
             }
             serial_println!(
-                "TUFF-STORAGE: P3_P5_RECOVERY_SELECTED data_id={} generation={} committed_ref={:?}",
+                "TUFF-STORAGE: P3_P5_RECOVERY_SELECTED_CURRENT data_id={} generation={} committed_ref={:?} commit_identity={:02x?}",
                 snapshot.identity.data_id.0,
                 snapshot.generation,
-                snapshot.committed_ref
+                snapshot.committed_ref,
+                record.digest()
             );
             let reader_current = select_committed_current_3n(
                 expected_uuid,

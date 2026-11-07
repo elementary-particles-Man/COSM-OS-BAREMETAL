@@ -475,6 +475,33 @@ fn r15_case(root: &str, case_name: &str, fault_point: &str) -> io::Result<()> {
     let case_dir = format!("{}/evidence/r15/{}", root, case_name);
     std::fs::create_dir_all(&case_dir)?;
     prepare_case(root, &case_dir)?;
+    let initial_media = format!("{}/storage-qemu-p3-p5-0.raw", case_dir);
+    let initial_bytes = read_all(&initial_media)?;
+    let initial_fmc_bytes: &[u8; RECORD_BYTES] = initial_bytes
+        [(16_384 * 512) as usize..(16_384 * 512) as usize + RECORD_BYTES]
+        .try_into()
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "initial FMC range"))?;
+    let initial_fmc = FmcControlSnapshot::decode(initial_fmc_bytes)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "initial FMC decode"))?;
+    let mut initial_current = None;
+    for slot in 0..EVIDENCE_SLOTS {
+        let offset = ((EVIDENCE_LBA + slot * 8) * 512) as usize;
+        let record: &[u8; RECORD_BYTES] = initial_bytes[offset..offset + RECORD_BYTES]
+            .try_into()
+            .map_err(|_| {
+            io::Error::new(io::ErrorKind::InvalidData, "initial evidence range")
+        })?;
+        if let Ok(record) = CommitEvidence::decode(record) {
+            if initial_current
+                .map(|item: CommitEvidence| record.generation > item.generation)
+                .unwrap_or(true)
+            {
+                initial_current = Some(record);
+            }
+        }
+    }
+    let initial_current = initial_current
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "initial current evidence"))?;
     let serial = format!("{}/qemu_serial.log", root);
     let pid_file = format!("{}/writer.pid", case_dir);
     let status_file = format!("{}/writer.status", case_dir);
@@ -589,6 +616,20 @@ fn r15_case(root: &str, case_name: &str, fault_point: &str) -> io::Result<()> {
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "bad Recovery PID"))?;
     wait_marker(&serial, "P3_P5_RESTART_RECOVERY_VERIFIED")?;
     std::fs::copy(&serial, format!("{}/recovery.serial.log", case_dir))?;
+    let recovery_serial = std::fs::read_to_string(&serial)?;
+    let selected_marker = format!(
+        "TUFF-STORAGE: P3_P5_RECOVERY_SELECTED_CURRENT data_id={} generation={} committed_ref={:?} commit_identity={:02x?}",
+        initial_current.data_id.0,
+        initial_current.generation,
+        initial_fmc.committed_ref,
+        initial_current.digest()
+    );
+    if !recovery_serial.contains(&selected_marker) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("Recovery selected Current did not match initial Current; expected={selected_marker}"),
+        ));
+    }
     let _ = Command::new("kill")
         .args(["-KILL", &recovery_pid.to_string()])
         .status()?;
@@ -598,8 +639,8 @@ fn r15_case(root: &str, case_name: &str, fault_point: &str) -> io::Result<()> {
         compare(&format!("{}/before-{}.raw", case_dir, index), path)?;
     }
     std::fs::write(format!("{}/result.json", case_dir), format!(
-        "{{\"case\":\"{}\",\"fault_point\":\"{}\",\"writer_pid\":{},\"wait_status\":{},\"termination_signal\":9,\"child_status\":\"{}\",\"fmc_generations\":{:?},\"evidence_generations\":{:?},\"recovery_pid\":{},\"recovery_status\":{},\"recovery_marker\":\"P3_P5_RESTART_RECOVERY_VERIFIED\"}}\n",
-        case_name, fault_point, writer_pid, wait_status, child_status, fmc_generations, evidence_generations, recovery_pid, recovery_status
+        "{{\"case\":\"{}\",\"fault_point\":\"{}\",\"writer_pid\":{},\"wait_status\":{},\"termination_signal\":9,\"child_status\":\"{}\",\"fmc_generations\":{:?},\"evidence_generations\":{:?},\"selected_current\":{{\"data_id\":{},\"generation\":{},\"committed_ref\":\"{:?}\",\"commit_identity\":\"{:02x?}\"}},\"recovery_pid\":{},\"recovery_status\":{},\"recovery_marker\":\"P3_P5_RECOVERY_SELECTED_CURRENT\"}}\n",
+        case_name, fault_point, writer_pid, wait_status, child_status, fmc_generations, evidence_generations, initial_current.data_id.0, initial_current.generation, initial_fmc.committed_ref, initial_current.digest(), recovery_pid, recovery_status
     ))?;
     Ok(())
 }
