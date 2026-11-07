@@ -1061,6 +1061,17 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                 frontier_high_water: 3,
             };
             let mut human_publication = PublicationEngine::new(backend);
+            fn p3p5_human_commit_evidence_hook(replica: u8) {
+                if replica == 2 {
+                    #[cfg(feature = "p3p5_fault_probe")]
+                    tuff_kernel::storage::p3p5_fault_probe::stop(
+                        "P3_P5_H02_HUMAN_COMMIT_EVIDENCE3_VERIFIED_PRE_CURRENT_SWAP",
+                    );
+                }
+            }
+            let mut human_backend = human_publication.into_backend();
+            human_backend.set_evidence_replica_hook(Some(p3p5_human_commit_evidence_hook));
+            let mut human_publication = PublicationEngine::new(human_backend);
             serial_println!("TUFF-STORAGE: P3P5_STAGE_HUMAN_COMMIT_BEGIN");
             #[cfg(any(
                 feature = "storage-qemu-p3-p5-sjn-human-probe",

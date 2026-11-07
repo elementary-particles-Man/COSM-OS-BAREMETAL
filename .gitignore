@@ -43,6 +43,9 @@ TUFF-KERNEL/evidence/r15/**/*.status
 TUFF-KERNEL/evidence/r15/r17-*/**/*.raw
 TUFF-KERNEL/evidence/r15/r17-*/**/*.pid
 TUFF-KERNEL/evidence/r15/r17-*/**/*.status
+TUFF-KERNEL/evidence/r18/**/*.raw
+TUFF-KERNEL/evidence/r18/**/*.pid
+TUFF-KERNEL/evidence/r18/**/*.status
 
 # Local source snapshot used for code review
 TUFF-OS-BAREMETAL_SOURCE_SNAPSHOT.md

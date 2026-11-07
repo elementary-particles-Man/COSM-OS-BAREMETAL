@@ -40,6 +40,7 @@ if [[ -n "${P3P5_FAULT_POINT:-}" ]]; then
         EVIDENCE_REPLICA1_VERIFIED_PRE_REPLICA2) BUILD_FEATURES+=(--features p3p5-stop-evidence1) ;;
         EVIDENCE_REPLICA2_VERIFIED_PRE_REPLICA3) BUILD_FEATURES+=(--features p3p5-stop-evidence2) ;;
         EVIDENCE_REPLICA3_VERIFIED_PRE_CURRENT_SWAP) BUILD_FEATURES+=(--features p3p5-stop-evidence3) ;;
+        P3_P5_H02_HUMAN_COMMIT_EVIDENCE3_VERIFIED_PRE_CURRENT_SWAP) BUILD_FEATURES+=(--features p3p5-stop-h02) ;;
         *) echo "Unknown P3P5_FAULT_POINT: $P3P5_FAULT_POINT" >&2; exit 2 ;;
     esac
 fi

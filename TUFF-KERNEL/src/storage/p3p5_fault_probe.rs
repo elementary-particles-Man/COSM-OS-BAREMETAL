@@ -11,6 +11,9 @@ pub fn stop(point: &str) {
         "EVIDENCE_REPLICA1_VERIFIED_PRE_REPLICA2" => cfg!(feature = "p3p5-stop-evidence1"),
         "EVIDENCE_REPLICA2_VERIFIED_PRE_REPLICA3" => cfg!(feature = "p3p5-stop-evidence2"),
         "EVIDENCE_REPLICA3_VERIFIED_PRE_CURRENT_SWAP" => cfg!(feature = "p3p5-stop-evidence3"),
+        "P3_P5_H02_HUMAN_COMMIT_EVIDENCE3_VERIFIED_PRE_CURRENT_SWAP" => {
+            cfg!(feature = "p3p5-stop-h02")
+        }
         _ => false,
     };
     if !selected {

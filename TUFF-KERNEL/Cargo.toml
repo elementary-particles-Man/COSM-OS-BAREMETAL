@@ -46,6 +46,7 @@ p3p5-stop-fmc3 = ["p3p5_fault_probe"]
 p3p5-stop-evidence1 = ["p3p5_fault_probe"]
 p3p5-stop-evidence2 = ["p3p5_fault_probe"]
 p3p5-stop-evidence3 = ["p3p5_fault_probe"]
+p3p5-stop-h02 = ["p3p5_fault_probe"]
 
 [[bin]]
 name = "tuff-kernel"

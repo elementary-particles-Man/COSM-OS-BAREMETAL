@@ -1,0 +1,1 @@
+{"case":"h02","writer_pid":1264678,"wait_status":137,"termination_signal":9,"child_status":"exit status: 0","recovery_pid":1265845,"recovery_status":137,"selected_current":"data_id=2 generation=11 committed_ref=Some(DataId(2))","pending_before":5,"pending_after":0,"result":"STRICT_PASS"}
