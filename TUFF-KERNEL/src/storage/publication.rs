@@ -17,6 +17,7 @@ pub enum PublicationState {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PublicationError {
+    ReadOnly,
     LockBusy,
     Conflict,
     PhysicalFailed,
@@ -144,12 +145,14 @@ impl<D0: BlockDevice, D1: BlockDevice, D2: BlockDevice> PublicationBackend
 pub struct PublicationEngine<B: PublicationBackend> {
     backend: B,
     state: PublicationState,
+    read_only: bool,
 }
 impl<B: PublicationBackend> PublicationEngine<B> {
     pub fn new(backend: B) -> Self {
         Self {
             backend,
             state: PublicationState::Prepared,
+            read_only: false,
         }
     }
     pub fn state(&self) -> PublicationState {
@@ -158,6 +161,15 @@ impl<B: PublicationBackend> PublicationEngine<B> {
 
     pub fn into_backend(self) -> B {
         self.backend
+    }
+
+    pub fn enter_read_only(&mut self) {
+        self.read_only = true;
+        self.state = PublicationState::Failed;
+    }
+
+    pub fn is_read_only(&self) -> bool {
+        self.read_only
     }
 
     /// Publishes one object while holding the existing FS/DataID lock.
@@ -186,6 +198,9 @@ impl<B: PublicationBackend> PublicationEngine<B> {
         evidence: CommitEvidence,
         expected: (u64, [u8; 32]),
     ) -> Result<(), PublicationError> {
+        if self.read_only {
+            return Err(PublicationError::ReadOnly);
+        }
         if self.state != PublicationState::Prepared {
             return Err(PublicationError::AlreadyCompleted);
         };

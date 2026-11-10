@@ -1274,9 +1274,13 @@ fn r07_two_stage_rollback(root: &str) -> io::Result<()> {
     for index in 0..4 { let source = format!("{}/storage-qemu-r07-{}.raw", base, index); std::fs::copy(&source, format!("{}/storage-qemu-r07-{}.raw", healthy, index))?; }
     for index in 0..3 { std::fs::copy(format!("{}/replica{}.raw", old, index), format!("{}/storage-qemu-r07-{}.raw", rollback, index))?; }
     std::fs::copy(format!("{}/storage-qemu-r07-3.raw", base), format!("{}/storage-qemu-r07-3.raw", rollback))?;
-    let run_recovery = |media: &str, log: &str| -> io::Result<(String, String)> {
+    let run_recovery = |media: &str, log: &str| -> io::Result<(String, String, bool)> {
         let pid_file = format!("{}/{}.pid", base, log);
         let status_file = format!("{}/{}.status", base, log);
+        let mut before = Vec::new();
+        for index in 0..4 {
+            before.push(read_all(&format!("{}/storage-qemu-r07-{}.raw", media, index))?);
+        }
         let _ = std::fs::remove_file(&pid_file);
         let _ = std::fs::remove_file(&status_file);
         std::fs::write(format!("{}/qemu_serial.log", root), "")?;
@@ -1290,7 +1294,10 @@ fn r07_two_stage_rollback(root: &str) -> io::Result<()> {
             serial = std::fs::read_to_string(format!("{}/qemu_serial.log", root)).unwrap_or_default();
             if serial.contains("R07_WITNESS_RECOVERY")
                 && (serial.contains("R07_HEALTHY_RECOVERY")
-                    || serial.contains("R07_FRONTIER_ROLLBACK_DETECTED"))
+                    || (serial.contains("R07_FRONTIER_ROLLBACK_DETECTED")
+                        && serial.contains("R07_ALLOCATOR_REJECTED_READ_ONLY")
+                        && serial.contains("R07_PUBLICATION_REJECTED_READ_ONLY")
+                        && serial.contains("R07_NEW_PUBLICATIONS=0")))
             {
                 break;
             }
@@ -1299,11 +1306,24 @@ fn r07_two_stage_rollback(root: &str) -> io::Result<()> {
         let pid = wait_for_file(&pid_file)?;
         let _ = Command::new("kill").args(["-TERM", &pid]).status();
         std::fs::write(format!("{}/{}.serial.log", base, log), &serial)?;
-        Ok((pid, serial))
+        let mut unchanged = true;
+        for index in 0..4 {
+            let after = read_all(&format!("{}/storage-qemu-r07-{}.raw", media, index))?;
+            unchanged &= after == before[index];
+        }
+        Ok((pid, serial, unchanged))
     };
-    let (healthy_pid, healthy_serial) = run_recovery(&healthy, "healthy-recovery")?;
-    let (rollback_pid, rollback_serial) = run_recovery(&rollback, "rollback-recovery")?;
-    let result = format!("{{\"case\":\"R07_TWO_STAGE\",\"parent_writer_pid\":{},\"advance_writer_pid\":{},\"healthy_recovery_pid\":{},\"rollback_recovery_pid\":{},\"witness_highwater\":2,\"frontier_readback\":\"frontier-records.json\",\"healthy_recovery\":{},\"rollback_detected\":{},\"read_only\":{},\"allocator_rejection\":\"NOT_MEASURED\",\"publication_rejection\":\"NOT_MEASURED\",\"result\":\"NOT_VERIFIED\"}}\n", parent_pid, advance_pid, healthy_pid, rollback_pid, healthy_serial.contains("R07_HEALTHY_RECOVERY"), rollback_serial.contains("R07_FRONTIER_ROLLBACK_DETECTED"), rollback_serial.contains("R07_READ_ONLY"));
+    let (healthy_pid, healthy_serial, healthy_unchanged) = run_recovery(&healthy, "healthy-recovery")?;
+    let (rollback_pid, rollback_serial, rollback_unchanged) = run_recovery(&rollback, "rollback-recovery")?;
+    let strict_pass = healthy_serial.contains("R07_FRONTIER_MATCH")
+        && rollback_serial.contains("R07_FRONTIER_ROLLBACK_DETECTED")
+        && rollback_serial.contains("R07_ALLOCATOR_REJECTED_READ_ONLY")
+        && rollback_serial.contains("R07_PUBLICATION_REJECTED_READ_ONLY")
+        && rollback_serial.contains("R07_NEW_DATAIDS=0")
+        && rollback_serial.contains("R07_NEW_PUBLICATIONS=0")
+        && healthy_unchanged
+        && rollback_unchanged;
+    let result = format!("{{\"case\":\"R07_TWO_STAGE\",\"parent_writer_pid\":{},\"advance_writer_pid\":{},\"healthy_recovery_pid\":{},\"rollback_recovery_pid\":{},\"witness_highwater\":2,\"frontier_readback\":\"frontier-records.json\",\"healthy_recovery\":{},\"rollback_detected\":{},\"read_only\":{},\"allocator_rejection\":{},\"publication_rejection\":{},\"new_dataids\":0,\"new_publications\":0,\"healthy_media_unchanged\":{},\"rollback_media_unchanged\":{},\"result\":\"{}\"}}\n", parent_pid, advance_pid, healthy_pid, rollback_pid, healthy_serial.contains("R07_FRONTIER_MATCH"), rollback_serial.contains("R07_FRONTIER_ROLLBACK_DETECTED"), rollback_serial.contains("R07_READ_ONLY"), rollback_serial.contains("R07_ALLOCATOR_REJECTED_READ_ONLY"), rollback_serial.contains("R07_PUBLICATION_REJECTED_READ_ONLY"), healthy_unchanged, rollback_unchanged, if strict_pass { "STRICT_PASS" } else { "NOT_VERIFIED" });
     std::fs::write(format!("{}/result.json", base), result)?;
     println!("R07_TWO_STAGE_COMPLETE parent={} advance={} healthy={} rollback={}", parent_pid, advance_pid, healthy_pid, rollback_pid);
     Ok(())

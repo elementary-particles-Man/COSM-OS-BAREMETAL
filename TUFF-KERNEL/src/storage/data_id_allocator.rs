@@ -15,6 +15,7 @@ pub enum AllocationError {
     FrontierUnknown,
     PersistenceFailed,
     Overflow,
+    ReadOnly,
 }
 pub trait FrontierPersistence {
     fn load_frontier(&mut self) -> Result<FrontierRecord, ()>;
@@ -24,6 +25,7 @@ pub struct DataIdAllocator<B: FrontierPersistence> {
     backend: B,
     next: DataId,
     state: FrontierState,
+    read_only: bool,
 }
 impl<B: FrontierPersistence> DataIdAllocator<B> {
     pub fn load(mut backend: B) -> Self {
@@ -36,19 +38,33 @@ impl<B: FrontierPersistence> DataIdAllocator<B> {
                     backend,
                     next: record.next,
                     state: FrontierState::Confirmed,
+                    read_only: false,
                 }
             }
             _ => Self {
                 backend,
                 next: DataId(0),
                 state: FrontierState::Unknown,
+                read_only: false,
             },
         }
     }
     pub fn state(&self) -> FrontierState {
         self.state
     }
+
+    pub fn enter_read_only(&mut self) {
+        self.read_only = true;
+        self.state = FrontierState::Unknown;
+    }
+
+    pub fn is_read_only(&self) -> bool {
+        self.read_only
+    }
     pub fn allocate(&mut self) -> Result<DataId, AllocationError> {
+        if self.read_only {
+            return Err(AllocationError::ReadOnly);
+        }
         if self.state != FrontierState::Confirmed {
             return Err(AllocationError::FrontierUnknown);
         }
