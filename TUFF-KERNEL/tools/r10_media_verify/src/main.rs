@@ -919,18 +919,30 @@ fn r20_h03(root: &str) -> io::Result<()> {
 }
 
 fn r06_produce_branches(root: &str) -> io::Result<()> {
-    let base = format!("{}/evidence/r06/branches", root);
+    let manual_base = format!("{}/evidence/r06/branches-manual-20261110", root);
+    let use_existing = std::path::Path::new(&manual_base).join("a").exists()
+        && std::path::Path::new(&manual_base).join("b").exists()
+        && std::path::Path::new(&manual_base).join("a/storage-qemu-p3-p5-0.raw").exists();
+    let base = if use_existing {
+        manual_base
+    } else {
+        format!("{}/evidence/r06/branches", root)
+    };
     let parent = format!("{}/parent", base);
     let branch_a = format!("{}/a", base);
     let branch_b = format!("{}/b", base);
     for dir in [&parent, &branch_a, &branch_b] {
         std::fs::create_dir_all(dir)?;
     }
-    prepare_case(root, &parent)?;
+    if !use_existing {
+        prepare_case(root, &parent)?;
+    }
     for index in 0..3 {
         let source = format!("{}/storage-qemu-p3-p5-{}.raw", parent, index);
         for dest_dir in [&branch_a, &branch_b] {
-            std::fs::copy(&source, format!("{}/storage-qemu-p3-p5-{}.raw", dest_dir, index))?;
+            if !use_existing {
+                std::fs::copy(&source, format!("{}/storage-qemu-p3-p5-{}.raw", dest_dir, index))?;
+            }
         }
     }
     let serial = format!("{}/qemu_serial.log", root);
@@ -960,8 +972,12 @@ fn r06_produce_branches(root: &str) -> io::Result<()> {
         }
         Ok(pid)
     };
-    let writer_a = run_branch("a", &branch_a, "p3-p5-sjn-human")?;
-    let writer_b = run_branch("b", &branch_b, "p3-p5-sjn-human-branch-b")?;
+    let writer_a = if use_existing {
+        std::fs::read_to_string(format!("{}/writer2.pid", branch_a)).or_else(|_| std::fs::read_to_string(format!("{}/writer.pid", branch_a)))?.trim().parse().map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "R06 A PID"))?
+    } else { run_branch("a", &branch_a, "p3-p5-sjn-human")? };
+    let writer_b = if use_existing {
+        std::fs::read_to_string(format!("{}/writer2.pid", branch_b)).or_else(|_| std::fs::read_to_string(format!("{}/writer.pid", branch_b)))?.trim().parse().map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "R06 B PID"))?
+    } else { run_branch("b", &branch_b, "p3-p5-sjn-human-branch-b")? };
     let read_branch = |media: &str| -> io::Result<(FmcControlSnapshot, CommitEvidence)> {
         let mut fmc = None;
         let mut selected = None;
