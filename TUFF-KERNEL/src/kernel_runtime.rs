@@ -22,6 +22,7 @@ use tuff_kernel::boot::boot_info::BootInfo;
     feature = "storage-qemu-r07-recover-witness",
     feature = "storage-qemu-r07-parent-checkpoint",
     feature = "storage-qemu-r07-advance-frontier",
+    feature = "storage-qemu-r07-f02",
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-p3-p5-sjn-human-probe",
@@ -63,14 +64,16 @@ use tuff_kernel::storage::frontier_journal::PhysicalFrontierBackend;
 #[cfg(any(
     feature = "storage-qemu-r07-recover-witness",
     feature = "storage-qemu-r07-parent-checkpoint",
-    feature = "storage-qemu-r07-advance-frontier"
+    feature = "storage-qemu-r07-advance-frontier",
+    feature = "storage-qemu-r07-f02"
 ))]
 use tuff_kernel::storage::frontier_journal::{FrontierJournalRecord, FRONTIER_LBA};
 #[cfg(any(
     feature = "storage-qemu-r07-frontier-witness",
     feature = "storage-qemu-r07-recover-witness",
     feature = "storage-qemu-r07-parent-checkpoint",
-    feature = "storage-qemu-r07-advance-frontier"
+    feature = "storage-qemu-r07-advance-frontier",
+    feature = "storage-qemu-r07-f02"
 ))]
 use tuff_kernel::storage::frontier_witness::{DurableFrontierWitness, WitnessRecord};
 #[cfg(any(
@@ -84,7 +87,8 @@ use tuff_kernel::storage::genesis::GenesisRecord;
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-p3-p5-human-commit-probe",
     feature = "storage-qemu-r07-parent-checkpoint",
-    feature = "storage-qemu-r07-advance-frontier"
+    feature = "storage-qemu-r07-advance-frontier",
+    feature = "storage-qemu-r07-f02"
 ))]
 use tuff_kernel::storage::genesis_identity::{DataId, FsUuid, ObjectIdentity};
 #[cfg(any(
@@ -93,14 +97,18 @@ use tuff_kernel::storage::genesis_identity::{DataId, FsUuid, ObjectIdentity};
     feature = "storage-qemu-p3-p5-human-commit-probe"
 ))]
 use tuff_kernel::storage::metadata_cow::PhysicalMetadataCow;
-#[cfg(feature = "storage-qemu-r07-recover-witness")]
+#[cfg(any(
+    feature = "storage-qemu-r07-recover-witness",
+    feature = "storage-qemu-r07-f02"
+))]
 use tuff_kernel::storage::metadata_store::SECTORS_PER_RECORD;
 #[cfg(any(
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-p3-p5-human-commit-probe",
     feature = "storage-qemu-r07-parent-checkpoint",
-    feature = "storage-qemu-r07-advance-frontier"
+    feature = "storage-qemu-r07-advance-frontier",
+    feature = "storage-qemu-r07-f02"
 ))]
 use tuff_kernel::storage::metadata_store::{ReplicaDevices, ThreeReplicaMetadataStore};
 #[cfg(any(
@@ -282,7 +290,8 @@ pub fn enter(boot_info: &BootInfo) -> ! {
 
     #[cfg(any(
         feature = "storage-qemu-r07-parent-checkpoint",
-        feature = "storage-qemu-r07-advance-frontier"
+        feature = "storage-qemu-r07-advance-frontier",
+        feature = "storage-qemu-r07-f02"
     ))]
     unsafe {
         let locations = match pcie::find_legacy_virtio_blocks_4() {
@@ -366,6 +375,37 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             serial_println!(
                 "TUFF-R07: F01_CUTPOINT_ARMED witness_highwater=2 frontier_replicas_advanced=0"
             );
+            loop {
+                unsafe { asm!("cli; hlt") }
+            }
+        }
+        #[cfg(feature = "storage-qemu-r07-f02")]
+        {
+            let sequence = frontier
+                .sequence
+                .checked_add(1)
+                .unwrap_or_else(|| fatal_halt("R07 F02 sequence overflow"));
+            let mut record = FrontierJournalRecord {
+                fs_uuid,
+                sequence,
+                next: DataId(3),
+                previous_digest: frontier.previous_digest,
+                record_digest: [0; 32],
+            };
+            record.record_digest = sha2::Sha256::digest(record.encode()).into();
+            let mut request = tuff_kernel::storage::replica_3n::Replica3nRequest::new();
+            if request
+                .verify_replica(
+                    0,
+                    &record.encode(),
+                    &mut frontier.store.first,
+                    FRONTIER_LBA + frontier.sequence * SECTORS_PER_RECORD,
+                )
+                .is_err()
+            {
+                fatal_halt("R07 F02 replica0 frontier write failed");
+            }
+            serial_println!("TUFF-R07: F02_CUTPOINT_ARMED frontier_replica0=2 frontier_replica1=1 frontier_replica2=1");
             loop {
                 unsafe { asm!("cli; hlt") }
             }
@@ -1149,6 +1189,7 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             let mut data_third = VirtioBlkPci::probe_at(locations[2].0, locations[2].1)
                 .map_err(|_| "R07 data unavailable")?;
             let mut max_frontier = None;
+            let mut mixed_frontier = false;
             for sequence in 0..128u64 {
                 let lba = FRONTIER_LBA + sequence * SECTORS_PER_RECORD;
                 let mut first_bytes = [0u8; 4096];
@@ -1171,12 +1212,23 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                     }
                     Err(_) => break,
                 };
-                let second_record = FrontierJournalRecord::decode(&second_bytes)
-                    .map_err(|_| "R07 frontier replica mismatch")?;
-                let third_record = FrontierJournalRecord::decode(&third_bytes)
-                    .map_err(|_| "R07 frontier replica mismatch")?;
+                let second_record = match FrontierJournalRecord::decode(&second_bytes) {
+                    Ok(record) => record,
+                    Err(_) => {
+                        mixed_frontier = true;
+                        break;
+                    }
+                };
+                let third_record = match FrontierJournalRecord::decode(&third_bytes) {
+                    Ok(record) => record,
+                    Err(_) => {
+                        mixed_frontier = true;
+                        break;
+                    }
+                };
                 if first_record != second_record || first_record != third_record {
-                    return Err("R07 frontier replica mismatch");
+                    mixed_frontier = true;
+                    break;
                 }
                 if first_record.fs_uuid != fs_uuid {
                     return Err("R07 frontier FS_UUID mismatch");
@@ -1184,6 +1236,9 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                 max_frontier = Some(first_record.next.0.saturating_sub(1));
             }
             let data_frontier = max_frontier.ok_or("R07 frontier unavailable")?;
+            if mixed_frontier {
+                serial_println!("TUFF-R07: R07_MIXED_FRONTIER_FAIL_CLOSED");
+            }
             let mut max_data_id = 0u64;
             let mut publication_evidence = None;
             for index in 0..8u64 {

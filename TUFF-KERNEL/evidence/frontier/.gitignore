@@ -3,3 +3,8 @@ f01-r36/**/*.pid
 f01-r36/**/*.status
 f01-r36/run-*/
 f01-r36/parent/
+f02-r37/**/storage-qemu-r07-*.raw
+f02-r37/**/*.pid
+f02-r37/**/*.status
+f02-r37/run-*/
+f02-r37/parent/
