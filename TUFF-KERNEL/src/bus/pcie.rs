@@ -12,6 +12,8 @@ pub struct PcieScanBoundary {
     feature = "storage-qemu-3n-4096-verify-probe",
     feature = "storage-qemu-3n-queue-probe",
     feature = "storage-qemu-ssdg-probe",
+    feature = "storage-qemu-r07-frontier-witness",
+    feature = "storage-qemu-r07-recover-witness",
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-p3-p5-sjn-human-probe",
@@ -40,6 +42,8 @@ pub fn find_legacy_virtio_block() -> Result<(u16, u16), &'static str> {
     feature = "storage-qemu-3n-4096-verify-probe",
     feature = "storage-qemu-3n-queue-probe",
     feature = "storage-qemu-ssdg-probe",
+    feature = "storage-qemu-r07-frontier-witness",
+    feature = "storage-qemu-r07-recover-witness",
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-p3-p5-sjn-human-probe",
@@ -73,6 +77,32 @@ pub fn find_legacy_virtio_blocks() -> Result<[(u16, u16); 3], &'static str> {
 }
 
 #[cfg(any(
+    feature = "storage-qemu-r07-frontier-witness",
+    feature = "storage-qemu-r07-recover-witness"
+))]
+pub fn find_legacy_virtio_blocks_4() -> Result<[(u16, u16); 4], &'static str> {
+    let mut found = [(0u16, 0u16); 4];
+    let mut count = 0usize;
+    for bus in 0..=255u16 {
+        for slot in 0..32u16 {
+            let address = 0x8000_0000u32 | ((bus as u32) << 16) | ((slot as u32) << 11);
+            unsafe {
+                let vendor_device = pci_config_read(address);
+                if vendor_device == 0x1001_1AF4 && count < found.len() {
+                    found[count] = (bus, slot);
+                    count += 1;
+                }
+            }
+        }
+    }
+    if count == 4 {
+        Ok(found)
+    } else {
+        Err("four legacy VirtIO block devices not found")
+    }
+}
+
+#[cfg(any(
     feature = "storage-qemu-probe",
     feature = "storage-qemu-3n-probe",
     feature = "storage-qemu-3n-verify-probe",
@@ -80,6 +110,8 @@ pub fn find_legacy_virtio_blocks() -> Result<[(u16, u16); 3], &'static str> {
     feature = "storage-qemu-3n-4096-verify-probe",
     feature = "storage-qemu-3n-queue-probe",
     feature = "storage-qemu-ssdg-probe",
+    feature = "storage-qemu-r07-frontier-witness",
+    feature = "storage-qemu-r07-recover-witness",
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-p3-p5-sjn-human-probe",
@@ -100,6 +132,8 @@ unsafe fn pci_config_read(address: u32) -> u32 {
     feature = "storage-qemu-3n-4096-verify-probe",
     feature = "storage-qemu-3n-queue-probe",
     feature = "storage-qemu-ssdg-probe",
+    feature = "storage-qemu-r07-frontier-witness",
+    feature = "storage-qemu-r07-recover-witness",
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-p3-p5-sjn-human-probe",
@@ -119,6 +153,8 @@ pub unsafe fn config_read(bus: u16, slot: u16, offset: u8) -> u32 {
     feature = "storage-qemu-3n-4096-verify-probe",
     feature = "storage-qemu-3n-queue-probe",
     feature = "storage-qemu-ssdg-probe",
+    feature = "storage-qemu-r07-frontier-witness",
+    feature = "storage-qemu-r07-recover-witness",
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-p3-p5-sjn-human-probe",

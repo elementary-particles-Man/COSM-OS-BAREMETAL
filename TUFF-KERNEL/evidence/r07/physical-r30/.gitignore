@@ -1,0 +1,5 @@
+storage-qemu-r07-*.raw
+writer.pid
+writer.status
+recovery.pid
+recovery.status

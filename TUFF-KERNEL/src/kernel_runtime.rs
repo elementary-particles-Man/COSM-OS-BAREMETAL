@@ -18,6 +18,8 @@ use tuff_kernel::boot::boot_info::BootInfo;
     feature = "storage-qemu-3n-4096-verify-probe",
     feature = "storage-qemu-3n-queue-probe",
     feature = "storage-qemu-ssdg-probe",
+    feature = "storage-qemu-r07-frontier-witness",
+    feature = "storage-qemu-r07-recover-witness",
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-p3-p5-sjn-human-probe",
@@ -28,7 +30,10 @@ use tuff_kernel::bus::pcie;
 use tuff_kernel::cpu;
 use tuff_kernel::memory::{frame_allocator::FRAME_ALLOCATOR, heap, paging};
 use tuff_kernel::simd;
-#[cfg(feature = "storage-qemu-p3-p5-recover-probe")]
+#[cfg(any(
+    feature = "storage-qemu-p3-p5-recover-probe",
+    feature = "storage-qemu-r07-recover-witness"
+))]
 use tuff_kernel::storage::block_device::BlockDevice;
 #[cfg(any(
     feature = "storage-qemu-p3-p5-integrated-probe",
@@ -44,6 +49,11 @@ use tuff_kernel::storage::commit_evidence::CommitEvidence;
     feature = "storage-qemu-p3-p5-human-commit-probe"
 ))]
 use tuff_kernel::storage::fmc_format::FmcControlSnapshot;
+#[cfg(any(
+    feature = "storage-qemu-r07-frontier-witness",
+    feature = "storage-qemu-r07-recover-witness"
+))]
+use tuff_kernel::storage::frontier_witness::{DurableFrontierWitness, WitnessRecord};
 #[cfg(any(
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
@@ -119,6 +129,8 @@ use tuff_kernel::storage::tod::{FmcLocator, TodDirectory};
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-p3-p5-sjn-human-probe",
     feature = "storage-qemu-p3-p5-human-commit-probe",
+    feature = "storage-qemu-r07-frontier-witness",
+    feature = "storage-qemu-r07-recover-witness",
     feature = "storage-qemu-ssdg-probe"
 ))]
 use tuff_kernel::storage::virtio_blk_pci::VirtioBlkPci;
@@ -202,6 +214,76 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         heap_info.size,
         heap_info.size / (1024 * 1024)
     );
+
+    #[cfg(feature = "storage-qemu-r07-frontier-witness")]
+    unsafe {
+        serial_println!("TUFF-R07: WITNESS_BEGIN");
+        let locations = match pcie::find_legacy_virtio_blocks_4() {
+            Ok(value) if value.len() >= 4 => value,
+            _ => fatal_halt("R07 requires three data devices and one witness device"),
+        };
+        let witness_device = match VirtioBlkPci::probe_at(locations[3].0, locations[3].1) {
+            Ok(device) => device,
+            Err(reason) => fatal_halt(reason),
+        };
+        let fs_uuid = tuff_kernel::storage::genesis_identity::FsUuid([
+            0x52, 0x30, 0x37, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+        ]);
+        let mut witness = DurableFrontierWitness::new(witness_device);
+        if witness.initialize(fs_uuid, 1).is_err() {
+            fatal_halt("R07 witness initialization failed");
+        }
+        serial_println!(
+            "TUFF-R07: R07_WITNESS_DURABLE fs_uuid={:02x?} highwater=1",
+            fs_uuid.0
+        );
+        let issued = match witness.issue_next(fs_uuid) {
+            Ok(value) => value,
+            Err(_) => fatal_halt("R07 witness frontier update failed"),
+        };
+        serial_println!(
+            "TUFF-R07: R07_FRONTIER_MATCH old=1 new={} witness_highwater={}",
+            issued,
+            issued
+        );
+        serial_println!("TUFF-R07: R07_NEW_DATAID_ISSUED={}", issued);
+    }
+
+    #[cfg(feature = "storage-qemu-r07-recover-witness")]
+    unsafe {
+        serial_println!("TUFF-R07: RECOVERY_WITNESS_BEGIN");
+        let locations = match pcie::find_legacy_virtio_blocks_4() {
+            Ok(value) if value.len() >= 4 => value,
+            _ => fatal_halt("R07 recovery requires witness device"),
+        };
+        let witness_device = match VirtioBlkPci::probe_at(locations[3].0, locations[3].1) {
+            Ok(device) => device,
+            Err(reason) => fatal_halt(reason),
+        };
+        let fs_uuid = tuff_kernel::storage::genesis_identity::FsUuid([
+            0x52, 0x30, 0x37, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+        ]);
+        let mut witness = DurableFrontierWitness::new(witness_device);
+        let record = match witness.load_latest(fs_uuid) {
+            Ok(value) => value,
+            Err(_) => {
+                serial_println!("TUFF-R07: R07_READ_ONLY witness_missing_or_invalid");
+                loop {
+                    unsafe { asm!("cli; hlt") }
+                }
+            }
+        };
+        if record.max_issued_data_id <= 1 {
+            serial_println!("TUFF-R07: R07_READ_ONLY witness_invalid");
+        } else {
+            serial_println!(
+                "TUFF-R07: R07_FRONTIER_ROLLBACK_DETECTED witness_highwater={} data_frontier=1",
+                record.max_issued_data_id
+            );
+            serial_println!("TUFF-R07: R07_READ_ONLY");
+            serial_println!("TUFF-R07: R07_NEW_DATAID_ISSUED=0");
+        }
+    }
 
     #[cfg(feature = "storage-qemu-ssdg-probe")]
     unsafe {

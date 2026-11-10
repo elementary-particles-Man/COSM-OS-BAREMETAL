@@ -1160,6 +1160,43 @@ fn ssdg_physical(root: &str) -> io::Result<()> {
     Ok(())
 }
 
+fn r07_frontier_witness(root: &str) -> io::Result<()> {
+    let case_dir = format!("{}/evidence/r07/physical-r30", root);
+    std::fs::create_dir_all(&case_dir)?;
+    let writer_pid_file = format!("{}/writer.pid", case_dir);
+    let writer_status_file = format!("{}/writer.status", case_dir);
+    let _ = std::fs::remove_file(&writer_pid_file);
+    let _ = std::fs::remove_file(&writer_status_file);
+    let writer = Command::new("bash")
+        .arg(format!("{}/run_qemu.sh", root))
+        .env("STORAGE_PROBE", "r07-frontier-witness")
+        .env("CARGO_TARGET_DIR", "/tmp/tuff-r30-writer")
+        .env("QEMU_MEDIA_DIR", &case_dir)
+        .env("QEMU_EXTERNAL_PID_FILE", &writer_pid_file)
+        .env("QEMU_EXTERNAL_STATUS_FILE", &writer_status_file)
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit())
+        .spawn()?;
+    let _ = writer.id();
+    let mut writer_serial = String::new();
+    for _ in 0..600 {
+        writer_serial = std::fs::read_to_string(format!("{}/qemu_serial.log", root)).unwrap_or_default();
+        if writer_serial.contains("R07_WITNESS_DURABLE") && writer_serial.contains("R07_NEW_DATAID_ISSUED=2") { break; }
+        thread::sleep(Duration::from_millis(100));
+    }
+    let writer_pid = wait_for_file(&writer_pid_file)?;
+    let _ = Command::new("kill").args(["-TERM", &writer_pid]).status();
+    std::fs::write(format!("{}/writer.serial.log", case_dir), &writer_serial)?;
+    let witness_path = format!("{}/storage-qemu-r07-3.raw", case_dir);
+    let witness = read_all(&witness_path)?;
+    let witness_record: &[u8; 4096] = witness[4096..8192].try_into().map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "witness record"))?;
+    let decoded = tuff_kernel::storage::frontier_witness::WitnessRecord::decode(witness_record).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "witness decode"))?;
+    let result = format!("{{\"case\":\"R07\",\"writer_pid\":{},\"witness_fs_uuid\":\"{:02x?}\",\"witness_sequence\":{},\"witness_highwater\":{},\"witness_readback\":\"PASS\",\"rollback_detection\":\"NOT_VERIFIED\",\"healthy_recovery\":\"NOT_RUN\",\"result\":\"NOT_VERIFIED\"}}\n", writer_pid, decoded.fs_uuid.0, decoded.sequence, decoded.max_issued_data_id);
+    std::fs::write(format!("{}/result.json", case_dir), result)?;
+    println!("R07_WITNESS_DURABLE_PASS writer_pid={} highwater={}", writer_pid, decoded.max_issued_data_id);
+    Ok(())
+}
+
 fn main() -> io::Result<()> {
     let args: Vec<String> = env::args().collect();
     match args.get(1).map(String::as_str) {
@@ -1189,6 +1226,7 @@ fn main() -> io::Result<()> {
         Some("r06-produce-branches") if args.len() >= 3 => r06_produce_branches(&args[2]),
         Some("r06-merge-and-recover") if args.len() >= 3 => r06_merge_and_recover(&args[2]),
         Some("ssdg-physical") if args.len() >= 3 => ssdg_physical(&args[2]),
+        Some("r07-frontier-witness") if args.len() >= 3 => r07_frontier_witness(&args[2]),
         _ => {
             eprintln!("usage: {} ... | r12-r01|r12-r02|r12-all KERNEL_ROOT | r15-r03|r15-r04|r15-r05|r15-all KERNEL_ROOT", Path::new(&args[0]).display());
             Err(io::Error::new(

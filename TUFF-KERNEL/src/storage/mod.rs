@@ -8,6 +8,7 @@ pub mod fic;
 pub mod fmc_format;
 pub mod folder_policy;
 pub mod frontier_journal;
+pub mod frontier_witness;
 pub mod genesis;
 pub mod genesis_identity;
 pub mod human_operation;
