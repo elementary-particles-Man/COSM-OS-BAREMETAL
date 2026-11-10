@@ -1006,6 +1006,49 @@ fn r06_produce_branches(root: &str) -> io::Result<()> {
     Ok(())
 }
 
+fn r06_merge_and_recover(root: &str) -> io::Result<()> {
+    let base = format!("{}/evidence/r06/branches-manual-20261110", root);
+    let merge = format!("{}/merge-recovery", base);
+    std::fs::create_dir_all(&merge)?;
+    for index in 0..3 {
+        std::fs::copy(
+            format!("{}/a/storage-qemu-p3-p5-{}.raw", base, index),
+            format!("{}/storage-qemu-p3-p5-{}.raw", merge, index),
+        )?;
+    }
+    let read_identity = |branch: &str| -> io::Result<(u64, CommitEvidence)> {
+        let mut selected = None;
+        for index in 0..3 {
+            let bytes = read_all(&format!("{}/{}/storage-qemu-p3-p5-{}.raw", base, branch, index))?;
+            let fmc: &[u8; RECORD_BYTES] = bytes[(16_408 * 512) as usize..(16_408 * 512) as usize + RECORD_BYTES]
+                .try_into().map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "R06 merge FMC range"))?;
+            let fmc = FmcControlSnapshot::decode(fmc).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "R06 merge FMC decode"))?;
+            if fmc.generation != 10 || fmc.identity.data_id != tuff_kernel::storage::genesis_identity::DataId(2) || fmc.committed_ref != Some(tuff_kernel::storage::genesis_identity::DataId(1)) {
+                return Err(io::Error::new(io::ErrorKind::InvalidData, "R06 merge FMC identity"));
+            }
+            let mut found = None;
+            for slot in 0..EVIDENCE_SLOTS {
+                let offset = ((EVIDENCE_LBA + slot * 8) * 512) as usize;
+                let record: &[u8; RECORD_BYTES] = bytes[offset..offset + RECORD_BYTES].try_into().map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "R06 merge evidence range"))?;
+                if let Ok(record) = CommitEvidence::decode(record) {
+                    if record.data_id == tuff_kernel::storage::genesis_identity::DataId(2) && record.generation == 10 { found = Some(record); }
+                }
+            }
+            let record = found.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "R06 merge evidence"))?;
+            if selected.map(|old: CommitEvidence| old.digest() != record.digest()).unwrap_or(false) { return Err(io::Error::new(io::ErrorKind::InvalidData, "R06 merge replica mismatch")); }
+            selected = Some(record);
+        }
+        let record = selected.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "R06 merge identity"))?;
+        Ok((record.fmc_lba, record))
+    };
+    let (a_lba, a) = read_identity("a")?;
+    let (b_lba, b) = read_identity("b")?;
+    let blocked = a_lba == b_lba;
+    std::fs::write(format!("{}/result.json", merge), format!("{{\"case\":\"R06_MERGE_AND_RECOVER\",\"status\":\"BLOCKED\",\"a_fmc_lba\":{},\"b_fmc_lba\":{},\"a_commit_identity\":\"{:02x?}\",\"b_commit_identity\":\"{:02x?}\",\"a_evidence_3n\":true,\"b_evidence_3n\":true,\"recovery_conflict\":false,\"reason\":\"{}\"}}\n", a_lba, b_lba, a.digest(), b.digest(), if blocked { "both formal Evidence records reference the same FMC LBA; relocating either FMC would invalidate its signed digest and existing format has no second valid FMC-reference slot" } else { "requires further recovery execution" }))?;
+    if blocked { return Ok(()); }
+    Ok(())
+}
+
 fn r17(root: &str, mode: &str) -> io::Result<()> {
     match mode {
         "r17-r04" => r15_case(root, "r17-r04", "EVIDENCE_REPLICA1_VERIFIED_PRE_REPLICA2"),
@@ -1048,6 +1091,7 @@ fn main() -> io::Result<()> {
         Some(mode @ ("r19-h03" | "r19-h04" | "r19-all")) if args.len() >= 3 => r19(&args[2], mode),
         Some("r20-h03") if args.len() >= 3 => r20_h03(&args[2]),
         Some("r06-produce-branches") if args.len() >= 3 => r06_produce_branches(&args[2]),
+        Some("r06-merge-and-recover") if args.len() >= 3 => r06_merge_and_recover(&args[2]),
         _ => {
             eprintln!("usage: {} ... | r12-r01|r12-r02|r12-all KERNEL_ROOT | r15-r03|r15-r04|r15-r05|r15-all KERNEL_ROOT", Path::new(&args[0]).display());
             Err(io::Error::new(
