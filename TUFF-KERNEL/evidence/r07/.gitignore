@@ -1,4 +1,5 @@
 physical-r32-failed-*/
+physical-r32-before-r33-*/
 physical-r32/**/storage-qemu-r07-*.raw
 physical-r32/**/*.pid
 physical-r32/**/*.status
