@@ -7,25 +7,25 @@ BdsDxe: starting Boot0005 "UEFI QEMU HARDDISK QM00001 " from PciRoot(0x0)/Pci(0x
 --- TUFF-KERNEL SOVEREIGN REBIRTH (REFINED) ---
 TUFF-BOOT: Kernel-owned BootInfo boundary initialized (SKELETON).
 TUFF-BOOT: Framebuffer captured at 0x80000000 (size 4096000 bytes)
-TUFF-BOOT: Kernel image loaded at 0x1e1bf000 (size 753664 bytes)
+TUFF-BOOT: Kernel image loaded at 0x1e1ba000 (size 761856 bytes)
 TUFF-BOOT: Attempting to exit UEFI Boot Services...
 TUFF-BOOT: Successfully exited UEFI Boot Services.
-TUFF-BOOT: Final memory map captured (128 descriptors copied to static buffer)
+TUFF-BOOT: Final memory map captured (130 descriptors copied to static buffer)
 TUFF-KERNEL: Entering canonical kernel runtime...
 TUFF-STORAGE: SSDGD_INITIALIZED ram_capacity=65536
 TUFF-KERNEL [SEC-01]: Secret FD boundary sealed for CVE-2026-46333 / ssh-keysign-pwn class.
 TUFF-KERNEL [SEC-01]: ptrace=absent, pidfd_getfd=absent, procfs_fd_alias=absent, cross_process_fd_dup=absent
 TUFF-MEM [FRAME-ALLOC]: Initialization successful.
-=> Bootstrap capacity frames: 119529
+=> Bootstrap capacity frames: 119526
 => Extended capacity frames: 0
-=> Total active frames: 119529
+=> Total active frames: 119526
 TUFF-COMMANDER [PAG-OPT]: Initializing dynamic sparse Paging (NXE bit enabled)...
 => Paging: CR3 switched to dynamic sparse Identity map.
 => Allocated frames after paging: 17
-=> Free active frames after paging: 119512
+=> Free active frames after paging: 119509
 => Extended activation successful: 0 frames added
-=> Total active frames after activation: 119529
-=> Free active frames after activation: 119512
+=> Total active frames after activation: 119526
+=> Free active frames after activation: 119509
 TUFF-MEM [HEAP]: Heap initialized at 0x1780000 (size: 33554432 bytes, 32 MiB)
 TUFF-R07: RECOVERY_WITNESS_BEGIN
 TUFF-STORAGE [VIRTIO]: BAR=0x6000 HOST-FEATURES=0x79006e54 GUEST-FEATURES=0x200
@@ -40,7 +40,5 @@ TUFF-R07: R07_FRONTIER_ROLLBACK_DETECTED witness_highwater=2 data_frontier=1
 TUFF-R07: R07_READ_ONLY
 TUFF-R07: R07_NEW_DATAID_ISSUED=0
 => Allocated frames after heap: 8209
-=> Free active frames after heap: 111320
+=> Free active frames after heap: 111317
 TUFF-STORAGE: Starting P3-P5 RECOVER probe...
-TUFF-STORAGE [VIRTIO]: BAR=0x6180 HOST-FEATURES=0x79006e54 GUEST-FEATURES=0x200
-TUFF-S

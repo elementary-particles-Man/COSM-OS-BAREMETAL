@@ -313,5 +313,4 @@ TUFF-STORAGE [VIRTIO]: submit kind=0 lba=65568 avail_before=38 used_before=38
 TUFF-STORAGE [VIRTIO]: complete avail=39 used=39 status=0 device_status=7
 TUFF-STORAGE [VIRTIO]: submit kind=1 lba=65568 avail_before=36 used_before=36
 TUFF-STORAGE [VIRTIO]: complete avail=37 used=37 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=4 lba=0 avail_before=37 used_before=37
-TUFF-STORAGE [VIRTIO]: complete avail=38 used=38 status=0 device_statu
+TUFF-STORAG
