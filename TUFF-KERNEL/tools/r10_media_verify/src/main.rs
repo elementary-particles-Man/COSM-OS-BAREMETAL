@@ -951,6 +951,7 @@ fn r06_produce_branches(root: &str) -> io::Result<()> {
         let status_file = format!("{}/writer.status", media);
         let _ = std::fs::remove_file(&pid_file);
         let _ = std::fs::remove_file(&status_file);
+        std::fs::write(format!("{}/qemu_serial.log", root), "")?;
         let _ = std::fs::remove_file(&serial);
         let mut writer = Command::new("bash")
             .arg(format!("{}/run_qemu.sh", root))
@@ -1185,6 +1186,7 @@ fn r07_frontier_witness(root: &str) -> io::Result<()> {
             && writer_serial.contains("R07_NEW_DATAID_ISSUED=2")
             && writer_serial.contains("R06_FORMAL_COMMIT data_id=2")
             && writer_serial.contains("P3_P5_STAGE_EVIDENCE_3N_COMPLETE")
+            && writer_serial.contains("HUMAN_COMMIT_PHYSICAL_PUBLICATION_VERIFIED")
         { break; }
         thread::sleep(Duration::from_millis(100));
     }
@@ -1198,6 +1200,76 @@ fn r07_frontier_witness(root: &str) -> io::Result<()> {
     let result = format!("{{\"case\":\"R07\",\"writer_pid\":{},\"witness_fs_uuid\":\"{:02x?}\",\"witness_sequence\":{},\"witness_highwater\":{},\"witness_readback\":\"PASS\",\"rollback_detection\":\"NOT_VERIFIED\",\"healthy_recovery\":\"NOT_RUN\",\"result\":\"NOT_VERIFIED\"}}\n", writer_pid, decoded.fs_uuid.0, decoded.sequence, decoded.max_issued_data_id);
     std::fs::write(format!("{}/result.json", case_dir), result)?;
     println!("R07_WITNESS_DURABLE_PASS writer_pid={} highwater={}", writer_pid, decoded.max_issued_data_id);
+    Ok(())
+}
+
+fn r07_two_stage_rollback(root: &str) -> io::Result<()> {
+    let base = format!("{}/evidence/r07/physical-r32", root);
+    let old = format!("{}/old-snapshot", base);
+    let healthy = format!("{}/healthy", base);
+    let rollback = format!("{}/rollback", base);
+    for dir in [&base, &old, &healthy, &rollback] { std::fs::create_dir_all(dir)?; }
+    let run_writer = |probe: &str, target: &str, marker: &str, log: &str| -> io::Result<String> {
+        let pid_file = format!("{}/{}.pid", base, log);
+        let status_file = format!("{}/{}.status", base, log);
+        let _ = std::fs::remove_file(&pid_file);
+        let _ = std::fs::remove_file(&status_file);
+        std::fs::write(format!("{}/qemu_serial.log", root), "")?;
+        let _ = std::fs::remove_file(&pid_file);
+        let _ = std::fs::remove_file(&status_file);
+        let child = Command::new("bash").arg(format!("{}/run_qemu.sh", root))
+            .env("STORAGE_PROBE", probe).env("CARGO_TARGET_DIR", target)
+            .env("QEMU_MEDIA_DIR", &base).env("QEMU_EXTERNAL_PID_FILE", &pid_file)
+            .env("QEMU_EXTERNAL_STATUS_FILE", &status_file).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+        let _ = child.id();
+        let mut serial = String::new();
+        for _ in 0..600 {
+            serial = std::fs::read_to_string(format!("{}/qemu_serial.log", root)).unwrap_or_default();
+        let complete = if probe == "r07-parent-checkpoint" {
+            serial.contains("PARENT_CHECKPOINT_WITNESS highwater=1")
+                && serial.contains("P3_P5_PUBLICATION_VERIFIED")
+        } else if probe == "r07-advance-frontier" {
+            serial.contains("HUMAN_COMMIT_PHYSICAL_PUBLICATION_VERIFIED")
+        } else {
+            serial.contains(marker)
+        };
+        if complete { eprintln!("R32 writer marker reached: {}", probe); break; }
+            thread::sleep(Duration::from_millis(100));
+        }
+        let pid = wait_for_file(&pid_file)?;
+        let _ = Command::new("kill").args(["-KILL", &pid]).status();
+        std::fs::write(format!("{}/{}.serial.log", base, log), &serial)?;
+        Ok(pid)
+    };
+    let parent_pid = run_writer("r07-parent-checkpoint", "/tmp/tuff-r32-parent", "PARENT_CHECKPOINT_WITNESS", "parent-writer")?;
+    for index in 0..3 { std::fs::copy(format!("{}/storage-qemu-r07-{}.raw", base, index), format!("{}/replica{}.raw", old, index))?; }
+    let advance_pid = run_writer("r07-advance-frontier", "/tmp/tuff-r32-advance", "R06_FORMAL_COMMIT data_id=2", "advance-writer")?;
+    for index in 0..4 { let source = format!("{}/storage-qemu-r07-{}.raw", base, index); std::fs::copy(&source, format!("{}/storage-qemu-r07-{}.raw", healthy, index))?; }
+    for index in 0..3 { std::fs::copy(format!("{}/replica{}.raw", old, index), format!("{}/storage-qemu-r07-{}.raw", rollback, index))?; }
+    std::fs::copy(format!("{}/storage-qemu-r07-3.raw", base), format!("{}/storage-qemu-r07-3.raw", rollback))?;
+    let run_recovery = |media: &str, log: &str| -> io::Result<(String, String)> {
+        let pid_file = format!("{}/{}.pid", base, log);
+        let status_file = format!("{}/{}.status", base, log);
+        let _ = std::fs::remove_file(&pid_file);
+        let _ = std::fs::remove_file(&status_file);
+        std::fs::write(format!("{}/qemu_serial.log", root), "")?;
+        let child = Command::new("bash").arg(format!("{}/run_qemu.sh", root))
+            .env("STORAGE_PROBE", "r07-recover-witness").env("CARGO_TARGET_DIR", format!("/tmp/tuff-r32-{}", log))
+            .env("QEMU_MEDIA_DIR", media).env("QEMU_EXTERNAL_PID_FILE", &pid_file)
+            .env("QEMU_EXTERNAL_STATUS_FILE", &status_file).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+        let _ = child.id();
+        let mut serial = String::new();
+        for _ in 0..600 { serial = std::fs::read_to_string(format!("{}/qemu_serial.log", root)).unwrap_or_default(); if serial.contains("R07_HEALTHY_RECOVERY") || serial.contains("R07_FRONTIER_ROLLBACK_DETECTED") { break; } thread::sleep(Duration::from_millis(100)); }
+        let pid = wait_for_file(&pid_file)?;
+        let _ = Command::new("kill").args(["-TERM", &pid]).status();
+        std::fs::write(format!("{}/{}.serial.log", base, log), &serial)?;
+        Ok((pid, serial))
+    };
+    let (healthy_pid, healthy_serial) = run_recovery(&healthy, "healthy-recovery")?;
+    let (rollback_pid, rollback_serial) = run_recovery(&rollback, "rollback-recovery")?;
+    let result = format!("{{\"case\":\"R07_TWO_STAGE\",\"parent_writer_pid\":{},\"advance_writer_pid\":{},\"healthy_recovery_pid\":{},\"rollback_recovery_pid\":{},\"witness_highwater\":2,\"healthy_recovery\":{},\"rollback_detected\":{},\"read_only\":{},\"result\":\"NOT_VERIFIED\"}}\n", parent_pid, advance_pid, healthy_pid, rollback_pid, healthy_serial.contains("R07_HEALTHY_RECOVERY"), rollback_serial.contains("R07_FRONTIER_ROLLBACK_DETECTED"), rollback_serial.contains("R07_READ_ONLY"));
+    std::fs::write(format!("{}/result.json", base), result)?;
+    println!("R07_TWO_STAGE_COMPLETE parent={} advance={} healthy={} rollback={}", parent_pid, advance_pid, healthy_pid, rollback_pid);
     Ok(())
 }
 
@@ -1231,6 +1303,7 @@ fn main() -> io::Result<()> {
         Some("r06-merge-and-recover") if args.len() >= 3 => r06_merge_and_recover(&args[2]),
         Some("ssdg-physical") if args.len() >= 3 => ssdg_physical(&args[2]),
         Some("r07-frontier-witness") if args.len() >= 3 => r07_frontier_witness(&args[2]),
+        Some("r07-two-stage-rollback") if args.len() >= 3 => r07_two_stage_rollback(&args[2]),
         _ => {
             eprintln!("usage: {} ... | r12-r01|r12-r02|r12-all KERNEL_ROOT | r15-r03|r15-r04|r15-r05|r15-all KERNEL_ROOT", Path::new(&args[0]).display());
             Err(io::Error::new(

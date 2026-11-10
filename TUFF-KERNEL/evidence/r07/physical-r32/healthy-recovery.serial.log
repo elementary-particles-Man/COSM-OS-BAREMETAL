@@ -1,0 +1,44 @@
+[2J[01;01H[=3h[2J[01;01H[2J[01;01H[=3h[2J[01;01H[2J[01;01H[=3h[2J[01;01HBdsDxe: failed to load Boot0001 "UEFI Misc Device" from PciRoot(0x0)/Pci(0x2,0x0): Not Found
+BdsDxe: failed to load Boot0002 "UEFI Misc Device 2" from PciRoot(0x0)/Pci(0x3,0x0): Not Found
+BdsDxe: failed to load Boot0003 "UEFI Misc Device 3" from PciRoot(0x0)/Pci(0x4,0x0): Not Found
+BdsDxe: failed to load Boot0004 "UEFI Misc Device 4" from PciRoot(0x0)/Pci(0x5,0x0): Not Found
+BdsDxe: loading Boot0005 "UEFI QEMU HARDDISK QM00001 " from PciRoot(0x0)/Pci(0x1F,0x2)/Sata(0x0,0xFFFF,0x0)
+BdsDxe: starting Boot0005 "UEFI QEMU HARDDISK QM00001 " from PciRoot(0x0)/Pci(0x1F,0x2)/Sata(0x0,0xFFFF,0x0)
+--- TUFF-KERNEL SOVEREIGN REBIRTH (REFINED) ---
+TUFF-BOOT: Kernel-owned BootInfo boundary initialized (SKELETON).
+TUFF-BOOT: Framebuffer captured at 0x80000000 (size 4096000 bytes)
+TUFF-BOOT: Kernel image loaded at 0x1e1be000 (size 753664 bytes)
+TUFF-BOOT: Attempting to exit UEFI Boot Services...
+TUFF-BOOT: Successfully exited UEFI Boot Services.
+TUFF-BOOT: Final memory map captured (130 descriptors copied to static buffer)
+TUFF-KERNEL: Entering canonical kernel runtime...
+TUFF-STORAGE: SSDGD_INITIALIZED ram_capacity=65536
+TUFF-KERNEL [SEC-01]: Secret FD boundary sealed for CVE-2026-46333 / ssh-keysign-pwn class.
+TUFF-KERNEL [SEC-01]: ptrace=absent, pidfd_getfd=absent, procfs_fd_alias=absent, cross_process_fd_dup=absent
+TUFF-MEM [FRAME-ALLOC]: Initialization successful.
+=> Bootstrap capacity frames: 119528
+=> Extended capacity frames: 0
+=> Total active frames: 119528
+TUFF-COMMANDER [PAG-OPT]: Initializing dynamic sparse Paging (NXE bit enabled)...
+=> Paging: CR3 switched to dynamic sparse Identity map.
+=> Allocated frames after paging: 17
+=> Free active frames after paging: 119511
+=> Extended activation successful: 0 frames added
+=> Total active frames after activation: 119528
+=> Free active frames after activation: 119511
+TUFF-MEM [HEAP]: Heap initialized at 0x1780000 (size: 33554432 bytes, 32 MiB)
+TUFF-R07: RECOVERY_WITNESS_BEGIN
+TUFF-STORAGE [VIRTIO]: BAR=0x6000 HOST-FEATURES=0x79006e54 GUEST-FEATURES=0x200
+TUFF-STORAGE [VIRTIO]: queue_size=1024 queue_phys=0x12000 bytes=32768 avail=0x4000 used=0x5000
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=0 avail_before=0 used_before=0
+TUFF-STORAGE [VIRTIO]: complete avail=1 used=1 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=8 avail_before=1 used_before=1
+TUFF-STORAGE [VIRTIO]: complete avail=2 used=2 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=16 avail_before=2 used_before=2
+TUFF-STORAGE [VIRTIO]: complete avail=3 used=3 status=0 device_status=7
+TUFF-R07: R07_FRONTIER_ROLLBACK_DETECTED witness_highwater=2 data_frontier=1
+TUFF-R07: R07_READ_ONLY
+TUFF-R07: R07_NEW_DATAID_ISSUED=0
+=> Allocated frames after heap: 8209
+=> Free active frames after heap: 111319
+TUFF-STORAGE: Starting P3-P5 RECOVER probe...

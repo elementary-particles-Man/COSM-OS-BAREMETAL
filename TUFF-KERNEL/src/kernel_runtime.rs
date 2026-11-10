@@ -20,6 +20,8 @@ use tuff_kernel::boot::boot_info::BootInfo;
     feature = "storage-qemu-ssdg-probe",
     feature = "storage-qemu-r07-frontier-witness",
     feature = "storage-qemu-r07-recover-witness",
+    feature = "storage-qemu-r07-parent-checkpoint",
+    feature = "storage-qemu-r07-advance-frontier",
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-p3-p5-sjn-human-probe",
@@ -52,7 +54,9 @@ use tuff_kernel::storage::commit_evidence::CommitEvidence;
 use tuff_kernel::storage::fmc_format::FmcControlSnapshot;
 #[cfg(any(
     feature = "storage-qemu-r07-frontier-witness",
-    feature = "storage-qemu-r07-recover-witness"
+    feature = "storage-qemu-r07-recover-witness",
+    feature = "storage-qemu-r07-parent-checkpoint",
+    feature = "storage-qemu-r07-advance-frontier"
 ))]
 use tuff_kernel::storage::frontier_witness::{DurableFrontierWitness, WitnessRecord};
 #[cfg(any(
@@ -64,7 +68,9 @@ use tuff_kernel::storage::genesis::GenesisRecord;
 #[cfg(any(
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
-    feature = "storage-qemu-p3-p5-human-commit-probe"
+    feature = "storage-qemu-p3-p5-human-commit-probe",
+    feature = "storage-qemu-r07-parent-checkpoint",
+    feature = "storage-qemu-r07-advance-frontier"
 ))]
 use tuff_kernel::storage::genesis_identity::{DataId, FsUuid, ObjectIdentity};
 #[cfg(any(
@@ -132,7 +138,9 @@ use tuff_kernel::storage::tod::{FmcLocator, TodDirectory};
     feature = "storage-qemu-p3-p5-human-commit-probe",
     feature = "storage-qemu-r07-frontier-witness",
     feature = "storage-qemu-r07-recover-witness",
-    feature = "storage-qemu-ssdg-probe"
+    feature = "storage-qemu-ssdg-probe",
+    feature = "storage-qemu-r07-parent-checkpoint",
+    feature = "storage-qemu-r07-advance-frontier"
 ))]
 use tuff_kernel::storage::virtio_blk_pci::VirtioBlkPci;
 
@@ -283,6 +291,40 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             );
             serial_println!("TUFF-R07: R07_READ_ONLY");
             serial_println!("TUFF-R07: R07_NEW_DATAID_ISSUED=0");
+        }
+    }
+
+    #[cfg(any(
+        feature = "storage-qemu-r07-parent-checkpoint",
+        feature = "storage-qemu-r07-advance-frontier"
+    ))]
+    unsafe {
+        let locations = match pcie::find_legacy_virtio_blocks_4() {
+            Ok(value) => value,
+            Err(reason) => fatal_halt(reason),
+        };
+        let witness_device = match VirtioBlkPci::probe_at(locations[3].0, locations[3].1) {
+            Ok(device) => device,
+            Err(reason) => fatal_halt(reason),
+        };
+        let fs_uuid = FsUuid([0x50, 0x33, 0x50, 0x35, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+        let mut witness = DurableFrontierWitness::new(witness_device);
+        #[cfg(feature = "storage-qemu-r07-parent-checkpoint")]
+        {
+            if witness.initialize(fs_uuid, 1).is_err() {
+                fatal_halt("R07 parent witness failed");
+            }
+            serial_println!("TUFF-R07: PARENT_CHECKPOINT_WITNESS highwater=1");
+        }
+        #[cfg(feature = "storage-qemu-r07-advance-frontier")]
+        {
+            if witness.load_latest(fs_uuid).is_err() {
+                fatal_halt("R07 advance witness load failed");
+            }
+            if witness.issue_next(fs_uuid).is_err() {
+                fatal_halt("R07 advance witness failed");
+            }
+            serial_println!("TUFF-R07: ADVANCE_FRONTIER_WITNESS highwater=2");
         }
     }
 

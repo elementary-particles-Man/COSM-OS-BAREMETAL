@@ -1,0 +1,1 @@
+{"case":"R07_TWO_STAGE","parent_writer_pid":714330,"advance_writer_pid":714365,"healthy_recovery_pid":714424,"rollback_recovery_pid":714469,"witness_highwater":2,"healthy_recovery":false,"rollback_detected":true,"read_only":true,"result":"NOT_VERIFIED"}
