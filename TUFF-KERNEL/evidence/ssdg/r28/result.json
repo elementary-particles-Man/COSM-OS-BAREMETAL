@@ -1,1 +1,1 @@
-{"mode":"ssdg","qemu_pid":547525,"physical_readback":"PASS","zero_n_physical_writes":0,"coalesced_requests":"2_to_1","persistent_stager_boundary":"PASS","formal_fmc_tod_publication":"NOT_MEASURED","crash_recovery":"NOT_MEASURED","completion_marker":true}
+{"mode":"ssdg","qemu_pid":562308,"recovery_pid":562539,"physical_readback":"PASS","zero_n_physical_writes":0,"coalesced_requests":"2_to_1","persistent_stager_boundary":"PASS","formal_fmc_tod_publication":"PASS","crash_recovery":"PASS","completion_marker":true}

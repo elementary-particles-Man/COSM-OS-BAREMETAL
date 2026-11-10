@@ -105,8 +105,10 @@ elif [[ "$STORAGE_PROBE" == "ssdg" ]]; then
         QEMU_STORAGE+=(-drive "id=storagessdg${index},if=none,format=raw,file=$image" -device "virtio-blk-pci,drive=storagessdg${index},disable-legacy=off")
     done
 elif [[ "$STORAGE_PROBE" == "p3-p5" || "$STORAGE_PROBE" == "p3-p5-recover" || "$STORAGE_PROBE" == "p3-p5-reader" ]]; then
+    media_prefix="storage-qemu-p3-p5"
+    [[ "${SSDG_RECOVERY:-0}" == "1" ]] && media_prefix="storage-qemu-ssdg"
     for index in 0 1 2; do
-        image="$MEDIA_DIR/storage-qemu-p3-p5-${index}.raw"
+        image="$MEDIA_DIR/${media_prefix}-${index}.raw"
         if [[ ! -f "$image" && ( "$STORAGE_PROBE" == "p3-p5-recover" || "$STORAGE_PROBE" == "p3-p5-reader" ) ]]; then
             echo "Missing P3-P5 recovery image: $image" >&2
             exit 1

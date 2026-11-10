@@ -1,3 +1,5 @@
 storage-qemu-ssdg-*.raw
 qemu.pid
 qemu.status
+recovery.status
+recovery-serial.log

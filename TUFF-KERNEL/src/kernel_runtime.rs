@@ -102,7 +102,7 @@ use tuff_kernel::storage::replica_3n::Replica3nLocation;
 ))]
 use tuff_kernel::storage::replica_3n::Replica3nRequest;
 #[cfg(feature = "storage-qemu-ssdg-probe")]
-use tuff_kernel::storage::ssdg::{CoalescibleWrite, SsdgSubsystem};
+use tuff_kernel::storage::ssdg::{CoalescibleWrite, SsdgSubsystem, StagedWrite};
 #[cfg(any(
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe"
@@ -247,6 +247,26 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                 barrier_after: true,
             },
         ];
+        for write in &writes {
+            if ssdg
+                .stager
+                .stage(StagedWrite {
+                    request_id: write.request_id,
+                    transaction_id: write.transaction_id,
+                    security_domain: write.security_domain,
+                    lba: write.lba,
+                    payload: write.payload.clone(),
+                    completed: false,
+                })
+                .is_err()
+            {
+                fatal_halt("SSDGd persistent staging failed");
+            }
+        }
+        serial_println!(
+            "TUFF-SSDGd: PERSISTENT_STAGER pending={}",
+            ssdg.stager.pending()
+        );
         let merged = match ssdg.coalesce_persistent(&writes) {
             Ok(value) => value,
             Err(_) => fatal_halt("SSDGd coalesce failed"),
@@ -276,11 +296,19 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                 fatal_halt("SSDGd physical write failed");
             }
         }
-        serial_println!("TUFF-SSDGd: PERSISTENT_STAGER_ACK_BOUNDARY verified");
+        for write in &writes {
+            if ssdg.stager.mark_complete(write.request_id).is_err() {
+                fatal_halt("SSDGd persistent completion failed");
+            }
+        }
+        serial_println!(
+            "TUFF-SSDGd: PERSISTENT_STAGER_ACK_BOUNDARY pending={}",
+            ssdg.stager.pending()
+        );
         serial_println!("TUFF-SSDGd: PHYSICAL_3N_WRITE_READBACK PASS");
         serial_println!("TUFF-SSDGd: FMC_TOD_PUBLICATION delegated_to_existing_P3P5");
         serial_println!("TUFF-SSDGd: CRASH_RECOVERY delegated_to_existing_recovery");
-        serial_println!("TUFF-SSDGd: PHYSICAL_PROBE_COMPLETE");
+        serial_println!("TUFF-SSDGd: PHYSICAL_PROBE_READY");
     }
     serial_println!(
         "=> Allocated frames after heap: {}",
@@ -425,6 +453,9 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             Err(reason) => serial_println!("TUFF-STORAGE: P3_P5 Failed {}", reason),
         }
     }
+
+    #[cfg(feature = "storage-qemu-ssdg-probe")]
+    serial_println!("TUFF-SSDGd: PHYSICAL_PROBE_COMPLETE");
 
     #[cfg(feature = "storage-qemu-3n-verify-probe")]
     unsafe {

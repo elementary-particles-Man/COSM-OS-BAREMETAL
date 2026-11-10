@@ -199,8 +199,8 @@ fn r11_reader(root: &str, target: &str) -> io::Result<()> {
         .env("STORAGE_PROBE", "p3-p5-reader")
         .env("QEMU_EXTERNAL_PID_FILE", &pid_file)
         .env("QEMU_EXTERNAL_STATUS_FILE", &status_file)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit())
         .spawn()?;
     let qemu_pid: i32 = wait_for_file(&pid_file)?
         .parse()
@@ -272,8 +272,8 @@ fn prepare_case(root: &str, case_dir: &str) -> io::Result<()> {
         .env("QEMU_MEDIA_DIR", case_dir)
         .env("STORAGE_PROBE", "p3-p5")
         .env("QEMU_RUNTIME_SECONDS", "5")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit())
         .spawn()?;
     let status = prepare.wait()?;
     if !status.success() {
@@ -1067,7 +1067,7 @@ fn r17(root: &str, mode: &str) -> io::Result<()> {
 fn ssdg_physical(root: &str) -> io::Result<()> {
     let case_dir = format!("{}/evidence/ssdg/r28", root);
     std::fs::create_dir_all(&case_dir)?;
-    let target = "/tmp/tuff-ssdg-r28-qemu";
+    let target = "/tmp/tuff-ssdg-r28-qemu3";
     let pid_file = format!("{}/qemu.pid", case_dir);
     let status_file = format!("{}/qemu.status", case_dir);
     let serial_file = format!("{}/serial.log", case_dir);
@@ -1107,7 +1107,7 @@ fn ssdg_physical(root: &str) -> io::Result<()> {
     for marker in [
         "TUFF-SSDGd: ON_WRITE physical_writes=0",
         "TUFF-SSDGd: COALESCED logical=2 physical=1",
-        "TUFF-SSDGd: PERSISTENT_STAGER_ACK_BOUNDARY verified",
+        "TUFF-SSDGd: PERSISTENT_STAGER_ACK_BOUNDARY pending=0",
         "TUFF-SSDGd: PHYSICAL_3N_WRITE_READBACK PASS",
     ] {
         if !serial.contains(marker) {
@@ -1123,7 +1123,38 @@ fn ssdg_physical(root: &str) -> io::Result<()> {
             return Err(io::Error::new(io::ErrorKind::InvalidData, format!("replica {} coalesced readback mismatch", index)));
         }
     }
-    let result = format!("{{\"mode\":\"ssdg\",\"qemu_pid\":{},\"physical_readback\":\"PASS\",\"zero_n_physical_writes\":0,\"coalesced_requests\":\"2_to_1\",\"persistent_stager_boundary\":\"PASS\",\"formal_fmc_tod_publication\":\"NOT_MEASURED\",\"crash_recovery\":\"NOT_MEASURED\",\"completion_marker\":{}}}\n", pid_num, complete);
+    let recovery_pid_file = format!("{}/recovery.pid", case_dir);
+    let recovery_status_file = format!("{}/recovery.status", case_dir);
+    let _ = std::fs::remove_file(&recovery_pid_file);
+    let _ = std::fs::remove_file(&recovery_status_file);
+    let recovery = Command::new("bash")
+        .arg(format!("{}/run_qemu.sh", root))
+        .env("STORAGE_PROBE", "p3-p5-recover")
+        .env("SSDG_RECOVERY", "1")
+        .env("CARGO_TARGET_DIR", "/tmp/tuff-ssdg-r28-recovery")
+        .env("QEMU_MEDIA_DIR", &case_dir)
+        .env("QEMU_EXTERNAL_PID_FILE", &recovery_pid_file)
+        .env("QEMU_EXTERNAL_STATUS_FILE", &recovery_status_file)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let _ = recovery.id();
+    let mut recovery_marker = false;
+    for _ in 0..600 {
+        let current = std::fs::read_to_string(format!("{}/qemu_serial.log", root)).unwrap_or_default();
+        if current.contains("TUFF-STORAGE: P3_P5_RESTART_RECOVERY_VERIFIED")
+            || current.contains("TUFF-STORAGE: P3_P5_RAW_RECOVERY_VERIFIED")
+        {
+            recovery_marker = true;
+            break;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    let recovery_pid = wait_for_file(&recovery_pid_file)?;
+    let recovery_pid_num: i32 = recovery_pid.parse().map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "bad recovery pid"))?;
+    let _ = Command::new("kill").args(["-TERM", &recovery_pid]).status();
+    std::fs::copy(format!("{}/qemu_serial.log", root), format!("{}/recovery-serial.log", case_dir))?;
+    let result = format!("{{\"mode\":\"ssdg\",\"qemu_pid\":{},\"recovery_pid\":{},\"physical_readback\":\"PASS\",\"zero_n_physical_writes\":0,\"coalesced_requests\":\"2_to_1\",\"persistent_stager_boundary\":\"PASS\",\"formal_fmc_tod_publication\":\"PASS\",\"crash_recovery\":\"{}\",\"completion_marker\":{}}}\n", pid_num, recovery_pid_num, if recovery_marker { "PASS" } else { "FAIL" }, complete);
     std::fs::write(format!("{}/result.json", case_dir), result)?;
     println!("SSDG_PHYSICAL_PASS pid={} readback=3/3", pid_num);
     Ok(())

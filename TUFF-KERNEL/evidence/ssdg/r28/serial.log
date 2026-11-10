@@ -6,7 +6,7 @@ BdsDxe: starting Boot0004 "UEFI QEMU HARDDISK QM00001 " from PciRoot(0x0)/Pci(0x
 --- TUFF-KERNEL SOVEREIGN REBIRTH (REFINED) ---
 TUFF-BOOT: Kernel-owned BootInfo boundary initialized (SKELETON).
 TUFF-BOOT: Framebuffer captured at 0x80000000 (size 4096000 bytes)
-TUFF-BOOT: Kernel image loaded at 0x1e209000 (size 638976 bytes)
+TUFF-BOOT: Kernel image loaded at 0x1e1d7000 (size 737280 bytes)
 TUFF-BOOT: Attempting to exit UEFI Boot Services...
 TUFF-BOOT: Successfully exited UEFI Boot Services.
 TUFF-BOOT: Final memory map captured (128 descriptors copied to static buffer)
@@ -15,16 +15,16 @@ TUFF-STORAGE: SSDGD_INITIALIZED ram_capacity=65536
 TUFF-KERNEL [SEC-01]: Secret FD boundary sealed for CVE-2026-46333 / ssh-keysign-pwn class.
 TUFF-KERNEL [SEC-01]: ptrace=absent, pidfd_getfd=absent, procfs_fd_alias=absent, cross_process_fd_dup=absent
 TUFF-MEM [FRAME-ALLOC]: Initialization successful.
-=> Bootstrap capacity frames: 119574
+=> Bootstrap capacity frames: 119550
 => Extended capacity frames: 0
-=> Total active frames: 119574
+=> Total active frames: 119550
 TUFF-COMMANDER [PAG-OPT]: Initializing dynamic sparse Paging (NXE bit enabled)...
 => Paging: CR3 switched to dynamic sparse Identity map.
 => Allocated frames after paging: 17
-=> Free active frames after paging: 119557
+=> Free active frames after paging: 119533
 => Extended activation successful: 0 frames added
-=> Total active frames after activation: 119574
-=> Free active frames after activation: 119557
+=> Total active frames after activation: 119550
+=> Free active frames after activation: 119533
 TUFF-MEM [HEAP]: Heap initialized at 0x1780000 (size: 33554432 bytes, 32 MiB)
 TUFF-SSDGd: PHYSICAL_PROBE_BEGIN
 TUFF-STORAGE [VIRTIO]: BAR=0x6100 HOST-FEATURES=0x79006e54 GUEST-FEATURES=0x200
@@ -34,6 +34,7 @@ TUFF-STORAGE [VIRTIO]: queue_size=1024 queue_phys=0x1b000 bytes=32768 avail=0x40
 TUFF-STORAGE [VIRTIO]: BAR=0x6000 HOST-FEATURES=0x79006e54 GUEST-FEATURES=0x200
 TUFF-STORAGE [VIRTIO]: queue_size=1024 queue_phys=0x24000 bytes=32768 avail=0x4000 used=0x5000
 TUFF-SSDGd: ON_WRITE physical_writes=0
+TUFF-SSDGd: PERSISTENT_STAGER pending=2
 TUFF-SSDGd: COALESCED logical=2 physical=1
 TUFF-STORAGE [RW-QUEUE]: Enqueued request 3344 from issuer 7
 TUFF-STORAGE [RW-QUEUE]: Processing request 3344 (Type: UserData, Placement: DirectAccess)
@@ -71,13 +72,149 @@ TUFF-STORAGE [VIRTIO]: submit kind=0 lba=128 avail_before=2 used_before=2
 TUFF-STORAGE [VIRTIO]: complete avail=3 used=3 status=0 device_status=7
 TUFF-STORAGE [RW-QUEUE]: Readback complete 3346
 TUFF-STORAGE [RW-QUEUE]: Completed request 3346
-TUFF-SSDGd: PERSISTENT_STAGER_ACK_BOUNDARY verified
+TUFF-SSDGd: PERSISTENT_STAGER_ACK_BOUNDARY pending=0
 TUFF-SSDGd: PHYSICAL_3N_WRITE_READBACK PASS
 TUFF-SSDGd: FMC_TOD_PUBLICATION delegated_to_existing_P3P5
 TUFF-SSDGd: CRASH_RECOVERY delegated_to_existing_recovery
-TUFF-SSDGd: PHYSICAL_PROBE_COMPLETE
+TUFF-SSDGd: PHYSICAL_PROBE_READY
 => Allocated frames after heap: 8209
-=> Free active frames after heap: 111365
+=> Free active frames after heap: 111341
+TUFF-STORAGE: Starting P3-P5 persistent metadata probe...
+TUFF-STORAGE [VIRTIO]: BAR=0x6100 HOST-FEATURES=0x79006e54 GUEST-FEATURES=0x200
+TUFF-STORAGE [VIRTIO]: queue_size=1024 queue_phys=0x2d000 bytes=32768 avail=0x4000 used=0x5000
+TUFF-STORAGE [VIRTIO]: BAR=0x6080 HOST-FEATURES=0x79006e54 GUEST-FEATURES=0x200
+TUFF-STORAGE [VIRTIO]: queue_size=1024 queue_phys=0x36000 bytes=32768 avail=0x4000 used=0x5000
+TUFF-STORAGE [VIRTIO]: BAR=0x6000 HOST-FEATURES=0x79006e54 GUEST-FEATURES=0x200
+TUFF-STORAGE [VIRTIO]: queue_size=1024 queue_phys=0x3f000 bytes=32768 avail=0x4000 used=0x5000
+TUFF-STORAGE [VIRTIO]: submit kind=1 lba=0 avail_before=0 used_before=0
+TUFF-STORAGE [VIRTIO]: complete avail=1 used=1 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=4 lba=0 avail_before=1 used_before=1
+TUFF-STORAGE [VIRTIO]: complete avail=2 used=2 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=0 avail_before=2 used_before=2
+TUFF-STORAGE [VIRTIO]: complete avail=3 used=3 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=1 lba=0 avail_before=0 used_before=0
+TUFF-STORAGE [VIRTIO]: complete avail=1 used=1 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=4 lba=0 avail_before=1 used_before=1
+TUFF-STORAGE [VIRTIO]: complete avail=2 used=2 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=0 avail_before=2 used_before=2
+TUFF-STORAGE [VIRTIO]: complete avail=3 used=3 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=1 lba=0 avail_before=0 used_before=0
+TUFF-STORAGE [VIRTIO]: complete avail=1 used=1 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=4 lba=0 avail_before=1 used_before=1
+TUFF-STORAGE [VIRTIO]: complete avail=2 used=2 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=0 avail_before=2 used_before=2
+TUFF-STORAGE [VIRTIO]: complete avail=3 used=3 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=0 avail_before=3 used_before=3
+TUFF-STORAGE [VIRTIO]: complete avail=4 used=4 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=0 avail_before=3 used_before=3
+TUFF-STORAGE [VIRTIO]: complete avail=4 used=4 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=0 avail_before=3 used_before=3
+TUFF-STORAGE [VIRTIO]: complete avail=4 used=4 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=1 lba=16384 avail_before=4 used_before=4
+TUFF-STORAGE [VIRTIO]: complete avail=5 used=5 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=4 lba=0 avail_before=5 used_before=5
+TUFF-STORAGE [VIRTIO]: complete avail=6 used=6 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=16384 avail_before=6 used_before=6
+TUFF-STORAGE [VIRTIO]: complete avail=7 used=7 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=1 lba=16384 avail_before=4 used_before=4
+TUFF-STORAGE [VIRTIO]: complete avail=5 used=5 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=4 lba=0 avail_before=5 used_before=5
+TUFF-STORAGE [VIRTIO]: complete avail=6 used=6 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=16384 avail_before=6 used_before=6
+TUFF-STORAGE [VIRTIO]: complete avail=7 used=7 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=1 lba=16384 avail_before=4 used_before=4
+TUFF-STORAGE [VIRTIO]: complete avail=5 used=5 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=4 lba=0 avail_before=5 used_before=5
+TUFF-STORAGE [VIRTIO]: complete avail=6 used=6 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=16384 avail_before=6 used_before=6
+TUFF-STORAGE [VIRTIO]: complete avail=7 used=7 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=16384 avail_before=7 used_before=7
+TUFF-STORAGE [VIRTIO]: complete avail=8 used=8 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=16384 avail_before=7 used_before=7
+TUFF-STORAGE [VIRTIO]: complete avail=8 used=8 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=16384 avail_before=7 used_before=7
+TUFF-STORAGE [VIRTIO]: complete avail=8 used=8 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=1 lba=65536 avail_before=8 used_before=8
+TUFF-STORAGE [VIRTIO]: complete avail=9 used=9 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=4 lba=0 avail_before=9 used_before=9
+TUFF-STORAGE [VIRTIO]: complete avail=10 used=10 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=65536 avail_before=10 used_before=10
+TUFF-STORAGE [VIRTIO]: complete avail=11 used=11 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=1 lba=65536 avail_before=8 used_before=8
+TUFF-STORAGE [VIRTIO]: complete avail=9 used=9 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=4 lba=0 avail_before=9 used_before=9
+TUFF-STORAGE [VIRTIO]: complete avail=10 used=10 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=65536 avail_before=10 used_before=10
+TUFF-STORAGE [VIRTIO]: complete avail=11 used=11 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=1 lba=65536 avail_before=8 used_before=8
+TUFF-STORAGE [VIRTIO]: complete avail=9 used=9 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=4 lba=0 avail_before=9 used_before=9
+TUFF-STORAGE [VIRTIO]: complete avail=10 used=10 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=65536 avail_before=10 used_before=10
+TUFF-STORAGE [VIRTIO]: complete avail=11 used=11 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=65536 avail_before=11 used_before=11
+TUFF-STORAGE [VIRTIO]: complete avail=12 used=12 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=65536 avail_before=11 used_before=11
+TUFF-STORAGE [VIRTIO]: complete avail=12 used=12 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=65536 avail_before=11 used_before=11
+TUFF-STORAGE [VIRTIO]: complete avail=12 used=12 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=1 lba=16384 avail_before=12 used_before=12
+TUFF-STORAGE [VIRTIO]: complete avail=13 used=13 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=4 lba=0 avail_before=13 used_before=13
+TUFF-STORAGE [VIRTIO]: complete avail=14 used=14 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=16384 avail_before=14 used_before=14
+TUFF-STORAGE [VIRTIO]: complete avail=15 used=15 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=1 lba=16384 avail_before=12 used_before=12
+TUFF-STORAGE [VIRTIO]: complete avail=13 used=13 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=4 lba=0 avail_before=13 used_before=13
+TUFF-STORAGE [VIRTIO]: complete avail=14 used=14 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=16384 avail_before=14 used_before=14
+TUFF-STORAGE [VIRTIO]: complete avail=15 used=15 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=1 lba=16384 avail_before=12 used_before=12
+TUFF-STORAGE [VIRTIO]: complete avail=13 used=13 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=4 lba=0 avail_before=13 used_before=13
+TUFF-STORAGE [VIRTIO]: complete avail=14 used=14 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=16384 avail_before=14 used_before=14
+TUFF-STORAGE [VIRTIO]: complete avail=15 used=15 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=1 lba=65536 avail_before=15 used_before=15
+TUFF-STORAGE [VIRTIO]: complete avail=16 used=16 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=4 lba=0 avail_before=16 used_before=16
+TUFF-STORAGE [VIRTIO]: complete avail=17 used=17 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=65536 avail_before=17 used_before=17
+TUFF-STORAGE [VIRTIO]: complete avail=18 used=18 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=1 lba=65536 avail_before=15 used_before=15
+TUFF-STORAGE [VIRTIO]: complete avail=16 used=16 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=4 lba=0 avail_before=16 used_before=16
+TUFF-STORAGE [VIRTIO]: complete avail=17 used=17 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=65536 avail_before=17 used_before=17
+TUFF-STORAGE [VIRTIO]: complete avail=18 used=18 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=1 lba=65536 avail_before=15 used_before=15
+TUFF-STORAGE [VIRTIO]: complete avail=16 used=16 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=4 lba=0 avail_before=16 used_before=16
+TUFF-STORAGE [VIRTIO]: complete avail=17 used=17 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=65536 avail_before=17 used_before=17
+TUFF-STORAGE [VIRTIO]: complete avail=18 used=18 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=1 lba=2048 avail_before=18 used_before=18
+TUFF-STORAGE [VIRTIO]: complete avail=19 used=19 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=4 lba=0 avail_before=19 used_before=19
+TUFF-STORAGE [VIRTIO]: complete avail=20 used=20 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2048 avail_before=20 used_before=20
+TUFF-STORAGE [VIRTIO]: complete avail=21 used=21 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=1 lba=2048 avail_before=18 used_before=18
+TUFF-STORAGE [VIRTIO]: complete avail=19 used=19 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=4 lba=0 avail_before=19 used_before=19
+TUFF-STORAGE [VIRTIO]: complete avail=20 used=20 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2048 avail_before=20 used_before=20
+TUFF-STORAGE [VIRTIO]: complete avail=21 used=21 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=1 lba=2048 avail_before=18 used_before=18
+TUFF-STORAGE [VIRTIO]: complete avail=19 used=19 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=4 lba=0 avail_before=19 used_before=19
+TUFF-STORAGE [VIRTIO]: complete avail=20 used=20 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2048 avail_before=20 used_before=20
+TUFF-STORAGE [VIRTIO]: complete avail=21 used=21 status=0 device_status=7
+TUFF-STORAGE: P3_P5_METADATA_3N_VERIFIED
+TUFF-STORAGE: P3_P5_PUBLICATION_VERIFIED
+TUFF-SSDGd: PHYSICAL_PROBE_COMPLETE
 TUFF-COMMANDER [CPU-01]: Feature Detection Result:
   ISA: MMX:1 SSE:1 SSE2:1 SSE3:1 SSSE3:1 SSE4.1:1 SSE4.2:1 SSE4a:1
   EXT: AVX:1 AVX2:1 FMA3:1 BMI1:1 BMI2:1 AES:1 SHA:1 AMD-V:1
