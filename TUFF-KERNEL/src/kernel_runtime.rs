@@ -361,6 +361,15 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         } else {
             DataId(3)
         };
+        #[cfg(feature = "storage-qemu-r07-f01")]
+        {
+            serial_println!(
+                "TUFF-R07: F01_CUTPOINT_ARMED witness_highwater=2 frontier_replicas_advanced=0"
+            );
+            loop {
+                unsafe { asm!("cli; hlt") }
+            }
+        }
         if frontier.persist_record(next).is_err() {
             fatal_halt("R07 frontier persist failed");
         }

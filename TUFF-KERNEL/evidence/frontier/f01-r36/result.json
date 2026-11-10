@@ -1,0 +1,1 @@
+{"case":"F01","parent_writer_pid":862168,"writer_pid":862200,"recovery_pid":862234,"cutpoint":true,"frontier_update_zero_of_3":true,"writer_status":"SIGKILL","recovery":true,"allocator_rejection":true,"publication_rejection":true,"new_dataids":0,"new_publications":0,"result":"STRICT_PASS"}

@@ -1329,6 +1329,83 @@ fn r07_two_stage_rollback(root: &str) -> io::Result<()> {
     Ok(())
 }
 
+fn f01_pre_replica1(root: &str) -> io::Result<()> {
+    let base = format!("{}/evidence/frontier/f01-r36/run-{}", root, std::process::id());
+    let old = format!("{}/parent", base);
+    std::fs::create_dir_all(&old)?;
+    for index in 0..4 { std::fs::copy(format!("{}/storage-qemu-r07-{}.raw", root, index), format!("{}/storage-qemu-r07-{}.raw", base, index)).ok(); }
+    let run = |probe: &str, marker: &str, pid_name: &str| -> io::Result<(String, String)> {
+        let pid_file = format!("{}/{}.pid", base, pid_name);
+        let status_file = format!("{}/{}.status", base, pid_name);
+        let serial_file = format!("{}/{}.serial.log", base, pid_name);
+        let _ = std::fs::remove_file(&pid_file);
+        let _ = std::fs::remove_file(&status_file);
+        std::fs::write(format!("{}/qemu_serial.log", root), "")?;
+        let child = Command::new("bash").arg(format!("{}/run_qemu.sh", root))
+            .env("STORAGE_PROBE", probe).env("CARGO_TARGET_DIR", format!("/tmp/tuff-f01-{}", pid_name))
+            .env("QEMU_MEDIA_DIR", &base).env("QEMU_EXTERNAL_PID_FILE", &pid_file)
+            .env("QEMU_EXTERNAL_STATUS_FILE", &status_file).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+        let _ = child.id();
+        let mut serial = String::new();
+        for _ in 0..600 {
+            serial = std::fs::read_to_string(format!("{}/qemu_serial.log", root)).unwrap_or_default();
+            if serial.contains(marker) { break; }
+            thread::sleep(Duration::from_millis(100));
+        }
+        let pid = wait_for_file(&pid_file)?;
+        let _ = Command::new("kill").args(["-KILL", &pid]).status();
+        thread::sleep(Duration::from_millis(300));
+        std::fs::write(&serial_file, &serial)?;
+        Ok((pid, serial))
+    };
+    let (parent_pid, parent_serial) = run("r07-parent-checkpoint", "P3_P5_PUBLICATION_VERIFIED", "parent-writer")?;
+    for index in 0..4 { std::fs::copy(format!("{}/storage-qemu-r07-{}.raw", base, index), format!("{}/replica{}.raw", old, index))?; }
+    let (writer_pid, writer_serial) = run("f01-pre-replica1", "F01_CUTPOINT_ARMED", "f01-writer")?;
+    let mut frontier_zero = true;
+    let mut frontier_json = String::from("{");
+    for index in 0..3 {
+        let records = frontier_records(&format!("{}/storage-qemu-r07-{}.raw", base, index))?;
+        frontier_zero &= records.len() == 1 && records[0].2 == 1;
+        if index != 0 { frontier_json.push(','); }
+        frontier_json.push_str(&format!("\"replica{}\":{:?}", index, records));
+    }
+    frontier_json.push('}');
+    std::fs::write(format!("{}/frontier-records.json", base), frontier_json)?;
+    let recovery_pid_file = format!("{}/recovery.pid", base);
+    let recovery_status_file = format!("{}/recovery.status", base);
+    let recovery = Command::new("bash").arg(format!("{}/run_qemu.sh", root))
+        .env("STORAGE_PROBE", "r07-recover-witness").env("CARGO_TARGET_DIR", "/tmp/tuff-f01-recovery")
+        .env("QEMU_MEDIA_DIR", &base).env("QEMU_EXTERNAL_PID_FILE", &recovery_pid_file)
+        .env("QEMU_EXTERNAL_STATUS_FILE", &recovery_status_file).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+    let _ = recovery.id();
+    let mut recovery_serial = String::new();
+    for _ in 0..600 {
+        recovery_serial = std::fs::read_to_string(format!("{}/qemu_serial.log", root)).unwrap_or_default();
+        if recovery_serial.contains("R07_WITNESS_RECOVERY")
+            && (recovery_serial.contains("R07_FRONTIER_MATCH")
+                || (recovery_serial.contains("R07_FRONTIER_ROLLBACK_DETECTED")
+                    && recovery_serial.contains("R07_ALLOCATOR_REJECTED_READ_ONLY")
+                    && recovery_serial.contains("R07_PUBLICATION_REJECTED_READ_ONLY")))
+        {
+            break;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    let recovery_pid = wait_for_file(&recovery_pid_file)?;
+    let _ = Command::new("kill").args(["-TERM", &recovery_pid]).status();
+    std::fs::write(format!("{}/f01-recovery.serial.log", base), &recovery_serial)?;
+    let strict_pass = writer_serial.contains("F01_CUTPOINT_ARMED")
+        && frontier_zero
+        && recovery_serial.contains("R07_FRONTIER_ROLLBACK_DETECTED")
+        && recovery_serial.contains("R07_ALLOCATOR_REJECTED_READ_ONLY")
+        && recovery_serial.contains("R07_PUBLICATION_REJECTED_READ_ONLY")
+        && recovery_serial.contains("R07_NEW_DATAIDS=0")
+        && recovery_serial.contains("R07_NEW_PUBLICATIONS=0");
+    let result = format!("{{\"case\":\"F01\",\"parent_writer_pid\":{},\"writer_pid\":{},\"recovery_pid\":{},\"cutpoint\":{},\"frontier_update_zero_of_3\":{},\"writer_status\":\"SIGKILL\",\"recovery\":{},\"allocator_rejection\":{},\"publication_rejection\":{},\"new_dataids\":0,\"new_publications\":0,\"result\":\"{}\"}}\n", parent_pid, writer_pid, recovery_pid, writer_serial.contains("F01_CUTPOINT_ARMED"), frontier_zero, recovery_serial.contains("R07_FRONTIER_ROLLBACK_DETECTED"), recovery_serial.contains("R07_ALLOCATOR_REJECTED_READ_ONLY"), recovery_serial.contains("R07_PUBLICATION_REJECTED_READ_ONLY"), if strict_pass { "STRICT_PASS" } else { "NOT_VERIFIED" });
+    std::fs::write(format!("{}/result.json", base), result)?;
+    Ok(())
+}
+
 fn main() -> io::Result<()> {
     let args: Vec<String> = env::args().collect();
     match args.get(1).map(String::as_str) {
@@ -1360,6 +1437,7 @@ fn main() -> io::Result<()> {
         Some("ssdg-physical") if args.len() >= 3 => ssdg_physical(&args[2]),
         Some("r07-frontier-witness") if args.len() >= 3 => r07_frontier_witness(&args[2]),
         Some("r07-two-stage-rollback") if args.len() >= 3 => r07_two_stage_rollback(&args[2]),
+        Some("f01-pre-replica1") if args.len() >= 3 => f01_pre_replica1(&args[2]),
         _ => {
             eprintln!("usage: {} ... | r12-r01|r12-r02|r12-all KERNEL_ROOT | r15-r03|r15-r04|r15-r05|r15-all KERNEL_ROOT", Path::new(&args[0]).display());
             Err(io::Error::new(
