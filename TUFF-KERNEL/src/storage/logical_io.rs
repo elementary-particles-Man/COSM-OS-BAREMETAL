@@ -4,6 +4,7 @@ use crate::security::s::{
 };
 use crate::storage::folder_policy::{FolderMutationPolicy, PolicyTransformError};
 use crate::storage::physical_rw_queue::{PhysicalRwQueue, PhysicalRwRequest};
+use crate::storage::ssdg::{SsdgSubsystem, StagedWrite};
 use alloc::vec::Vec;
 
 pub struct LogicalIoSecurityContext<'a> {
@@ -118,6 +119,31 @@ impl LogicalIoBoundary {
         queue: &mut PhysicalRwQueue,
     ) -> LogicalOutcome<Result<(), &'static str>> {
         Self::authorize_same(ctx, resource_secid, OperationClass::Write, || {
+            queue.enqueue(request)
+        })
+    }
+
+    pub fn stage_and_enqueue_persistent(
+        ctx: &LogicalIoSecurityContext,
+        resource_secid: SecId,
+        transaction_id: u64,
+        security_domain: u32,
+        mut request: PhysicalRwRequest,
+        queue: &mut PhysicalRwQueue,
+        ssdg: &mut SsdgSubsystem,
+    ) -> LogicalOutcome<Result<(), &'static str>> {
+        Self::authorize_same(ctx, resource_secid, OperationClass::Write, || {
+            let payload = request.payload.clone();
+            ssdg.stage_persistent(StagedWrite {
+                request_id: request.request_id,
+                transaction_id,
+                security_domain,
+                lba: request.lba,
+                payload,
+                completed: false,
+            })
+            .map_err(|_| "SSDGd staging failed")?;
+            request.payload.shrink_to_fit();
             queue.enqueue(request)
         })
     }

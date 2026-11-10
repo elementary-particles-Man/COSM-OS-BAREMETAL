@@ -127,6 +127,8 @@ fn fatal_halt(reason: &str) -> ! {
 
 pub fn enter(boot_info: &BootInfo) -> ! {
     serial_println!("TUFF-KERNEL: Entering canonical kernel runtime...");
+    let _ssdg = tuff_kernel::storage::ssdg::SsdgSubsystem::new(64 * 1024);
+    serial_println!("TUFF-STORAGE: SSDGD_INITIALIZED ram_capacity=65536");
 
     kernel_security::assert_secret_fd_boundary_sealed();
 
