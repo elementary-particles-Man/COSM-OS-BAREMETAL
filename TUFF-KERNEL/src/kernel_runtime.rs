@@ -618,6 +618,7 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             }
             let mut snapshot = None;
             let mut record = None;
+            let mut recovery_conflict = false;
             for lba in [16_424u64, 16_416, 16_408, 16_384] {
                 let mut candidate = [0u8; 4096];
                 if store.read_record(lba, &mut candidate).is_ok() {
@@ -659,7 +660,7 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                                 }
                             }
                         }
-                        if let Ok(current) = select_committed_current_3n(
+                        match select_committed_current_3n(
                             expected_uuid,
                             decoded.identity.data_id,
                             [
@@ -669,12 +670,24 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                             ],
                             &[(lba, decoded)],
                         ) {
-                            snapshot = Some(current.fmc);
-                            record = Some(current.evidence);
-                            break;
+                            Ok(current) => {
+                                snapshot = Some(current.fmc);
+                                record = Some(current.evidence);
+                                break;
+                            }
+                            Err(tuff_kernel::storage::raw_recovery::RecoveryError::Conflict) => {
+                                recovery_conflict = true;
+                            }
+                            Err(_) => {}
                         }
                     }
                 }
+            }
+            if recovery_conflict {
+                serial_println!("TUFF-STORAGE: RECOVERY_CONFLICT");
+                serial_println!("TUFF-STORAGE: RECOVERY_READ_ONLY");
+                serial_println!("TUFF-STORAGE: NEW_PUBLICATIONS=0");
+                return Ok(());
             }
             let snapshot = snapshot.ok_or("FMC recovery failed")?;
             if snapshot.identity.fs_uuid != expected_uuid || snapshot.generation == 0 {
