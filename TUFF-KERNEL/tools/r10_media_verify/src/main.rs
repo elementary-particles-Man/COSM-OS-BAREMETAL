@@ -1181,7 +1181,11 @@ fn r07_frontier_witness(root: &str) -> io::Result<()> {
     let mut writer_serial = String::new();
     for _ in 0..600 {
         writer_serial = std::fs::read_to_string(format!("{}/qemu_serial.log", root)).unwrap_or_default();
-        if writer_serial.contains("R07_WITNESS_DURABLE") && writer_serial.contains("R07_NEW_DATAID_ISSUED=2") { break; }
+        if writer_serial.contains("R07_WITNESS_DURABLE")
+            && writer_serial.contains("R07_NEW_DATAID_ISSUED=2")
+            && writer_serial.contains("R06_FORMAL_COMMIT data_id=2")
+            && writer_serial.contains("P3_P5_STAGE_EVIDENCE_3N_COMPLETE")
+        { break; }
         thread::sleep(Duration::from_millis(100));
     }
     let writer_pid = wait_for_file(&writer_pid_file)?;

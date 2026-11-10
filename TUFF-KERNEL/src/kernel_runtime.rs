@@ -39,7 +39,8 @@ use tuff_kernel::storage::block_device::BlockDevice;
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-p3-p5-sjn-human-probe",
-    feature = "storage-qemu-p3-p5-human-commit-probe"
+    feature = "storage-qemu-p3-p5-human-commit-probe",
+    feature = "storage-qemu-r07-recover-witness"
 ))]
 use tuff_kernel::storage::commit_evidence::CommitEvidence;
 #[cfg(any(
@@ -227,7 +228,7 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             Err(reason) => fatal_halt(reason),
         };
         let fs_uuid = tuff_kernel::storage::genesis_identity::FsUuid([
-            0x52, 0x30, 0x37, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+            0x50, 0x33, 0x50, 0x35, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
         ]);
         let mut witness = DurableFrontierWitness::new(witness_device);
         if witness.initialize(fs_uuid, 1).is_err() {
@@ -261,7 +262,7 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             Err(reason) => fatal_halt(reason),
         };
         let fs_uuid = tuff_kernel::storage::genesis_identity::FsUuid([
-            0x52, 0x30, 0x37, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+            0x50, 0x33, 0x50, 0x35, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
         ]);
         let mut witness = DurableFrontierWitness::new(witness_device);
         let record = match witness.load_latest(fs_uuid) {
@@ -1033,6 +1034,51 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         })();
         if let Err(reason) = result {
             serial_println!("TUFF-STORAGE: RECOVER Failed {}", reason);
+        }
+    }
+
+    #[cfg(feature = "storage-qemu-r07-recover-witness")]
+    unsafe {
+        let result = (|| -> Result<(), &'static str> {
+            let locations =
+                pcie::find_legacy_virtio_blocks_4().map_err(|_| "R07 PCI scan failed")?;
+            let witness_device = VirtioBlkPci::probe_at(locations[3].0, locations[3].1)
+                .map_err(|_| "R07 witness unavailable")?;
+            let fs_uuid = FsUuid([0x50, 0x33, 0x50, 0x35, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+            let mut witness = DurableFrontierWitness::new(witness_device);
+            let witness_record = witness
+                .load_latest(fs_uuid)
+                .map_err(|_| "R07 witness invalid")?;
+            let mut data = VirtioBlkPci::probe_at(locations[0].0, locations[0].1)
+                .map_err(|_| "R07 data unavailable")?;
+            let mut max_frontier = 0u64;
+            let mut max_data_id = 0u64;
+            for index in 0..8u64 {
+                let mut bytes = [0u8; 4096];
+                data.read_blocks(2048 + index * 8, &mut bytes)
+                    .map_err(|_| "R07 evidence read failed")?;
+                if let Ok(record) = CommitEvidence::decode(&bytes) {
+                    if record.fs_uuid != fs_uuid {
+                        return Err("R07 FS_UUID mismatch");
+                    }
+                    max_frontier = core::cmp::max(max_frontier, record.frontier_high_water);
+                    max_data_id = core::cmp::max(max_data_id, record.data_id.0);
+                }
+            }
+            serial_println!("TUFF-R07: R07_WITNESS_RECOVERY highwater={} sequence={} data_frontier={} data_id={}", witness_record.max_issued_data_id, witness_record.sequence, max_frontier, max_data_id);
+            if max_frontier < witness_record.max_issued_data_id {
+                serial_println!("TUFF-R07: R07_FRONTIER_ROLLBACK_DETECTED witness_highwater={} data_frontier={}", witness_record.max_issued_data_id, max_frontier);
+                serial_println!("TUFF-R07: R07_READ_ONLY");
+                serial_println!("TUFF-R07: R07_NEW_DATAID_ISSUED=0");
+                serial_println!("TUFF-R07: R07_NEW_PUBLICATIONS=0");
+            } else {
+                serial_println!("TUFF-R07: R07_FRONTIER_MATCH");
+                serial_println!("TUFF-R07: R07_HEALTHY_RECOVERY");
+            }
+            Ok(())
+        })();
+        if let Err(reason) = result {
+            serial_println!("TUFF-R07: R07_READ_ONLY reason={}", reason);
         }
     }
 
