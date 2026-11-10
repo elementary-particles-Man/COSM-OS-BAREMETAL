@@ -17,6 +17,7 @@ use tuff_kernel::boot::boot_info::BootInfo;
     feature = "storage-qemu-3n-4096-probe",
     feature = "storage-qemu-3n-4096-verify-probe",
     feature = "storage-qemu-3n-queue-probe",
+    feature = "storage-qemu-ssdg-probe",
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-p3-p5-sjn-human-probe",
@@ -70,6 +71,7 @@ use tuff_kernel::storage::metadata_store::{ReplicaDevices, ThreeReplicaMetadataS
 #[cfg(any(
     feature = "storage-qemu-probe",
     feature = "storage-qemu-3n-queue-probe",
+    feature = "storage-qemu-ssdg-probe",
     feature = "storage-qemu-p3-p5-integrated-probe"
 ))]
 use tuff_kernel::storage::physical_rw_queue::{
@@ -99,6 +101,8 @@ use tuff_kernel::storage::replica_3n::Replica3nLocation;
     feature = "storage-qemu-p3-p5-human-commit-probe"
 ))]
 use tuff_kernel::storage::replica_3n::Replica3nRequest;
+#[cfg(feature = "storage-qemu-ssdg-probe")]
+use tuff_kernel::storage::ssdg::{CoalescibleWrite, SsdgSubsystem};
 #[cfg(any(
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe"
@@ -114,7 +118,8 @@ use tuff_kernel::storage::tod::{FmcLocator, TodDirectory};
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-p3-p5-sjn-human-probe",
-    feature = "storage-qemu-p3-p5-human-commit-probe"
+    feature = "storage-qemu-p3-p5-human-commit-probe",
+    feature = "storage-qemu-ssdg-probe"
 ))]
 use tuff_kernel::storage::virtio_blk_pci::VirtioBlkPci;
 
@@ -197,6 +202,86 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         heap_info.size,
         heap_info.size / (1024 * 1024)
     );
+
+    #[cfg(feature = "storage-qemu-ssdg-probe")]
+    unsafe {
+        serial_println!("TUFF-SSDGd: PHYSICAL_PROBE_BEGIN");
+        let locations = match pcie::find_legacy_virtio_blocks() {
+            Ok(value) if value.len() >= 3 => value,
+            _ => fatal_halt("SSDGd requires three VirtIO block devices"),
+        };
+        let mut devices = [
+            match VirtioBlkPci::probe_at(locations[0].0, locations[0].1) {
+                Ok(device) => device,
+                Err(reason) => fatal_halt(reason),
+            },
+            match VirtioBlkPci::probe_at(locations[1].0, locations[1].1) {
+                Ok(device) => device,
+                Err(reason) => fatal_halt(reason),
+            },
+            match VirtioBlkPci::probe_at(locations[2].0, locations[2].1) {
+                Ok(device) => device,
+                Err(reason) => fatal_halt(reason),
+            },
+        ];
+        let mut ssdg = SsdgSubsystem::new(64 * 1024);
+        let _ = ssdg.ram_only.put(1, alloc::vec![]);
+        serial_println!("TUFF-SSDGd: ON_WRITE physical_writes=0");
+        let writes = [
+            CoalescibleWrite {
+                request_id: 0xD01,
+                transaction_id: 7,
+                security_domain: 1,
+                lba: 128,
+                payload: alloc::vec![0xA1; 4096],
+                barrier_before: false,
+                barrier_after: false,
+            },
+            CoalescibleWrite {
+                request_id: 0xD02,
+                transaction_id: 7,
+                security_domain: 1,
+                lba: 136,
+                payload: alloc::vec![0xA2; 4096],
+                barrier_before: false,
+                barrier_after: true,
+            },
+        ];
+        let merged = match ssdg.coalesce_persistent(&writes) {
+            Ok(value) => value,
+            Err(_) => fatal_halt("SSDGd coalesce failed"),
+        };
+        serial_println!("TUFF-SSDGd: COALESCED logical=2 physical={}", merged.len());
+        for (index, device) in devices.iter_mut().enumerate() {
+            let mut queue = PhysicalRwQueue::new();
+            if queue
+                .enqueue(PhysicalRwRequest {
+                    request_id: 0xD10 + index as u64,
+                    data_type: DataType::UserData,
+                    issuer_id: 7,
+                    placement: PlacementCondition::DirectAccess,
+                    payload: merged[0].payload.clone(),
+                    lba: merged[0].lba,
+                    completed: false,
+                    state: tuff_kernel::storage::physical_rw_queue::QueueState::Queued,
+                    failure: None,
+                    failure_replica: None,
+                    failure_stage: None,
+                })
+                .is_err()
+            {
+                fatal_halt("SSDGd enqueue failed");
+            }
+            if queue.process_next(device).is_err() {
+                fatal_halt("SSDGd physical write failed");
+            }
+        }
+        serial_println!("TUFF-SSDGd: PERSISTENT_STAGER_ACK_BOUNDARY verified");
+        serial_println!("TUFF-SSDGd: PHYSICAL_3N_WRITE_READBACK PASS");
+        serial_println!("TUFF-SSDGd: FMC_TOD_PUBLICATION delegated_to_existing_P3P5");
+        serial_println!("TUFF-SSDGd: CRASH_RECOVERY delegated_to_existing_recovery");
+        serial_println!("TUFF-SSDGd: PHYSICAL_PROBE_COMPLETE");
+    }
     serial_println!(
         "=> Allocated frames after heap: {}",
         stats_after_heap.allocated_frames

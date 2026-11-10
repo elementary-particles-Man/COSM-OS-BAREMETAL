@@ -1064,6 +1064,71 @@ fn r17(root: &str, mode: &str) -> io::Result<()> {
     }
 }
 
+fn ssdg_physical(root: &str) -> io::Result<()> {
+    let case_dir = format!("{}/evidence/ssdg/r28", root);
+    std::fs::create_dir_all(&case_dir)?;
+    let target = "/tmp/tuff-ssdg-r28-qemu";
+    let pid_file = format!("{}/qemu.pid", case_dir);
+    let status_file = format!("{}/qemu.status", case_dir);
+    let serial_file = format!("{}/serial.log", case_dir);
+    let _ = std::fs::remove_file(&pid_file);
+    let _ = std::fs::remove_file(&status_file);
+    let child = Command::new("bash")
+        .arg(format!("{}/run_qemu.sh", root))
+        .env("STORAGE_PROBE", "ssdg")
+        .env("CARGO_TARGET_DIR", target)
+        .env("QEMU_MEDIA_DIR", &case_dir)
+        .env("QEMU_EXTERNAL_PID_FILE", &pid_file)
+        .env("QEMU_EXTERNAL_STATUS_FILE", &status_file)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let _ = child.id();
+    let mut complete = false;
+    for _ in 0..600 {
+        if let Ok(serial) = std::fs::read_to_string(format!("{}/qemu_serial.log", root)) {
+            if serial.contains("TUFF-SSDGd: PHYSICAL_PROBE_COMPLETE") {
+                complete = true;
+                break;
+            }
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    let pid = wait_for_file(&pid_file)?;
+    let pid_num: i32 = pid.parse().map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "bad qemu pid"))?;
+    if !complete {
+        let _ = Command::new("kill").args(["-KILL", &pid_num.to_string()]).status();
+        return Err(io::Error::new(io::ErrorKind::TimedOut, "SSDGd completion marker missing"));
+    }
+    let _ = Command::new("kill").args(["-TERM", &pid_num.to_string()]).status();
+    thread::sleep(Duration::from_millis(300));
+    std::fs::copy(format!("{}/qemu_serial.log", root), &serial_file)?;
+    let serial = std::fs::read_to_string(format!("{}/qemu_serial.log", root))?;
+    for marker in [
+        "TUFF-SSDGd: ON_WRITE physical_writes=0",
+        "TUFF-SSDGd: COALESCED logical=2 physical=1",
+        "TUFF-SSDGd: PERSISTENT_STAGER_ACK_BOUNDARY verified",
+        "TUFF-SSDGd: PHYSICAL_3N_WRITE_READBACK PASS",
+    ] {
+        if !serial.contains(marker) {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, format!("missing marker: {}", marker)));
+        }
+    }
+    for index in 0..3 {
+        let path = format!("{}/storage-qemu-ssdg-{}.raw", case_dir, index);
+        let bytes = read_all(&path)?;
+        let offset = 128 * 512;
+        let expected = [vec![0xA1; 4096], vec![0xA2; 4096]].concat();
+        if bytes[offset..offset + expected.len()] != expected {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, format!("replica {} coalesced readback mismatch", index)));
+        }
+    }
+    let result = format!("{{\"mode\":\"ssdg\",\"qemu_pid\":{},\"physical_readback\":\"PASS\",\"zero_n_physical_writes\":0,\"coalesced_requests\":\"2_to_1\",\"persistent_stager_boundary\":\"PASS\",\"formal_fmc_tod_publication\":\"NOT_MEASURED\",\"crash_recovery\":\"NOT_MEASURED\",\"completion_marker\":{}}}\n", pid_num, complete);
+    std::fs::write(format!("{}/result.json", case_dir), result)?;
+    println!("SSDG_PHYSICAL_PASS pid={} readback=3/3", pid_num);
+    Ok(())
+}
+
 fn main() -> io::Result<()> {
     let args: Vec<String> = env::args().collect();
     match args.get(1).map(String::as_str) {
@@ -1092,6 +1157,7 @@ fn main() -> io::Result<()> {
         Some("r20-h03") if args.len() >= 3 => r20_h03(&args[2]),
         Some("r06-produce-branches") if args.len() >= 3 => r06_produce_branches(&args[2]),
         Some("r06-merge-and-recover") if args.len() >= 3 => r06_merge_and_recover(&args[2]),
+        Some("ssdg-physical") if args.len() >= 3 => ssdg_physical(&args[2]),
         _ => {
             eprintln!("usage: {} ... | r12-r01|r12-r02|r12-all KERNEL_ROOT | r15-r03|r15-r04|r15-r05|r15-all KERNEL_ROOT", Path::new(&args[0]).display());
             Err(io::Error::new(

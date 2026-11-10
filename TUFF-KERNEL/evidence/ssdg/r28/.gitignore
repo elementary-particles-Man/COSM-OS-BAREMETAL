@@ -1,0 +1,3 @@
+storage-qemu-ssdg-*.raw
+qemu.pid
+qemu.status

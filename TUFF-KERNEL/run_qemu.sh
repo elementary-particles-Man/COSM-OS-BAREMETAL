@@ -24,6 +24,8 @@ elif [[ "$STORAGE_PROBE" == "4096-verify" ]]; then
     BUILD_FEATURES+=(--features storage-qemu-3n-4096-verify-probe)
 elif [[ "$STORAGE_PROBE" == "queue-4096" ]]; then
     BUILD_FEATURES+=(--features storage-qemu-3n-queue-probe)
+elif [[ "$STORAGE_PROBE" == "ssdg" ]]; then
+    BUILD_FEATURES+=(--features storage-qemu-ssdg-probe)
 elif [[ "$STORAGE_PROBE" == "p3-p5" ]]; then
     BUILD_FEATURES+=(--features storage-qemu-p3-p5-integrated-probe)
 elif [[ "$STORAGE_PROBE" == "p3-p5-recover" ]]; then
@@ -95,6 +97,12 @@ elif [[ "$STORAGE_PROBE" == "3" ]]; then
             truncate -s 64M "$image"
         fi
         QEMU_STORAGE+=(-drive "id=storageprobe${index},if=none,format=raw,file=$image" -device "virtio-blk-pci,drive=storageprobe${index},disable-legacy=off")
+    done
+elif [[ "$STORAGE_PROBE" == "ssdg" ]]; then
+    for index in 0 1 2; do
+        image="$MEDIA_DIR/storage-qemu-ssdg-${index}.raw"
+        [[ -f "$image" ]] || truncate -s 64M "$image"
+        QEMU_STORAGE+=(-drive "id=storagessdg${index},if=none,format=raw,file=$image" -device "virtio-blk-pci,drive=storagessdg${index},disable-legacy=off")
     done
 elif [[ "$STORAGE_PROBE" == "p3-p5" || "$STORAGE_PROBE" == "p3-p5-recover" || "$STORAGE_PROBE" == "p3-p5-reader" ]]; then
     for index in 0 1 2; do
