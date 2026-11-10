@@ -53,6 +53,13 @@ use tuff_kernel::storage::commit_evidence::CommitEvidence;
 ))]
 use tuff_kernel::storage::fmc_format::FmcControlSnapshot;
 #[cfg(any(
+    feature = "storage-qemu-r07-parent-checkpoint",
+    feature = "storage-qemu-r07-advance-frontier"
+))]
+use tuff_kernel::storage::frontier_journal::PhysicalFrontierBackend;
+#[cfg(feature = "storage-qemu-r07-recover-witness")]
+use tuff_kernel::storage::frontier_journal::{FrontierJournalRecord, FRONTIER_LBA};
+#[cfg(any(
     feature = "storage-qemu-r07-frontier-witness",
     feature = "storage-qemu-r07-recover-witness",
     feature = "storage-qemu-r07-parent-checkpoint",
@@ -79,10 +86,14 @@ use tuff_kernel::storage::genesis_identity::{DataId, FsUuid, ObjectIdentity};
     feature = "storage-qemu-p3-p5-human-commit-probe"
 ))]
 use tuff_kernel::storage::metadata_cow::PhysicalMetadataCow;
+#[cfg(feature = "storage-qemu-r07-recover-witness")]
+use tuff_kernel::storage::metadata_store::SECTORS_PER_RECORD;
 #[cfg(any(
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
-    feature = "storage-qemu-p3-p5-human-commit-probe"
+    feature = "storage-qemu-p3-p5-human-commit-probe",
+    feature = "storage-qemu-r07-parent-checkpoint",
+    feature = "storage-qemu-r07-advance-frontier"
 ))]
 use tuff_kernel::storage::metadata_store::{ReplicaDevices, ThreeReplicaMetadataStore};
 #[cfg(any(
@@ -326,6 +337,62 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             }
             serial_println!("TUFF-R07: ADVANCE_FRONTIER_WITNESS highwater=2");
         }
+
+        let first = match VirtioBlkPci::probe_at(locations[0].0, locations[0].1) {
+            Ok(device) => device,
+            Err(reason) => fatal_halt(reason),
+        };
+        let second = match VirtioBlkPci::probe_at(locations[1].0, locations[1].1) {
+            Ok(device) => device,
+            Err(reason) => fatal_halt(reason),
+        };
+        let third = match VirtioBlkPci::probe_at(locations[2].0, locations[2].1) {
+            Ok(device) => device,
+            Err(reason) => fatal_halt(reason),
+        };
+        let devices = ReplicaDevices {
+            first: Replica3nLocation::new(locations[0].0, locations[0].1),
+            second: Replica3nLocation::new(locations[1].0, locations[1].1),
+            third: Replica3nLocation::new(locations[2].0, locations[2].1),
+        };
+        let mut frontier = match ThreeReplicaMetadataStore::new(devices, first, second, third) {
+            Ok(store) => PhysicalFrontierBackend {
+                store,
+                fs_uuid,
+                sequence: 0,
+                previous_digest: [0; 32],
+            },
+            Err(_) => fatal_halt("R07 frontier duplicate replica"),
+        };
+        #[cfg(feature = "storage-qemu-r07-advance-frontier")]
+        {
+            let mut bytes = [0u8; 4096];
+            if frontier
+                .store
+                .read_record(FRONTIER_LBA, &mut bytes)
+                .is_err()
+            {
+                fatal_halt("R07 frontier parent record unavailable");
+            }
+            let record = match FrontierJournalRecord::decode(&bytes) {
+                Ok(record) => record,
+                Err(_) => fatal_halt("R07 frontier parent record invalid"),
+            };
+            frontier.sequence = record.sequence;
+            frontier.previous_digest = record.record_digest;
+        }
+        let next = if cfg!(feature = "storage-qemu-r07-parent-checkpoint") {
+            DataId(2)
+        } else {
+            DataId(3)
+        };
+        if frontier.persist_record(next).is_err() {
+            fatal_halt("R07 frontier persist failed");
+        }
+        serial_println!(
+            "TUFF-R07: PRODUCTION_FRONTIER_PERSISTED issued_highwater={}",
+            next.0.saturating_sub(1)
+        );
     }
 
     #[cfg(feature = "storage-qemu-ssdg-probe")]
@@ -1093,7 +1160,39 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                 .map_err(|_| "R07 witness invalid")?;
             let mut data = VirtioBlkPci::probe_at(locations[0].0, locations[0].1)
                 .map_err(|_| "R07 data unavailable")?;
-            let mut max_frontier = 0u64;
+            let mut data_second = VirtioBlkPci::probe_at(locations[1].0, locations[1].1)
+                .map_err(|_| "R07 data unavailable")?;
+            let mut data_third = VirtioBlkPci::probe_at(locations[2].0, locations[2].1)
+                .map_err(|_| "R07 data unavailable")?;
+            let mut max_frontier = None;
+            for sequence in 0..128u64 {
+                let lba = FRONTIER_LBA + sequence * SECTORS_PER_RECORD;
+                let mut first_bytes = [0u8; 4096];
+                let mut second_bytes = [0u8; 4096];
+                let mut third_bytes = [0u8; 4096];
+                if data.read_blocks(lba, &mut first_bytes).is_err()
+                    || data_second.read_blocks(lba, &mut second_bytes).is_err()
+                    || data_third.read_blocks(lba, &mut third_bytes).is_err()
+                {
+                    return Err("R07 frontier read failed");
+                }
+                let first_record = match FrontierJournalRecord::decode(&first_bytes) {
+                    Ok(record) => record,
+                    Err(_) => break,
+                };
+                let second_record = FrontierJournalRecord::decode(&second_bytes)
+                    .map_err(|_| "R07 frontier replica mismatch")?;
+                let third_record = FrontierJournalRecord::decode(&third_bytes)
+                    .map_err(|_| "R07 frontier replica mismatch")?;
+                if first_record != second_record || first_record != third_record {
+                    return Err("R07 frontier replica mismatch");
+                }
+                if first_record.fs_uuid != fs_uuid {
+                    return Err("R07 frontier FS_UUID mismatch");
+                }
+                max_frontier = Some(first_record.next.0.saturating_sub(1));
+            }
+            let data_frontier = max_frontier.ok_or("R07 frontier unavailable")?;
             let mut max_data_id = 0u64;
             for index in 0..8u64 {
                 let mut bytes = [0u8; 4096];
@@ -1103,13 +1202,12 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                     if record.fs_uuid != fs_uuid {
                         return Err("R07 FS_UUID mismatch");
                     }
-                    max_frontier = core::cmp::max(max_frontier, record.frontier_high_water);
                     max_data_id = core::cmp::max(max_data_id, record.data_id.0);
                 }
             }
-            serial_println!("TUFF-R07: R07_WITNESS_RECOVERY highwater={} sequence={} data_frontier={} data_id={}", witness_record.max_issued_data_id, witness_record.sequence, max_frontier, max_data_id);
-            if max_frontier < witness_record.max_issued_data_id {
-                serial_println!("TUFF-R07: R07_FRONTIER_ROLLBACK_DETECTED witness_highwater={} data_frontier={}", witness_record.max_issued_data_id, max_frontier);
+            serial_println!("TUFF-R07: R07_WITNESS_RECOVERY highwater={} sequence={} data_frontier={} data_id={}", witness_record.max_issued_data_id, witness_record.sequence, data_frontier, max_data_id);
+            if data_frontier < witness_record.max_issued_data_id {
+                serial_println!("TUFF-R07: R07_FRONTIER_ROLLBACK_DETECTED witness_highwater={} data_frontier={}", witness_record.max_issued_data_id, data_frontier);
                 serial_println!("TUFF-R07: R07_READ_ONLY");
                 serial_println!("TUFF-R07: R07_NEW_DATAID_ISSUED=0");
                 serial_println!("TUFF-R07: R07_NEW_PUBLICATIONS=0");

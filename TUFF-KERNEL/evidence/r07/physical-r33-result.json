@@ -1,0 +1,1 @@
+{"case":"R07_FRONTIER_TRUTH","result":"NOT_VERIFIED","frontier_connection":"implemented_existing_frontier_journal","kernel_checks":"PASS","qemu_reexecution":"FAIL_BEFORE_ADVANCE_PID_COMPLETION","healthy_recovery":"NOT_VERIFIED","rollback_recovery":"NOT_VERIFIED","verified_count":"23/28"}
