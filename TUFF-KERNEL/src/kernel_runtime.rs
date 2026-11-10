@@ -275,42 +275,6 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         serial_println!("TUFF-R07: R07_NEW_DATAID_ISSUED={}", issued);
     }
 
-    #[cfg(feature = "storage-qemu-r07-recover-witness")]
-    unsafe {
-        serial_println!("TUFF-R07: RECOVERY_WITNESS_BEGIN");
-        let locations = match pcie::find_legacy_virtio_blocks_4() {
-            Ok(value) if value.len() >= 4 => value,
-            _ => fatal_halt("R07 recovery requires witness device"),
-        };
-        let witness_device = match VirtioBlkPci::probe_at(locations[3].0, locations[3].1) {
-            Ok(device) => device,
-            Err(reason) => fatal_halt(reason),
-        };
-        let fs_uuid = tuff_kernel::storage::genesis_identity::FsUuid([
-            0x50, 0x33, 0x50, 0x35, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
-        ]);
-        let mut witness = DurableFrontierWitness::new(witness_device);
-        let record = match witness.load_latest(fs_uuid) {
-            Ok(value) => value,
-            Err(_) => {
-                serial_println!("TUFF-R07: R07_READ_ONLY witness_missing_or_invalid");
-                loop {
-                    unsafe { asm!("cli; hlt") }
-                }
-            }
-        };
-        if record.max_issued_data_id <= 1 {
-            serial_println!("TUFF-R07: R07_READ_ONLY witness_invalid");
-        } else {
-            serial_println!(
-                "TUFF-R07: R07_FRONTIER_ROLLBACK_DETECTED witness_highwater={} data_frontier=1",
-                record.max_issued_data_id
-            );
-            serial_println!("TUFF-R07: R07_READ_ONLY");
-            serial_println!("TUFF-R07: R07_NEW_DATAID_ISSUED=0");
-        }
-    }
-
     #[cfg(any(
         feature = "storage-qemu-r07-parent-checkpoint",
         feature = "storage-qemu-r07-advance-frontier"
