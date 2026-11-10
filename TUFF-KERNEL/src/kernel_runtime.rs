@@ -57,7 +57,11 @@ use tuff_kernel::storage::fmc_format::FmcControlSnapshot;
     feature = "storage-qemu-r07-advance-frontier"
 ))]
 use tuff_kernel::storage::frontier_journal::PhysicalFrontierBackend;
-#[cfg(feature = "storage-qemu-r07-recover-witness")]
+#[cfg(any(
+    feature = "storage-qemu-r07-recover-witness",
+    feature = "storage-qemu-r07-parent-checkpoint",
+    feature = "storage-qemu-r07-advance-frontier"
+))]
 use tuff_kernel::storage::frontier_journal::{FrontierJournalRecord, FRONTIER_LBA};
 #[cfg(any(
     feature = "storage-qemu-r07-frontier-witness",
@@ -114,7 +118,9 @@ use tuff_kernel::storage::raw_recovery::select_committed_current_3n;
     feature = "storage-qemu-3n-4096-verify-probe",
     feature = "storage-qemu-3n-queue-probe",
     feature = "storage-qemu-p3-p5-integrated-probe",
-    feature = "storage-qemu-p3-p5-recover-probe"
+    feature = "storage-qemu-p3-p5-recover-probe",
+    feature = "storage-qemu-r07-parent-checkpoint",
+    feature = "storage-qemu-r07-advance-frontier"
 ))]
 use tuff_kernel::storage::replica_3n::Replica3nLocation;
 #[cfg(any(
@@ -1177,7 +1183,14 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                     return Err("R07 frontier read failed");
                 }
                 let first_record = match FrontierJournalRecord::decode(&first_bytes) {
-                    Ok(record) => record,
+                    Ok(record) => {
+                        serial_println!(
+                            "TUFF-R07: FRONTIER_RECORD sequence={} next={}",
+                            record.sequence,
+                            record.next.0
+                        );
+                        record
+                    }
                     Err(_) => break,
                 };
                 let second_record = FrontierJournalRecord::decode(&second_bytes)

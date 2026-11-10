@@ -7,7 +7,7 @@ BdsDxe: starting Boot0005 "UEFI QEMU HARDDISK QM00001 " from PciRoot(0x0)/Pci(0x
 --- TUFF-KERNEL SOVEREIGN REBIRTH (REFINED) ---
 TUFF-BOOT: Kernel-owned BootInfo boundary initialized (SKELETON).
 TUFF-BOOT: Framebuffer captured at 0x80000000 (size 4096000 bytes)
-TUFF-BOOT: Kernel image loaded at 0x1e1cf000 (size 716800 bytes)
+TUFF-BOOT: Kernel image loaded at 0x1e1c9000 (size 733184 bytes)
 TUFF-BOOT: Attempting to exit UEFI Boot Services...
 TUFF-BOOT: Successfully exited UEFI Boot Services.
 TUFF-BOOT: Final memory map captured (130 descriptors copied to static buffer)
@@ -16,16 +16,16 @@ TUFF-STORAGE: SSDGD_INITIALIZED ram_capacity=65536
 TUFF-KERNEL [SEC-01]: Secret FD boundary sealed for CVE-2026-46333 / ssh-keysign-pwn class.
 TUFF-KERNEL [SEC-01]: ptrace=absent, pidfd_getfd=absent, procfs_fd_alias=absent, cross_process_fd_dup=absent
 TUFF-MEM [FRAME-ALLOC]: Initialization successful.
-=> Bootstrap capacity frames: 119537
+=> Bootstrap capacity frames: 119533
 => Extended capacity frames: 0
-=> Total active frames: 119537
+=> Total active frames: 119533
 TUFF-COMMANDER [PAG-OPT]: Initializing dynamic sparse Paging (NXE bit enabled)...
 => Paging: CR3 switched to dynamic sparse Identity map.
 => Allocated frames after paging: 17
-=> Free active frames after paging: 119520
+=> Free active frames after paging: 119516
 => Extended activation successful: 0 frames added
-=> Total active frames after activation: 119537
-=> Free active frames after activation: 119520
+=> Total active frames after activation: 119533
+=> Free active frames after activation: 119516
 TUFF-MEM [HEAP]: Heap initialized at 0x1780000 (size: 33554432 bytes, 32 MiB)
 TUFF-STORAGE [VIRTIO]: BAR=0x6000 HOST-FEATURES=0x79006e54 GUEST-FEATURES=0x200
 TUFF-STORAGE [VIRTIO]: queue_size=1024 queue_phys=0x12000 bytes=32768 avail=0x4000 used=0x5000
@@ -40,15 +40,46 @@ TUFF-STORAGE [VIRTIO]: complete avail=4 used=4 status=0 device_status=7
 TUFF-STORAGE [VIRTIO]: submit kind=0 lba=8 avail_before=4 used_before=4
 TUFF-STORAGE [VIRTIO]: complete avail=5 used=5 status=0 device_status=7
 TUFF-R07: ADVANCE_FRONTIER_WITNESS highwater=2
-=> Allocated frames after heap: 8209
-=> Free active frames after heap: 111328
-TUFF-STORAGE: Starting S/J/N physical content probe...
 TUFF-STORAGE [VIRTIO]: BAR=0x6180 HOST-FEATURES=0x79006e54 GUEST-FEATURES=0x200
 TUFF-STORAGE [VIRTIO]: queue_size=1024 queue_phys=0x1b000 bytes=32768 avail=0x4000 used=0x5000
 TUFF-STORAGE [VIRTIO]: BAR=0x6100 HOST-FEATURES=0x79006e54 GUEST-FEATURES=0x200
 TUFF-STORAGE [VIRTIO]: queue_size=1024 queue_phys=0x24000 bytes=32768 avail=0x4000 used=0x5000
 TUFF-STORAGE [VIRTIO]: BAR=0x6080 HOST-FEATURES=0x79006e54 GUEST-FEATURES=0x200
 TUFF-STORAGE [VIRTIO]: queue_size=1024 queue_phys=0x2d000 bytes=32768 avail=0x4000 used=0x5000
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=24 avail_before=0 used_before=0
+TUFF-STORAGE [VIRTIO]: complete avail=1 used=1 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=24 avail_before=0 used_before=0
+TUFF-STORAGE [VIRTIO]: complete avail=1 used=1 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=24 avail_before=0 used_before=0
+TUFF-STORAGE [VIRTIO]: complete avail=1 used=1 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=1 lba=32 avail_before=1 used_before=1
+TUFF-STORAGE [VIRTIO]: complete avail=2 used=2 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=4 lba=0 avail_before=2 used_before=2
+TUFF-STORAGE [VIRTIO]: complete avail=3 used=3 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=32 avail_before=3 used_before=3
+TUFF-STORAGE [VIRTIO]: complete avail=4 used=4 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=1 lba=32 avail_before=1 used_before=1
+TUFF-STORAGE [VIRTIO]: complete avail=2 used=2 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=4 lba=0 avail_before=2 used_before=2
+TUFF-STORAGE [VIRTIO]: complete avail=3 used=3 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=32 avail_before=3 used_before=3
+TUFF-STORAGE [VIRTIO]: complete avail=4 used=4 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=1 lba=32 avail_before=1 used_before=1
+TUFF-STORAGE [VIRTIO]: complete avail=2 used=2 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=4 lba=0 avail_before=2 used_before=2
+TUFF-STORAGE [VIRTIO]: complete avail=3 used=3 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=32 avail_before=3 used_before=3
+TUFF-STORAGE [VIRTIO]: complete avail=4 used=4 status=0 device_status=7
+TUFF-R07: PRODUCTION_FRONTIER_PERSISTED issued_highwater=2
+=> Allocated frames after heap: 8209
+=> Free active frames after heap: 111324
+TUFF-STORAGE: Starting S/J/N physical content probe...
+TUFF-STORAGE [VIRTIO]: BAR=0x6180 HOST-FEATURES=0x79006e54 GUEST-FEATURES=0x200
+TUFF-STORAGE [VIRTIO]: queue_size=1024 queue_phys=0x36000 bytes=32768 avail=0x4000 used=0x5000
+TUFF-STORAGE [VIRTIO]: BAR=0x6100 HOST-FEATURES=0x79006e54 GUEST-FEATURES=0x200
+TUFF-STORAGE [VIRTIO]: queue_size=1024 queue_phys=0x3f000 bytes=32768 avail=0x4000 used=0x5000
+TUFF-STORAGE [VIRTIO]: BAR=0x6080 HOST-FEATURES=0x79006e54 GUEST-FEATURES=0x200
+TUFF-STORAGE [VIRTIO]: queue_size=1024 queue_phys=0x48000 bytes=32768 avail=0x4000 used=0x5000
 TUFF-STORAGE: P3P5_STAGE_CONTENT_BEGIN
 TUFF-STORAGE: P3P5_CONTENT_WRITE_1_BEGIN
 TUFF-STORAGE [VIRTIO]: submit kind=1 lba=98304 avail_before=0 used_before=0
@@ -309,8 +340,4 @@ TUFF-STORAGE [VIRTIO]: submit kind=1 lba=65568 avail_before=36 used_before=36
 TUFF-STORAGE [VIRTIO]: complete avail=37 used=37 status=0 device_status=7
 TUFF-STORAGE [VIRTIO]: submit kind=4 lba=0 avail_before=37 used_before=37
 TUFF-STORAGE [VIRTIO]: complete avail=38 used=38 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=65568 avail_before=38 used_before=38
-TUFF-STORAGE [VIRTIO]: complete avail=39 used=39 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=1 lba=65568 avail_before=36 used_before=36
-TUFF-STORAGE [VIRTIO]: complete avail=37 used=37 status=0 device_status=7
-TUFF-STORAG
+TUFF-STORAGE [VIRTIO]: submit kind=0 l

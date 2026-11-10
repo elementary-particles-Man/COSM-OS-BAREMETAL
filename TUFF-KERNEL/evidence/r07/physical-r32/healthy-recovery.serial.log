@@ -42,11 +42,3 @@ TUFF-R07: R07_NEW_DATAID_ISSUED=0
 => Allocated frames after heap: 8209
 => Free active frames after heap: 111317
 TUFF-STORAGE: Starting P3-P5 RECOVER probe...
-TUFF-STORAGE [VIRTIO]: BAR=0x6180 HOST-FEATURES=0x79006e54 GUEST-FEATURES=0x200
-TUFF-STORAGE [VIRTIO]: queue_size=1024 queue_phys=0x1b000 bytes=32768 avail=0x4000 used=0x5000
-TUFF-STORAGE [VIRTIO]: BAR=0x6100 HOST-FEATURES=0x79006e54 GUEST-FEATURES=0x200
-TUFF-STORAGE [VIRTIO]: queue_size=1024 queue_phys=0x24000 bytes=32768 avail=0x4000 used=0x5000
-TUFF-STORAGE [VIRTIO]: BAR=0x6080 HOST-FEATURES=0x79006e54 GUEST-FEATURES=0x200
-TUFF-STORAGE [VIRTIO]: queue_size=1024 queue_phys=0x2d000 bytes=32768 avail=0x4000 used=0x5000
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=0 avail_before=0 used_before=0
-TUFF-STORAGE [VIRTIO]: complete avail=1 used=1 status=0 dev

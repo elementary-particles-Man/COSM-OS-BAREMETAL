@@ -1,1 +1,1 @@
-{"case":"R07_TWO_STAGE","parent_writer_pid":727241,"advance_writer_pid":727418,"healthy_recovery_pid":727619,"rollback_recovery_pid":727810,"witness_highwater":2,"healthy_recovery":false,"rollback_detected":true,"read_only":true,"result":"NOT_VERIFIED"}
+{"case":"R07_TWO_STAGE","parent_writer_pid":753607,"advance_writer_pid":753830,"healthy_recovery_pid":754069,"rollback_recovery_pid":754542,"witness_highwater":2,"healthy_recovery":false,"rollback_detected":true,"read_only":true,"result":"NOT_VERIFIED"}
