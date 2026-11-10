@@ -33,6 +33,10 @@ dist/
 # Persistent R12 media are large local evidence artifacts; JSON summaries are tracked.
 TUFF-KERNEL/evidence/r12/**/*.raw
 TUFF-KERNEL/evidence/r12/**/debug/
+TUFF-KERNEL/evidence/r06/**/*.raw
+TUFF-KERNEL/evidence/r06/**/writer.serial.log
+TUFF-KERNEL/evidence/r06/**/writer*.pid
+TUFF-KERNEL/evidence/r06/**/writer*.status
 TUFF-KERNEL/evidence/r12/**/x86_64-unknown-uefi/
 TUFF-KERNEL/evidence/r12/**/.rustc_info.json
 TUFF-KERNEL/evidence/r12/**/*.pid
