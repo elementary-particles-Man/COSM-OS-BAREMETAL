@@ -6,7 +6,8 @@ use core::arch::asm;
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-p3-p5-sjn-human-probe",
-    feature = "storage-qemu-p3-p5-human-commit-probe"
+    feature = "storage-qemu-p3-p5-human-commit-probe",
+    feature = "storage-qemu-p3-p5-sjn-human-branch-b-probe"
 ))]
 use sha2::Digest;
 use tuff_kernel::boot::boot_info::BootInfo;
@@ -19,7 +20,8 @@ use tuff_kernel::boot::boot_info::BootInfo;
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-p3-p5-sjn-human-probe",
-    feature = "storage-qemu-p3-p5-human-commit-probe"
+    feature = "storage-qemu-p3-p5-human-commit-probe",
+    feature = "storage-qemu-p3-p5-sjn-human-branch-b-probe"
 ))]
 use tuff_kernel::bus::pcie;
 use tuff_kernel::cpu;
@@ -836,7 +838,8 @@ pub fn enter(boot_info: &BootInfo) -> ! {
 
     #[cfg(any(
         feature = "storage-qemu-p3-p5-sjn-human-probe",
-        feature = "storage-qemu-p3-p5-human-commit-probe"
+        feature = "storage-qemu-p3-p5-human-commit-probe",
+        feature = "storage-qemu-p3-p5-sjn-human-branch-b-probe"
     ))]
     unsafe {
         use tuff_kernel::storage::commit_evidence::CommitEvidence;
@@ -1028,7 +1031,11 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                 sha2::Sha256::digest(tod.encode_page().map_err(|_| "TOD encode failed")?).into();
             let evidence = CommitEvidence {
                 fs_uuid,
-                transaction_id: 10,
+                transaction_id: if cfg!(feature = "storage-qemu-p3-p5-sjn-human-branch-b-probe") {
+                    12
+                } else {
+                    10
+                },
                 data_id: DataId(2),
                 generation: 10,
                 previous_digest: [0; 32],
@@ -1099,6 +1106,13 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                     .map_err(|_| "H03 reject publication failed")?;
                 return Ok(());
             }
+            serial_println!(
+                "TUFF-STORAGE: R06_FORMAL_COMMIT data_id={} generation={} parent=Some(DataId(1)) fmc_identity={:02x?} commit_identity={:02x?}",
+                evidence.data_id.0,
+                evidence.generation,
+                evidence.fmc_digest,
+                evidence.digest()
+            );
             serial_println!("TUFF-STORAGE: P3P5_STAGE_EVIDENCE_3N_COMPLETE");
             let backend = publication.into_backend();
             let fmc_commit = FmcControlSnapshot {

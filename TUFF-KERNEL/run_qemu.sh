@@ -32,6 +32,8 @@ elif [[ "$STORAGE_PROBE" == "p3-p5-reader" ]]; then
     BUILD_FEATURES+=(--features storage-qemu-p3-p5-reader-probe)
 elif [[ "$STORAGE_PROBE" == "p3-p5-sjn-human" ]]; then
     BUILD_FEATURES+=(--features storage-qemu-p3-p5-sjn-human-probe)
+elif [[ "$STORAGE_PROBE" == "p3-p5-sjn-human-branch-b" ]]; then
+    BUILD_FEATURES+=(--features storage-qemu-p3-p5-sjn-human-branch-b-probe)
 elif [[ "$STORAGE_PROBE" == "p3-p5-human-commit" ]]; then
     BUILD_FEATURES+=(--features storage-qemu-p3-p5-human-commit-probe)
 elif [[ "$STORAGE_PROBE" == "p3-p5-human-reject" ]]; then
@@ -104,7 +106,7 @@ elif [[ "$STORAGE_PROBE" == "p3-p5" || "$STORAGE_PROBE" == "p3-p5-recover" || "$
         [[ -f "$image" ]] || truncate -s 64M "$image"
         QEMU_STORAGE+=(-drive "id=storagep3p5${index},if=none,format=raw,file=$image" -device "virtio-blk-pci,drive=storagep3p5${index},disable-legacy=off")
     done
-elif [[ "$STORAGE_PROBE" == "p3-p5-sjn-human" || "$STORAGE_PROBE" == "p3-p5-human-reject" ]]; then
+elif [[ "$STORAGE_PROBE" == "p3-p5-sjn-human" || "$STORAGE_PROBE" == "p3-p5-sjn-human-branch-b" || "$STORAGE_PROBE" == "p3-p5-human-reject" ]]; then
     for index in 0 1 2; do
         image="$MEDIA_DIR/storage-qemu-p3-p5-${index}.raw"
         [[ -f "$image" ]] || truncate -s 64M "$image"

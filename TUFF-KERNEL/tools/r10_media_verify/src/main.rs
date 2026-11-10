@@ -918,6 +918,78 @@ fn r20_h03(root: &str) -> io::Result<()> {
     )
 }
 
+fn r06_produce_branches(root: &str) -> io::Result<()> {
+    let base = format!("{}/evidence/r06/branches", root);
+    let parent = format!("{}/parent", base);
+    let branch_a = format!("{}/a", base);
+    let branch_b = format!("{}/b", base);
+    for dir in [&parent, &branch_a, &branch_b] {
+        std::fs::create_dir_all(dir)?;
+    }
+    prepare_case(root, &parent)?;
+    for index in 0..3 {
+        let source = format!("{}/storage-qemu-p3-p5-{}.raw", parent, index);
+        for dest_dir in [&branch_a, &branch_b] {
+            std::fs::copy(&source, format!("{}/storage-qemu-p3-p5-{}.raw", dest_dir, index))?;
+        }
+    }
+    let serial = format!("{}/qemu_serial.log", root);
+    let run_branch = |name: &str, media: &str, probe: &str| -> io::Result<i32> {
+        let pid_file = format!("{}/writer.pid", media);
+        let status_file = format!("{}/writer.status", media);
+        let _ = std::fs::remove_file(&pid_file);
+        let _ = std::fs::remove_file(&status_file);
+        let _ = std::fs::remove_file(&serial);
+        let mut writer = Command::new("bash")
+            .arg(format!("{}/run_qemu.sh", root))
+            .env("CARGO_TARGET_DIR", format!("/tmp/tuff-r06-{}", name))
+            .env("QEMU_MEDIA_DIR", media)
+            .env("STORAGE_PROBE", probe)
+            .env("QEMU_RUNTIME_SECONDS", "5")
+            .env("QEMU_EXTERNAL_PID_FILE", &pid_file)
+            .env("QEMU_EXTERNAL_STATUS_FILE", &status_file)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let pid: i32 = wait_for_file(&pid_file)?.parse().map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "R06 writer PID"))?;
+        wait_marker(&serial, "TUFF-STORAGE: P3_P5_SJN_CONTENT_PUBLICATION_VERIFIED")?;
+        std::fs::copy(&serial, format!("{}/writer.serial.log", media))?;
+        let status = writer.wait()?;
+        if !status.success() || wait_for_file(&status_file)? != "0" {
+            return Err(io::Error::new(io::ErrorKind::Other, "R06 writer failed"));
+        }
+        Ok(pid)
+    };
+    let writer_a = run_branch("a", &branch_a, "p3-p5-sjn-human")?;
+    let writer_b = run_branch("b", &branch_b, "p3-p5-sjn-human-branch-b")?;
+    let read_branch = |media: &str| -> io::Result<(FmcControlSnapshot, CommitEvidence)> {
+        let mut fmc = None;
+        let mut selected = None;
+        for index in 0..3 {
+            let bytes = read_all(&format!("{}/storage-qemu-p3-p5-{}.raw", media, index))?;
+            let fmc_bytes: &[u8; RECORD_BYTES] = bytes[(16_408 * 512) as usize..(16_408 * 512) as usize + RECORD_BYTES].try_into().map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "R06 FMC range"))?;
+            let decoded_fmc = FmcControlSnapshot::decode(fmc_bytes).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "R06 FMC"))?;
+            if decoded_fmc.generation != 10 || decoded_fmc.identity.data_id != tuff_kernel::storage::genesis_identity::DataId(2) || decoded_fmc.committed_ref != Some(tuff_kernel::storage::genesis_identity::DataId(1)) { return Err(io::Error::new(io::ErrorKind::InvalidData, "R06 FMC identity")); }
+            fmc = Some(decoded_fmc);
+            let mut found = None;
+            for slot in 0..EVIDENCE_SLOTS {
+                let offset = ((EVIDENCE_LBA + slot * 8) * 512) as usize;
+                let record: &[u8; RECORD_BYTES] = bytes[offset..offset + RECORD_BYTES].try_into().map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "R06 Evidence range"))?;
+                if let Ok(decoded) = CommitEvidence::decode(record) { if decoded.data_id == tuff_kernel::storage::genesis_identity::DataId(2) && decoded.generation == 10 && decoded.fmc_lba == 16_408 { found = Some(decoded); } }
+            }
+            let record = found.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "R06 Evidence"))?;
+            if selected.map(|old: CommitEvidence| old.digest() != record.digest()).unwrap_or(false) { return Err(io::Error::new(io::ErrorKind::InvalidData, "R06 replica mismatch")); }
+            selected = Some(record);
+        }
+        Ok((fmc.unwrap(), selected.unwrap()))
+    };
+    let (fmc_a, evidence_a) = read_branch(&branch_a)?;
+    let (fmc_b, evidence_b) = read_branch(&branch_b)?;
+    if evidence_a.digest() == evidence_b.digest() || fmc_a != fmc_b { return Err(io::Error::new(io::ErrorKind::InvalidData, "R06 branches not distinct")); }
+    std::fs::write(format!("{}/result.json", base), format!("{{\"case\":\"R06_PRODUCE_BRANCHES\",\"writer_a_pid\":{},\"writer_b_pid\":{},\"data_id\":2,\"generation\":10,\"parent\":\"Some(DataId(1))\",\"commit_identity_a\":\"{:02x?}\",\"commit_identity_b\":\"{:02x?}\",\"fmc_a_3n\":true,\"fmc_b_3n\":true,\"evidence_a_3n\":true,\"evidence_b_3n\":true,\"distinct_identities\":true}}\n", writer_a, writer_b, evidence_a.digest(), evidence_b.digest()))?;
+    Ok(())
+}
+
 fn r17(root: &str, mode: &str) -> io::Result<()> {
     match mode {
         "r17-r04" => r15_case(root, "r17-r04", "EVIDENCE_REPLICA1_VERIFIED_PRE_REPLICA2"),
@@ -959,6 +1031,7 @@ fn main() -> io::Result<()> {
         Some("r18-h02") if args.len() >= 3 => r18_h02(&args[2]),
         Some(mode @ ("r19-h03" | "r19-h04" | "r19-all")) if args.len() >= 3 => r19(&args[2], mode),
         Some("r20-h03") if args.len() >= 3 => r20_h03(&args[2]),
+        Some("r06-produce-branches") if args.len() >= 3 => r06_produce_branches(&args[2]),
         _ => {
             eprintln!("usage: {} ... | r12-r01|r12-r02|r12-all KERNEL_ROOT | r15-r03|r15-r04|r15-r05|r15-all KERNEL_ROOT", Path::new(&args[0]).display());
             Err(io::Error::new(
