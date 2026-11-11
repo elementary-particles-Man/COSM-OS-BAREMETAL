@@ -1360,6 +1360,14 @@ fn frontier_cutpoint_case(root: &str, label: &str, probe: &str, marker: &str) ->
     };
     let (parent_pid, parent_serial) = run("r07-parent-checkpoint", "P3_P5_PUBLICATION_VERIFIED", "parent-writer")?;
     for index in 0..4 { std::fs::copy(format!("{}/storage-qemu-r07-{}.raw", base, index), format!("{}/replica{}.raw", old, index))?; }
+    let healthy = format!("{}/healthy", base);
+    std::fs::create_dir_all(&healthy)?;
+    for index in 0..4 {
+        std::fs::copy(
+            format!("{}/replica{}.raw", old, index),
+            format!("{}/storage-qemu-r07-{}.raw", healthy, index),
+        )?;
+    }
     let (writer_pid, writer_serial) = run(probe, marker, &format!("{}-writer", label))?;
     let mut frontier_zero = true;
     let mut frontier_json = String::from("{");
@@ -1399,14 +1407,35 @@ fn frontier_cutpoint_case(root: &str, label: &str, probe: &str, marker: &str) ->
     let recovery_pid = wait_for_file(&recovery_pid_file)?;
     let _ = Command::new("kill").args(["-TERM", &recovery_pid]).status();
     std::fs::write(format!("{}/{}-recovery.serial.log", base, label), &recovery_serial)?;
+    let healthy_pid_file = format!("{}/healthy-recovery.pid", base);
+    let healthy_status_file = format!("{}/healthy-recovery.status", base);
+    let healthy = Command::new("bash").arg(format!("{}/run_qemu.sh", root))
+        .env("STORAGE_PROBE", "r07-recover-witness")
+        .env("CARGO_TARGET_DIR", "/tmp/tuff-f02-healthy-recovery")
+        .env("QEMU_MEDIA_DIR", &healthy)
+        .env("QEMU_EXTERNAL_PID_FILE", &healthy_pid_file)
+        .env("QEMU_EXTERNAL_STATUS_FILE", &healthy_status_file)
+        .stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+    let _ = healthy.id();
+    let mut healthy_serial = String::new();
+    for _ in 0..600 {
+        healthy_serial = std::fs::read_to_string(format!("{}/qemu_serial.log", root)).unwrap_or_default();
+        if healthy_serial.contains("R07_WITNESS_RECOVERY") && healthy_serial.contains("R07_FRONTIER_MATCH") { break; }
+        thread::sleep(Duration::from_millis(100));
+    }
+    let healthy_pid = wait_for_file(&healthy_pid_file)?;
+    let _ = Command::new("kill").args(["-TERM", &healthy_pid]).status();
+    std::fs::write(format!("{}/healthy-control.serial.log", base), &healthy_serial)?;
+    let healthy_pass = healthy_serial.contains("R07_FRONTIER_MATCH")
+        && !healthy_serial.contains("R07_FRONTIER_ROLLBACK_DETECTED");
     let strict_pass = writer_serial.contains(marker)
         && frontier_zero
         && recovery_serial.contains("R07_FRONTIER_ROLLBACK_DETECTED")
         && recovery_serial.contains("R07_ALLOCATOR_REJECTED_READ_ONLY")
         && recovery_serial.contains("R07_PUBLICATION_REJECTED_READ_ONLY")
         && recovery_serial.contains("R07_NEW_DATAIDS=0")
-        && recovery_serial.contains("R07_NEW_PUBLICATIONS=0");
-    let result = format!("{{\"case\":\"{}\",\"parent_writer_pid\":{},\"writer_pid\":{},\"recovery_pid\":{},\"cutpoint\":{},\"frontier_update_zero_of_3\":{},\"writer_status\":\"SIGKILL\",\"recovery\":{},\"allocator_rejection\":{},\"publication_rejection\":{},\"new_dataids\":0,\"new_publications\":0,\"result\":\"{}\"}}\n", label, parent_pid, writer_pid, recovery_pid, writer_serial.contains(marker), frontier_zero, recovery_serial.contains("R07_FRONTIER_ROLLBACK_DETECTED"), recovery_serial.contains("R07_ALLOCATOR_REJECTED_READ_ONLY"), recovery_serial.contains("R07_PUBLICATION_REJECTED_READ_ONLY"), if strict_pass { "STRICT_PASS" } else { "NOT_VERIFIED" });
+        && recovery_serial.contains("R07_NEW_PUBLICATIONS=0") && healthy_pass;
+    let result = format!("{{\"case\":\"{}\",\"parent_writer_pid\":{},\"writer_pid\":{},\"recovery_pid\":{},\"healthy_control_pid\":{},\"cutpoint\":{},\"frontier_update_zero_of_3\":{},\"writer_status\":\"SIGKILL\",\"recovery\":{},\"allocator_rejection\":{},\"publication_rejection\":{},\"new_dataids\":0,\"new_publications\":0,\"healthy_control\":{},\"result\":\"{}\"}}\n", label, parent_pid, writer_pid, recovery_pid, healthy_pid, writer_serial.contains(marker), frontier_zero, recovery_serial.contains("R07_FRONTIER_ROLLBACK_DETECTED"), recovery_serial.contains("R07_ALLOCATOR_REJECTED_READ_ONLY"), recovery_serial.contains("R07_PUBLICATION_REJECTED_READ_ONLY"), healthy_pass, if strict_pass { "STRICT_PASS" } else { "NOT_VERIFIED" });
     std::fs::write(format!("{}/result.json", base), result)?;
     Ok(())
 }
