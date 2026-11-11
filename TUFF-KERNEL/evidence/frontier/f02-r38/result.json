@@ -1,0 +1,1 @@
+{"case":"f02-r37","parent_writer_pid":1224307,"writer_pid":1224351,"recovery_pid":1224384,"healthy_control_pid":1225518,"cutpoint":true,"frontier_update_zero_of_3":true,"writer_status":"SIGKILL","recovery":true,"allocator_rejection":true,"publication_rejection":true,"new_dataids":0,"new_publications":0,"healthy_control":true,"result":"STRICT_PASS"}
