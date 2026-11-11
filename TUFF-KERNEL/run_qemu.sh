@@ -36,8 +36,12 @@ elif [[ "$STORAGE_PROBE" == "f01-pre-replica1" ]]; then
     BUILD_FEATURES+=(--features storage-qemu-r07-f01)
 elif [[ "$STORAGE_PROBE" == "f02-one-replica" ]]; then
     BUILD_FEATURES+=(--features storage-qemu-r07-f02)
+elif [[ "$STORAGE_PROBE" == "f03-before-allocation-ack" ]]; then
+    BUILD_FEATURES+=(--features storage-qemu-r07-f03)
 elif [[ "$STORAGE_PROBE" == "r07-recover-witness" ]]; then
     BUILD_FEATURES+=(--features storage-qemu-r07-recover-witness)
+elif [[ "$STORAGE_PROBE" == "f03-recover" ]]; then
+    BUILD_FEATURES+=(--features storage-qemu-r07-recover-f03)
 elif [[ "$STORAGE_PROBE" == "p3-p5" ]]; then
     BUILD_FEATURES+=(--features storage-qemu-p3-p5-integrated-probe)
 elif [[ "$STORAGE_PROBE" == "p3-p5-recover" ]]; then
@@ -110,10 +114,10 @@ elif [[ "$STORAGE_PROBE" == "3" ]]; then
         fi
         QEMU_STORAGE+=(-drive "id=storageprobe${index},if=none,format=raw,file=$image" -device "virtio-blk-pci,drive=storageprobe${index},disable-legacy=off")
     done
-elif [[ "$STORAGE_PROBE" == "r07-frontier-witness" || "$STORAGE_PROBE" == "r07-parent-checkpoint" || "$STORAGE_PROBE" == "r07-advance-frontier" || "$STORAGE_PROBE" == "f01-pre-replica1" || "$STORAGE_PROBE" == "f02-one-replica" || "$STORAGE_PROBE" == "r07-recover-witness" ]]; then
+elif [[ "$STORAGE_PROBE" == "r07-frontier-witness" || "$STORAGE_PROBE" == "r07-parent-checkpoint" || "$STORAGE_PROBE" == "r07-advance-frontier" || "$STORAGE_PROBE" == "f01-pre-replica1" || "$STORAGE_PROBE" == "f02-one-replica" || "$STORAGE_PROBE" == "f03-before-allocation-ack" || "$STORAGE_PROBE" == "r07-recover-witness" || "$STORAGE_PROBE" == "f03-recover" ]]; then
     for index in 0 1 2 3; do
         image="$MEDIA_DIR/storage-qemu-r07-${index}.raw"
-        if [[ "$STORAGE_PROBE" == "r07-recover-witness" && ! -f "$image" ]]; then
+        if [[ ("$STORAGE_PROBE" == "r07-recover-witness" || "$STORAGE_PROBE" == "f03-recover") && ! -f "$image" ]]; then
             echo "Missing R07 media: $image" >&2
             exit 1
         fi

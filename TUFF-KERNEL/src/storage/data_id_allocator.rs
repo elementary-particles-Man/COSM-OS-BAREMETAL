@@ -53,6 +53,10 @@ impl<B: FrontierPersistence> DataIdAllocator<B> {
         self.state
     }
 
+    pub fn frontier_confirmed(&self) -> bool {
+        self.state == FrontierState::Confirmed
+    }
+
     pub fn enter_read_only(&mut self) {
         self.read_only = true;
         self.state = FrontierState::Unknown;

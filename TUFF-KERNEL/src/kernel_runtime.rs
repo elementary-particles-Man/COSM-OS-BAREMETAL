@@ -23,6 +23,7 @@ use tuff_kernel::boot::boot_info::BootInfo;
     feature = "storage-qemu-r07-parent-checkpoint",
     feature = "storage-qemu-r07-advance-frontier",
     feature = "storage-qemu-r07-f02",
+    feature = "storage-qemu-r07-f03",
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-p3-p5-sjn-human-probe",
@@ -46,7 +47,10 @@ use tuff_kernel::storage::block_device::BlockDevice;
     feature = "storage-qemu-r07-recover-witness"
 ))]
 use tuff_kernel::storage::commit_evidence::CommitEvidence;
-#[cfg(feature = "storage-qemu-r07-recover-witness")]
+#[cfg(any(
+    feature = "storage-qemu-r07-recover-witness",
+    feature = "storage-qemu-r07-recover-f03"
+))]
 use tuff_kernel::storage::data_id_allocator::DataIdAllocator;
 #[cfg(any(
     feature = "storage-qemu-p3-p5-integrated-probe",
@@ -65,7 +69,8 @@ use tuff_kernel::storage::frontier_journal::PhysicalFrontierBackend;
     feature = "storage-qemu-r07-recover-witness",
     feature = "storage-qemu-r07-parent-checkpoint",
     feature = "storage-qemu-r07-advance-frontier",
-    feature = "storage-qemu-r07-f02"
+    feature = "storage-qemu-r07-f02",
+    feature = "storage-qemu-r07-f03"
 ))]
 use tuff_kernel::storage::frontier_journal::{FrontierJournalRecord, FRONTIER_LBA};
 #[cfg(any(
@@ -73,7 +78,8 @@ use tuff_kernel::storage::frontier_journal::{FrontierJournalRecord, FRONTIER_LBA
     feature = "storage-qemu-r07-recover-witness",
     feature = "storage-qemu-r07-parent-checkpoint",
     feature = "storage-qemu-r07-advance-frontier",
-    feature = "storage-qemu-r07-f02"
+    feature = "storage-qemu-r07-f02",
+    feature = "storage-qemu-r07-f03"
 ))]
 use tuff_kernel::storage::frontier_witness::{DurableFrontierWitness, WitnessRecord};
 #[cfg(any(
@@ -88,7 +94,8 @@ use tuff_kernel::storage::genesis::GenesisRecord;
     feature = "storage-qemu-p3-p5-human-commit-probe",
     feature = "storage-qemu-r07-parent-checkpoint",
     feature = "storage-qemu-r07-advance-frontier",
-    feature = "storage-qemu-r07-f02"
+    feature = "storage-qemu-r07-f02",
+    feature = "storage-qemu-r07-f03"
 ))]
 use tuff_kernel::storage::genesis_identity::{DataId, FsUuid, ObjectIdentity};
 #[cfg(any(
@@ -99,7 +106,8 @@ use tuff_kernel::storage::genesis_identity::{DataId, FsUuid, ObjectIdentity};
 use tuff_kernel::storage::metadata_cow::PhysicalMetadataCow;
 #[cfg(any(
     feature = "storage-qemu-r07-recover-witness",
-    feature = "storage-qemu-r07-f02"
+    feature = "storage-qemu-r07-f02",
+    feature = "storage-qemu-r07-f03"
 ))]
 use tuff_kernel::storage::metadata_store::SECTORS_PER_RECORD;
 #[cfg(any(
@@ -108,7 +116,8 @@ use tuff_kernel::storage::metadata_store::SECTORS_PER_RECORD;
     feature = "storage-qemu-p3-p5-human-commit-probe",
     feature = "storage-qemu-r07-parent-checkpoint",
     feature = "storage-qemu-r07-advance-frontier",
-    feature = "storage-qemu-r07-f02"
+    feature = "storage-qemu-r07-f02",
+    feature = "storage-qemu-r07-f03"
 ))]
 use tuff_kernel::storage::metadata_store::{ReplicaDevices, ThreeReplicaMetadataStore};
 #[cfg(any(
@@ -291,7 +300,8 @@ pub fn enter(boot_info: &BootInfo) -> ! {
     #[cfg(any(
         feature = "storage-qemu-r07-parent-checkpoint",
         feature = "storage-qemu-r07-advance-frontier",
-        feature = "storage-qemu-r07-f02"
+        feature = "storage-qemu-r07-f02",
+        feature = "storage-qemu-r07-f03"
     ))]
     unsafe {
         let locations = match pcie::find_legacy_virtio_blocks_4() {
@@ -412,6 +422,13 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         }
         if frontier.persist_record(next).is_err() {
             fatal_halt("R07 frontier persist failed");
+        }
+        #[cfg(feature = "storage-qemu-r07-f03")]
+        {
+            serial_println!("TUFF-R07: F03_CUTPOINT_ARMED frontier_replicas_advanced=3 witness_highwater=2 dataid2_ack=false");
+            loop {
+                unsafe { asm!("cli; hlt") }
+            }
         }
         serial_println!(
             "TUFF-R07: PRODUCTION_FRONTIER_PERSISTED issued_highwater={}",
@@ -1345,6 +1362,56 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             } else {
                 serial_println!("TUFF-R07: R07_FRONTIER_MATCH");
                 serial_println!("TUFF-R07: R07_HEALTHY_RECOVERY");
+                #[cfg(feature = "storage-qemu-r07-recover-f03")]
+                {
+                    let allocator_first = VirtioBlkPci::probe_at(locations[0].0, locations[0].1)
+                        .map_err(|_| "F03 allocator replica unavailable")?;
+                    let allocator_second = VirtioBlkPci::probe_at(locations[1].0, locations[1].1)
+                        .map_err(|_| "F03 allocator replica unavailable")?;
+                    let allocator_third = VirtioBlkPci::probe_at(locations[2].0, locations[2].1)
+                        .map_err(|_| "F03 allocator replica unavailable")?;
+                    let allocator_devices = ReplicaDevices {
+                        first: Replica3nLocation::new(locations[0].0, locations[0].1),
+                        second: Replica3nLocation::new(locations[1].0, locations[1].1),
+                        third: Replica3nLocation::new(locations[2].0, locations[2].1),
+                    };
+                    let allocator_backend = PhysicalFrontierBackend {
+                        store: ThreeReplicaMetadataStore::new(
+                            allocator_devices,
+                            allocator_first,
+                            allocator_second,
+                            allocator_third,
+                        )
+                        .map_err(|_| "F03 allocator duplicate replica")?,
+                        fs_uuid,
+                        sequence: data_frontier
+                            .checked_add(1)
+                            .ok_or("F03 allocator sequence overflow")?,
+                        previous_digest: [0; 32],
+                    };
+                    let mut allocator = DataIdAllocator::load(allocator_backend);
+                    if !allocator.frontier_confirmed() {
+                        return Err("F03 allocator frontier unknown");
+                    }
+                    match allocator.allocate() {
+                        Ok(DataId(3)) => {
+                            witness
+                                .issue_next(fs_uuid)
+                                .map_err(|_| "F03 witness highwater update failed")?;
+                            serial_println!(
+                                "TUFF-R07: F03_ALLOCATOR_RETURNED data_id=3 data_id2_reused=0 post_witness=3"
+                            );
+                        }
+                        Ok(value) => return Err("F03 allocator returned unexpected DataId"),
+                        Err(tuff_kernel::storage::data_id_allocator::AllocationError::FrontierUnknown) => {
+                            return Err("F03 allocator frontier unknown")
+                        }
+                        Err(tuff_kernel::storage::data_id_allocator::AllocationError::PersistenceFailed) => {
+                            return Err("F03 allocator persistence failed")
+                        }
+                        Err(_) => return Err("F03 allocator unexpectedly rejected healthy allocation"),
+                    }
+                }
             }
             Ok(())
         })();

@@ -1376,6 +1376,8 @@ fn frontier_cutpoint_case(root: &str, label: &str, probe: &str, marker: &str) ->
         frontier_zero &= if label == "f02-r37" {
             (index == 0 && records.len() == 2 && records[1].2 == 2)
                 || (index != 0 && records.len() == 1 && records[0].2 == 1)
+        } else if label == "f03-r39" {
+            records.len() == 2 && records[1].2 == 2
         } else {
             records.len() == 1 && records[0].2 == 1
         };
@@ -1386,8 +1388,9 @@ fn frontier_cutpoint_case(root: &str, label: &str, probe: &str, marker: &str) ->
     std::fs::write(format!("{}/frontier-records.json", base), frontier_json)?;
     let recovery_pid_file = format!("{}/recovery.pid", base);
     let recovery_status_file = format!("{}/recovery.status", base);
+    let recovery_probe = if label == "f03-r39" { "f03-recover" } else { "r07-recover-witness" };
     let recovery = Command::new("bash").arg(format!("{}/run_qemu.sh", root))
-        .env("STORAGE_PROBE", "r07-recover-witness").env("CARGO_TARGET_DIR", "/tmp/tuff-f01-recovery")
+        .env("STORAGE_PROBE", recovery_probe).env("CARGO_TARGET_DIR", format!("/tmp/tuff-{}-recovery", label))
         .env("QEMU_MEDIA_DIR", &base).env("QEMU_EXTERNAL_PID_FILE", &recovery_pid_file)
         .env("QEMU_EXTERNAL_STATUS_FILE", &recovery_status_file).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
     let _ = recovery.id();
@@ -1407,6 +1410,16 @@ fn frontier_cutpoint_case(root: &str, label: &str, probe: &str, marker: &str) ->
     let recovery_pid = wait_for_file(&recovery_pid_file)?;
     let _ = Command::new("kill").args(["-TERM", &recovery_pid]).status();
     std::fs::write(format!("{}/{}-recovery.serial.log", base, label), &recovery_serial)?;
+    let mut post_frontier_json = String::from("{");
+    let mut post_frontier_ok = true;
+    for index in 0..3 {
+        let records = frontier_records(&format!("{}/storage-qemu-r07-{}.raw", base, index))?;
+        post_frontier_ok &= records.last().map(|record| record.2 == 3).unwrap_or(false);
+        if index != 0 { post_frontier_json.push(','); }
+        post_frontier_json.push_str(&format!("\"replica{}\":{:?}", index, records));
+    }
+    post_frontier_json.push('}');
+    std::fs::write(format!("{}/post-frontier-records.json", base), post_frontier_json)?;
     let healthy_pid_file = format!("{}/healthy-recovery.pid", base);
     let healthy_status_file = format!("{}/healthy-recovery.status", base);
     let healthy = Command::new("bash").arg(format!("{}/run_qemu.sh", root))
@@ -1428,14 +1441,25 @@ fn frontier_cutpoint_case(root: &str, label: &str, probe: &str, marker: &str) ->
     std::fs::write(format!("{}/healthy-control.serial.log", base), &healthy_serial)?;
     let healthy_pass = healthy_serial.contains("R07_FRONTIER_MATCH")
         && !healthy_serial.contains("R07_FRONTIER_ROLLBACK_DETECTED");
-    let strict_pass = writer_serial.contains(marker)
-        && frontier_zero
-        && recovery_serial.contains("R07_FRONTIER_ROLLBACK_DETECTED")
-        && recovery_serial.contains("R07_ALLOCATOR_REJECTED_READ_ONLY")
-        && recovery_serial.contains("R07_PUBLICATION_REJECTED_READ_ONLY")
-        && recovery_serial.contains("R07_NEW_DATAIDS=0")
-        && recovery_serial.contains("R07_NEW_PUBLICATIONS=0") && healthy_pass;
-    let result = format!("{{\"case\":\"{}\",\"parent_writer_pid\":{},\"writer_pid\":{},\"recovery_pid\":{},\"healthy_control_pid\":{},\"cutpoint\":{},\"frontier_update_zero_of_3\":{},\"writer_status\":\"SIGKILL\",\"recovery\":{},\"allocator_rejection\":{},\"publication_rejection\":{},\"new_dataids\":0,\"new_publications\":0,\"healthy_control\":{},\"result\":\"{}\"}}\n", label, parent_pid, writer_pid, recovery_pid, healthy_pid, writer_serial.contains(marker), frontier_zero, recovery_serial.contains("R07_FRONTIER_ROLLBACK_DETECTED"), recovery_serial.contains("R07_ALLOCATOR_REJECTED_READ_ONLY"), recovery_serial.contains("R07_PUBLICATION_REJECTED_READ_ONLY"), healthy_pass, if strict_pass { "STRICT_PASS" } else { "NOT_VERIFIED" });
+    let f03_allocator = recovery_serial.contains("F03_ALLOCATOR_RETURNED data_id=3 data_id2_reused=0");
+    let strict_pass = if label == "f03-r39" {
+        writer_serial.contains(marker)
+            && frontier_zero
+            && recovery_serial.contains("R07_FRONTIER_MATCH")
+            && f03_allocator
+            && post_frontier_ok
+            && healthy_pass
+    } else {
+        writer_serial.contains(marker)
+            && frontier_zero
+            && recovery_serial.contains("R07_FRONTIER_ROLLBACK_DETECTED")
+            && recovery_serial.contains("R07_ALLOCATOR_REJECTED_READ_ONLY")
+            && recovery_serial.contains("R07_PUBLICATION_REJECTED_READ_ONLY")
+            && recovery_serial.contains("R07_NEW_DATAIDS=0")
+            && recovery_serial.contains("R07_NEW_PUBLICATIONS=0")
+            && healthy_pass
+    };
+    let result = format!("{{\"case\":\"{}\",\"parent_writer_pid\":{},\"writer_pid\":{},\"recovery_pid\":{},\"healthy_control_pid\":{},\"cutpoint\":{},\"frontier_update_zero_of_3\":{},\"writer_status\":\"SIGKILL\",\"recovery\":{},\"allocator_rejection\":{},\"publication_rejection\":{},\"new_dataids\":0,\"new_publications\":0,\"healthy_control\":{},\"f03_allocator_dataid3\":{},\"post_frontier_3n\":{},\"result\":\"{}\"}}\n", label, parent_pid, writer_pid, recovery_pid, healthy_pid, writer_serial.contains(marker), frontier_zero, recovery_serial.contains("R07_FRONTIER_ROLLBACK_DETECTED"), recovery_serial.contains("R07_ALLOCATOR_REJECTED_READ_ONLY"), recovery_serial.contains("R07_PUBLICATION_REJECTED_READ_ONLY"), healthy_pass, f03_allocator, post_frontier_ok, if strict_pass { "STRICT_PASS" } else { "NOT_VERIFIED" });
     std::fs::write(format!("{}/result.json", base), result)?;
     Ok(())
 }
@@ -1473,6 +1497,7 @@ fn main() -> io::Result<()> {
         Some("r07-two-stage-rollback") if args.len() >= 3 => r07_two_stage_rollback(&args[2]),
         Some("f01-pre-replica1") if args.len() >= 3 => frontier_cutpoint_case(&args[2], "f01-r36", "f01-pre-replica1", "F01_CUTPOINT_ARMED"),
         Some("f02-one-replica") if args.len() >= 3 => frontier_cutpoint_case(&args[2], "f02-r37", "f02-one-replica", "F02_CUTPOINT_ARMED"),
+        Some("f03-before-allocation-ack") if args.len() >= 3 => frontier_cutpoint_case(&args[2], "f03-r39", "f03-before-allocation-ack", "F03_CUTPOINT_ARMED"),
         _ => {
             eprintln!("usage: {} ... | r12-r01|r12-r02|r12-all KERNEL_ROOT | r15-r03|r15-r04|r15-r05|r15-all KERNEL_ROOT", Path::new(&args[0]).display());
             Err(io::Error::new(
