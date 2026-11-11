@@ -8,3 +8,8 @@ f02-r37/**/*.pid
 f02-r37/**/*.status
 f02-r37/run-*/
 f02-r37/parent/
+f03-r39/**/*.raw
+f03-r39/**/*.pid
+f03-r39/**/*.status
+f03-r39/run-*/
+f03-r39/parent/
