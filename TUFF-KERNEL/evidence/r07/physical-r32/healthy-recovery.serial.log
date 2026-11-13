@@ -7,7 +7,7 @@ BdsDxe: starting Boot0005 "UEFI QEMU HARDDISK QM00001 " from PciRoot(0x0)/Pci(0x
 --- TUFF-KERNEL SOVEREIGN REBIRTH (REFINED) ---
 TUFF-BOOT: Kernel-owned BootInfo boundary initialized (SKELETON).
 TUFF-BOOT: Framebuffer captured at 0x80000000 (size 4096000 bytes)
-TUFF-BOOT: Kernel image loaded at 0x1e1b0000 (size 782336 bytes)
+TUFF-BOOT: Kernel image loaded at 0x1e1b1000 (size 782336 bytes)
 TUFF-BOOT: Attempting to exit UEFI Boot Services...
 TUFF-BOOT: Successfully exited UEFI Boot Services.
 TUFF-BOOT: Final memory map captured (130 descriptors copied to static buffer)
@@ -115,6 +115,8 @@ TUFF-STORAGE [VIRTIO]: submit kind=0 lba=8 avail_before=1 used_before=1
 TUFF-STORAGE [VIRTIO]: complete avail=2 used=2 status=0 device_status=7
 TUFF-STORAGE [VIRTIO]: submit kind=0 lba=16 avail_before=2 used_before=2
 TUFF-STORAGE [VIRTIO]: complete avail=3 used=3 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=24 avail_before=3 used_before=3
+TUFF-STORAGE [VIRTIO]: complete avail=4 used=4 status=0 device_status=7
 TUFF-STORAGE [VIRTIO]: BAR=0x6180 HOST-FEATURES=0x79006e54 GUEST-FEATURES=0x200
 TUFF-STORAGE [VIRTIO]: queue_size=1024 queue_phys=0x36000 bytes=32768 avail=0x4000 used=0x5000
 TUFF-STORAGE [VIRTIO]: BAR=0x6100 HOST-FEATURES=0x79006e54 GUEST-FEATURES=0x200
@@ -157,9 +159,39 @@ TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2096 avail_before=9 used_before=9
 TUFF-STORAGE [VIRTIO]: complete avail=10 used=10 status=0 device_status=7
 TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2104 avail_before=10 used_before=10
 TUFF-STORAGE [VIRTIO]: complete avail=11 used=11 status=0 device_status=7
-TUFF-R07: R07_WITNESS_RECOVERY highwater=2 sequence=1 data_frontier=2 data_id=2
-TUFF-R07: R07_FRONTIER_MATCH
-TUFF-R07: R07_HEALTHY_RECOVERY
+TUFF-R07: R07_WITNESS_RECOVERY highwater=3 sequence=2 data_frontier=2 data_id=2
+TUFF-R07: R07_FRONTIER_ROLLBACK_DETECTED witness_highwater=3 data_frontier=2
+TUFF-R07: R07_READ_ONLY
+TUFF-R07: R07_ALLOCATOR_REQUEST_ENTERED
+TUFF-STORAGE [VIRTIO]: BAR=0x6180 HOST-FEATURES=0x79006e54 GUEST-FEATURES=0x200
+TUFF-STORAGE [VIRTIO]: queue_size=1024 queue_phys=0x51000 bytes=32768 avail=0x4000 used=0x5000
+TUFF-STORAGE [VIRTIO]: BAR=0x6100 HOST-FEATURES=0x79006e54 GUEST-FEATURES=0x200
+TUFF-STORAGE [VIRTIO]: queue_size=1024 queue_phys=0x5a000 bytes=32768 avail=0x4000 used=0x5000
+TUFF-STORAGE [VIRTIO]: BAR=0x6080 HOST-FEATURES=0x79006e54 GUEST-FEATURES=0x200
+TUFF-STORAGE [VIRTIO]: queue_size=1024 queue_phys=0x63000 bytes=32768 avail=0x4000 used=0x5000
+TUFF-R07: R07_ALLOCATOR_REJECTED_READ_ONLY
+TUFF-R07: R07_PUBLICATION_REQUEST_ENTERED
+TUFF-STORAGE [VIRTIO]: BAR=0x6180 HOST-FEATURES=0x79006e54 GUEST-FEATURES=0x200
+TUFF-STORAGE [VIRTIO]: queue_size=1024 queue_phys=0x6c000 bytes=32768 avail=0x4000 used=0x5000
+TUFF-STORAGE [VIRTIO]: BAR=0x6100 HOST-FEATURES=0x79006e54 GUEST-FEATURES=0x200
+TUFF-STORAGE [VIRTIO]: queue_size=1024 queue_phys=0x75000 bytes=32768 avail=0x4000 used=0x5000
+TUFF-STORAGE [VIRTIO]: BAR=0x6080 HOST-FEATURES=0x79006e54 GUEST-FEATURES=0x200
+TUFF-STORAGE [VIRTIO]: queue_size=1024 queue_phys=0x7e000 bytes=32768 avail=0x4000 used=0x5000
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=16384 avail_before=0 used_before=0
+TUFF-STORAGE [VIRTIO]: complete avail=1 used=1 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=16384 avail_before=0 used_before=0
+TUFF-STORAGE [VIRTIO]: complete avail=1 used=1 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=16384 avail_before=0 used_before=0
+TUFF-STORAGE [VIRTIO]: complete avail=1 used=1 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=65536 avail_before=1 used_before=1
+TUFF-STORAGE [VIRTIO]: complete avail=2 used=2 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=65536 avail_before=1 used_before=1
+TUFF-STORAGE [VIRTIO]: complete avail=2 used=2 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=65536 avail_before=1 used_before=1
+TUFF-STORAGE [VIRTIO]: complete avail=2 used=2 status=0 device_status=7
+TUFF-R07: R07_PUBLICATION_REJECTED_READ_ONLY
+TUFF-R07: R07_NEW_DATAIDS=0
+TUFF-R07: R07_NEW_PUBLICATIONS=0
 TUFF-COMMANDER [CPU-01]: Feature Detection Result:
   ISA: MMX:1 SSE:1 SSE2:1 SSE3:1 SSSE3:1 SSE4.1:1 SSE4.2:1 SSE4a:1
   EXT: AVX:1 AVX2:1 FMA3:1 BMI1:1 BMI2:1 AES:1 SHA:1 AMD-V:1

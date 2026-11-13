@@ -7,7 +7,7 @@ BdsDxe: starting Boot0005 "UEFI QEMU HARDDISK QM00001 " from PciRoot(0x0)/Pci(0x
 --- TUFF-KERNEL SOVEREIGN REBIRTH (REFINED) ---
 TUFF-BOOT: Kernel-owned BootInfo boundary initialized (SKELETON).
 TUFF-BOOT: Framebuffer captured at 0x80000000 (size 4096000 bytes)
-TUFF-BOOT: Kernel image loaded at 0x1e1b0000 (size 782336 bytes)
+TUFF-BOOT: Kernel image loaded at 0x1e1b1000 (size 782336 bytes)
 TUFF-BOOT: Attempting to exit UEFI Boot Services...
 TUFF-BOOT: Successfully exited UEFI Boot Services.
 TUFF-BOOT: Final memory map captured (130 descriptors copied to static buffer)
@@ -48,80 +48,63 @@ TUFF-STORAGE [VIRTIO]: submit kind=0 lba=16424 avail_before=1 used_before=1
 TUFF-STORAGE [VIRTIO]: complete avail=2 used=2 status=0 device_status=7
 TUFF-STORAGE [VIRTIO]: submit kind=0 lba=16424 avail_before=1 used_before=1
 TUFF-STORAGE [VIRTIO]: complete avail=2 used=2 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=16416 avail_before=2 used_before=2
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2048 avail_before=2 used_before=2
 TUFF-STORAGE [VIRTIO]: complete avail=3 used=3 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=16416 avail_before=2 used_before=2
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2048 avail_before=2 used_before=2
 TUFF-STORAGE [VIRTIO]: complete avail=3 used=3 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=16416 avail_before=2 used_before=2
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2048 avail_before=2 used_before=2
 TUFF-STORAGE [VIRTIO]: complete avail=3 used=3 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=16408 avail_before=3 used_before=3
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2056 avail_before=3 used_before=3
 TUFF-STORAGE [VIRTIO]: complete avail=4 used=4 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=16408 avail_before=3 used_before=3
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2056 avail_before=3 used_before=3
 TUFF-STORAGE [VIRTIO]: complete avail=4 used=4 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=16408 avail_before=3 used_before=3
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2056 avail_before=3 used_before=3
 TUFF-STORAGE [VIRTIO]: complete avail=4 used=4 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=16384 avail_before=4 used_before=4
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2064 avail_before=4 used_before=4
 TUFF-STORAGE [VIRTIO]: complete avail=5 used=5 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=16384 avail_before=4 used_before=4
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2064 avail_before=4 used_before=4
 TUFF-STORAGE [VIRTIO]: complete avail=5 used=5 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=16384 avail_before=4 used_before=4
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2064 avail_before=4 used_before=4
 TUFF-STORAGE [VIRTIO]: complete avail=5 used=5 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2048 avail_before=5 used_before=5
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2072 avail_before=5 used_before=5
 TUFF-STORAGE [VIRTIO]: complete avail=6 used=6 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2048 avail_before=5 used_before=5
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2072 avail_before=5 used_before=5
 TUFF-STORAGE [VIRTIO]: complete avail=6 used=6 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2048 avail_before=5 used_before=5
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2072 avail_before=5 used_before=5
 TUFF-STORAGE [VIRTIO]: complete avail=6 used=6 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2056 avail_before=6 used_before=6
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2080 avail_before=6 used_before=6
 TUFF-STORAGE [VIRTIO]: complete avail=7 used=7 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2056 avail_before=6 used_before=6
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2080 avail_before=6 used_before=6
 TUFF-STORAGE [VIRTIO]: complete avail=7 used=7 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2056 avail_before=6 used_before=6
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2080 avail_before=6 used_before=6
 TUFF-STORAGE [VIRTIO]: complete avail=7 used=7 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2064 avail_before=7 used_before=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2088 avail_before=7 used_before=7
 TUFF-STORAGE [VIRTIO]: complete avail=8 used=8 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2064 avail_before=7 used_before=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2088 avail_before=7 used_before=7
 TUFF-STORAGE [VIRTIO]: complete avail=8 used=8 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2064 avail_before=7 used_before=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2088 avail_before=7 used_before=7
 TUFF-STORAGE [VIRTIO]: complete avail=8 used=8 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2072 avail_before=8 used_before=8
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2096 avail_before=8 used_before=8
 TUFF-STORAGE [VIRTIO]: complete avail=9 used=9 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2072 avail_before=8 used_before=8
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2096 avail_before=8 used_before=8
 TUFF-STORAGE [VIRTIO]: complete avail=9 used=9 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2072 avail_before=8 used_before=8
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2096 avail_before=8 used_before=8
 TUFF-STORAGE [VIRTIO]: complete avail=9 used=9 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2080 avail_before=9 used_before=9
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2104 avail_before=9 used_before=9
 TUFF-STORAGE [VIRTIO]: complete avail=10 used=10 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2080 avail_before=9 used_before=9
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2104 avail_before=9 used_before=9
 TUFF-STORAGE [VIRTIO]: complete avail=10 used=10 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2080 avail_before=9 used_before=9
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2104 avail_before=9 used_before=9
 TUFF-STORAGE [VIRTIO]: complete avail=10 used=10 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2088 avail_before=10 used_before=10
-TUFF-STORAGE [VIRTIO]: complete avail=11 used=11 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2088 avail_before=10 used_before=10
-TUFF-STORAGE [VIRTIO]: complete avail=11 used=11 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2088 avail_before=10 used_before=10
-TUFF-STORAGE [VIRTIO]: complete avail=11 used=11 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2096 avail_before=11 used_before=11
-TUFF-STORAGE [VIRTIO]: complete avail=12 used=12 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2096 avail_before=11 used_before=11
-TUFF-STORAGE [VIRTIO]: complete avail=12 used=12 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2096 avail_before=11 used_before=11
-TUFF-STORAGE [VIRTIO]: complete avail=12 used=12 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2104 avail_before=12 used_before=12
-TUFF-STORAGE [VIRTIO]: complete avail=13 used=13 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2104 avail_before=12 used_before=12
-TUFF-STORAGE [VIRTIO]: complete avail=13 used=13 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2104 avail_before=12 used_before=12
-TUFF-STORAGE [VIRTIO]: complete avail=13 used=13 status=0 device_status=7
-TUFF-STORAGE: P3_P5_RECOVERY_SELECTED_CURRENT data_id=1 generation=1 committed_ref=None commit_identity=[49, 6a, 32, 99, fb, f6, d2, 06, b1, cb, 2b, 53, 3a, 39, 37, 6d, e0, fd, 11, 25, 88, dd, 3c, 44, 4a, 90, 22, 57, 38, ca, f0, c7]
+TUFF-STORAGE: P3_P5_RECOVERY_SELECTED_CURRENT data_id=2 generation=12 committed_ref=Some(DataId(1)) commit_identity=[bd, 75, 1b, 4a, fd, c4, ca, ba, a5, 51, cf, 2c, 81, 9a, 29, 3c, ee, 03, 85, 6c, 03, bd, 7f, a3, 50, c7, d9, 54, b7, 9a, 83, 18]
 TUFF-STORAGE: P3_P5_CURRENT_READER_QEMU_VERIFIED
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=65536 avail_before=13 used_before=13
-TUFF-STORAGE [VIRTIO]: complete avail=14 used=14 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=65536 avail_before=13 used_before=13
-TUFF-STORAGE [VIRTIO]: complete avail=14 used=14 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=65536 avail_before=13 used_before=13
-TUFF-STORAGE [VIRTIO]: complete avail=14 used=14 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=65568 avail_before=10 used_before=10
+TUFF-STORAGE [VIRTIO]: complete avail=11 used=11 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=65568 avail_before=10 used_before=10
+TUFF-STORAGE [VIRTIO]: complete avail=11 used=11 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=65568 avail_before=10 used_before=10
+TUFF-STORAGE [VIRTIO]: complete avail=11 used=11 status=0 device_status=7
+TUFF-STORAGE: HUMAN_STATE_RECOVERED generation=12 committed_ref=Some(DataId(1)) pending=0
 TUFF-STORAGE: P3_P5_RESTART_RECOVERY_VERIFIED
 TUFF-STORAGE: P3_P5_RAW_RECOVERY_VERIFIED
 TUFF-STORAGE [VIRTIO]: BAR=0x6000 HOST-FEATURES=0x79006e54 GUEST-FEATURES=0x200
@@ -132,6 +115,8 @@ TUFF-STORAGE [VIRTIO]: submit kind=0 lba=8 avail_before=1 used_before=1
 TUFF-STORAGE [VIRTIO]: complete avail=2 used=2 status=0 device_status=7
 TUFF-STORAGE [VIRTIO]: submit kind=0 lba=16 avail_before=2 used_before=2
 TUFF-STORAGE [VIRTIO]: complete avail=3 used=3 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=24 avail_before=3 used_before=3
+TUFF-STORAGE [VIRTIO]: complete avail=4 used=4 status=0 device_status=7
 TUFF-STORAGE [VIRTIO]: BAR=0x6180 HOST-FEATURES=0x79006e54 GUEST-FEATURES=0x200
 TUFF-STORAGE [VIRTIO]: queue_size=1024 queue_phys=0x36000 bytes=32768 avail=0x4000 used=0x5000
 TUFF-STORAGE [VIRTIO]: BAR=0x6100 HOST-FEATURES=0x79006e54 GUEST-FEATURES=0x200
@@ -151,24 +136,31 @@ TUFF-STORAGE [VIRTIO]: submit kind=0 lba=32 avail_before=1 used_before=1
 TUFF-STORAGE [VIRTIO]: complete avail=2 used=2 status=0 device_status=7
 TUFF-STORAGE [VIRTIO]: submit kind=0 lba=32 avail_before=1 used_before=1
 TUFF-STORAGE [VIRTIO]: complete avail=2 used=2 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2048 avail_before=2 used_before=2
+TUFF-R07: FRONTIER_RECORD sequence=2 next=3
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=40 avail_before=2 used_before=2
 TUFF-STORAGE [VIRTIO]: complete avail=3 used=3 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2056 avail_before=3 used_before=3
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=40 avail_before=2 used_before=2
+TUFF-STORAGE [VIRTIO]: complete avail=3 used=3 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=40 avail_before=2 used_before=2
+TUFF-STORAGE [VIRTIO]: complete avail=3 used=3 status=0 device_status=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2048 avail_before=3 used_before=3
 TUFF-STORAGE [VIRTIO]: complete avail=4 used=4 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2064 avail_before=4 used_before=4
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2056 avail_before=4 used_before=4
 TUFF-STORAGE [VIRTIO]: complete avail=5 used=5 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2072 avail_before=5 used_before=5
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2064 avail_before=5 used_before=5
 TUFF-STORAGE [VIRTIO]: complete avail=6 used=6 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2080 avail_before=6 used_before=6
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2072 avail_before=6 used_before=6
 TUFF-STORAGE [VIRTIO]: complete avail=7 used=7 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2088 avail_before=7 used_before=7
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2080 avail_before=7 used_before=7
 TUFF-STORAGE [VIRTIO]: complete avail=8 used=8 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2096 avail_before=8 used_before=8
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2088 avail_before=8 used_before=8
 TUFF-STORAGE [VIRTIO]: complete avail=9 used=9 status=0 device_status=7
-TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2104 avail_before=9 used_before=9
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2096 avail_before=9 used_before=9
 TUFF-STORAGE [VIRTIO]: complete avail=10 used=10 status=0 device_status=7
-TUFF-R07: R07_WITNESS_RECOVERY highwater=2 sequence=1 data_frontier=1 data_id=1
-TUFF-R07: R07_FRONTIER_ROLLBACK_DETECTED witness_highwater=2 data_frontier=1
+TUFF-STORAGE [VIRTIO]: submit kind=0 lba=2104 avail_before=10 used_before=10
+TUFF-STORAGE [VIRTIO]: complete avail=11 used=11 status=0 device_status=7
+TUFF-R07: R07_WITNESS_RECOVERY highwater=3 sequence=2 data_frontier=2 data_id=2
+TUFF-R07: R07_FRONTIER_ROLLBACK_DETECTED witness_highwater=3 data_frontier=2
 TUFF-R07: R07_READ_ONLY
 TUFF-R07: R07_ALLOCATOR_REQUEST_ENTERED
 TUFF-STORAGE [VIRTIO]: BAR=0x6180 HOST-FEATURES=0x79006e54 GUEST-FEATURES=0x200
