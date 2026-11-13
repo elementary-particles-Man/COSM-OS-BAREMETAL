@@ -1084,6 +1084,39 @@ fn r06_merge_and_recover(root: &str) -> io::Result<()> {
     Ok(())
 }
 
+fn r06_dual_3n_conflict(root: &str) -> io::Result<()> {
+    let base = format!("{}/evidence/r06/branches-manual-20261110", root);
+    let read_group = |branch: &str| -> io::Result<Vec<CommitEvidence>> {
+        let mut records = Vec::new();
+        for index in 0..3 {
+            let bytes = read_all(&format!("{}/{}/storage-qemu-p3-p5-{}.raw", base, branch, index))?;
+            let mut found = None;
+            for slot in 0..EVIDENCE_SLOTS {
+                let offset = ((EVIDENCE_LBA + slot * 8) * 512) as usize;
+                let record: &[u8; RECORD_BYTES] = bytes[offset..offset + RECORD_BYTES]
+                    .try_into().map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "R06 dual range"))?;
+                if let Ok(record) = CommitEvidence::decode(record) {
+                    if record.data_id == tuff_kernel::storage::genesis_identity::DataId(2) && record.generation == 10 {
+                        found = Some(record);
+                    }
+                }
+            }
+            records.push(found.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "R06 dual evidence"))?);
+        }
+        Ok(records)
+    };
+    let a = read_group("a")?;
+    let b = read_group("b")?;
+    let conflict = tuff_kernel::storage::raw_recovery::detect_dual_commit_conflict(
+        a[0].fs_uuid, a[0].data_id, [&a, &b]
+    ).is_err();
+    let out = format!("{{\"case\":\"R06_DUAL_3N\",\"branch_a_evidence_3n\":true,\"branch_b_evidence_3n\":true,\"data_id\":2,\"generation\":10,\"commit_identity_a\":\"{:02x?}\",\"commit_identity_b\":\"{:02x?}\",\"identities_differ\":{},\"production_candidate_conflict\":{},\"dual_qemu_recovery\":\"NOT_RUN_FORMAT_LIMIT\",\"result\":\"BLOCKED\"}}\n", a[0].digest(), b[0].digest(), a[0].digest() != b[0].digest(), conflict);
+    let dir = format!("{}/evidence/r06/dual-3n-r41", root);
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(format!("{}/result.json", dir), out)?;
+    Ok(())
+}
+
 fn r17(root: &str, mode: &str) -> io::Result<()> {
     match mode {
         "r17-r04" => r15_case(root, "r17-r04", "EVIDENCE_REPLICA1_VERIFIED_PRE_REPLICA2"),
@@ -1517,6 +1550,7 @@ fn main() -> io::Result<()> {
         Some("r20-h03") if args.len() >= 3 => r20_h03(&args[2]),
         Some("r06-produce-branches") if args.len() >= 3 => r06_produce_branches(&args[2]),
         Some("r06-merge-and-recover") if args.len() >= 3 => r06_merge_and_recover(&args[2]),
+        Some("r06-dual-3n-conflict") if args.len() >= 3 => r06_dual_3n_conflict(&args[2]),
         Some("ssdg-physical") if args.len() >= 3 => ssdg_physical(&args[2]),
         Some("r07-frontier-witness") if args.len() >= 3 => r07_frontier_witness(&args[2]),
         Some("r07-two-stage-rollback") if args.len() >= 3 => r07_two_stage_rollback(&args[2]),

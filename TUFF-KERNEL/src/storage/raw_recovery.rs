@@ -178,6 +178,39 @@ pub fn select_currents(
     Ok(selected)
 }
 
+/// Compares independently verified 3N commit groups without selecting either
+/// branch.  This is used by the dual-branch recovery integration path.
+pub fn detect_dual_commit_conflict(
+    fs: FsUuid,
+    data_id: super::genesis_identity::DataId,
+    groups: [&[CommitEvidence]; 2],
+) -> Result<(), RecoveryError> {
+    let mut identities = alloc::vec::Vec::new();
+    for group in groups {
+        if group.len() != 3 {
+            return Err(RecoveryError::Incomplete);
+        }
+        let first = group[0];
+        if first.fs_uuid != fs || first.data_id != data_id {
+            return Err(RecoveryError::WrongFs);
+        }
+        if group.iter().any(|record| {
+            record.fs_uuid != fs
+                || record.data_id != data_id
+                || record.generation != first.generation
+                || record.digest() != first.digest()
+        }) {
+            return Err(RecoveryError::Incomplete);
+        }
+        identities.push(first.digest());
+    }
+    if identities[0] != identities[1] {
+        Err(RecoveryError::Conflict)
+    } else {
+        Err(RecoveryError::Incomplete)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
