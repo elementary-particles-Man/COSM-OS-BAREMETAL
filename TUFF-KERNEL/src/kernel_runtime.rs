@@ -1389,7 +1389,10 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                             .ok_or("F03 allocator sequence overflow")?,
                         previous_digest: [0; 32],
                     };
-                    let mut allocator = DataIdAllocator::load(allocator_backend);
+                    let mut allocator = DataIdAllocator::restore_confirmed(
+                        allocator_backend,
+                        DataId(data_frontier.saturating_add(1)),
+                    );
                     if !allocator.frontier_confirmed() {
                         return Err("F03 allocator frontier unknown");
                     }

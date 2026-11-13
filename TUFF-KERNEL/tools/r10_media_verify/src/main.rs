@@ -10,6 +10,7 @@ use std::{
 use tuff_kernel::storage::commit_evidence::CommitEvidence;
 use tuff_kernel::storage::fmc_format::FmcControlSnapshot;
 use tuff_kernel::storage::frontier_journal::{FrontierJournalRecord, FRONTIER_LBA};
+use tuff_kernel::storage::frontier_witness::WitnessRecord;
 use tuff_kernel::storage::tod::TodDirectory;
 
 const MEDIA_BYTES: u64 = 67_108_864;
@@ -43,6 +44,21 @@ fn frontier_records(path: &str) -> io::Result<Vec<(u64, u64, u64)>> {
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "frontier range"))?;
         if let Ok(decoded) = FrontierJournalRecord::decode(record) {
             records.push((decoded.sequence, decoded.next.0, decoded.next.0.saturating_sub(1)));
+        }
+    }
+    Ok(records)
+}
+
+fn witness_records(path: &str) -> io::Result<Vec<(u64, u64)>> {
+    let bytes = read_all(path)?;
+    let mut records = Vec::new();
+    for sequence in 0..128u64 {
+        let offset = (sequence * 8 * 512) as usize;
+        let record: &[u8; RECORD_BYTES] = bytes[offset..offset + RECORD_BYTES]
+            .try_into()
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "witness range"))?;
+        if let Ok(decoded) = WitnessRecord::decode(record) {
+            records.push((decoded.sequence, decoded.max_issued_data_id));
         }
     }
     Ok(records)
@@ -1397,11 +1413,14 @@ fn frontier_cutpoint_case(root: &str, label: &str, probe: &str, marker: &str) ->
     let mut recovery_serial = String::new();
     for _ in 0..600 {
         recovery_serial = std::fs::read_to_string(format!("{}/qemu_serial.log", root)).unwrap_or_default();
+        let f03_complete = label != "f03-r39"
+            || recovery_serial.contains("F03_ALLOCATOR_RETURNED");
         if recovery_serial.contains("R07_WITNESS_RECOVERY")
             && (recovery_serial.contains("R07_FRONTIER_MATCH")
                 || (recovery_serial.contains("R07_FRONTIER_ROLLBACK_DETECTED")
                     && recovery_serial.contains("R07_ALLOCATOR_REJECTED_READ_ONLY")
                     && recovery_serial.contains("R07_PUBLICATION_REJECTED_READ_ONLY")))
+            && f03_complete
         {
             break;
         }
@@ -1409,6 +1428,8 @@ fn frontier_cutpoint_case(root: &str, label: &str, probe: &str, marker: &str) ->
     }
     let recovery_pid = wait_for_file(&recovery_pid_file)?;
     let _ = Command::new("kill").args(["-TERM", &recovery_pid]).status();
+    let _ = wait_for_file(&recovery_status_file);
+    thread::sleep(Duration::from_millis(200));
     std::fs::write(format!("{}/{}-recovery.serial.log", base, label), &recovery_serial)?;
     let mut post_frontier_json = String::from("{");
     let mut post_frontier_ok = true;
@@ -1420,6 +1441,9 @@ fn frontier_cutpoint_case(root: &str, label: &str, probe: &str, marker: &str) ->
     }
     post_frontier_json.push('}');
     std::fs::write(format!("{}/post-frontier-records.json", base), post_frontier_json)?;
+    let witness = witness_records(&format!("{}/storage-qemu-r07-3.raw", base))?;
+    let witness_ok = witness.last().map(|record| record.1 == 3).unwrap_or(false);
+    std::fs::write(format!("{}/witness-records.json", base), format!("{:?}\n", witness))?;
     let healthy_pid_file = format!("{}/healthy-recovery.pid", base);
     let healthy_status_file = format!("{}/healthy-recovery.status", base);
     let healthy = Command::new("bash").arg(format!("{}/run_qemu.sh", root))
@@ -1448,6 +1472,7 @@ fn frontier_cutpoint_case(root: &str, label: &str, probe: &str, marker: &str) ->
             && recovery_serial.contains("R07_FRONTIER_MATCH")
             && f03_allocator
             && post_frontier_ok
+            && witness_ok
             && healthy_pass
     } else {
         writer_serial.contains(marker)
@@ -1459,7 +1484,7 @@ fn frontier_cutpoint_case(root: &str, label: &str, probe: &str, marker: &str) ->
             && recovery_serial.contains("R07_NEW_PUBLICATIONS=0")
             && healthy_pass
     };
-    let result = format!("{{\"case\":\"{}\",\"parent_writer_pid\":{},\"writer_pid\":{},\"recovery_pid\":{},\"healthy_control_pid\":{},\"cutpoint\":{},\"frontier_update_zero_of_3\":{},\"writer_status\":\"SIGKILL\",\"recovery\":{},\"allocator_rejection\":{},\"publication_rejection\":{},\"new_dataids\":0,\"new_publications\":0,\"healthy_control\":{},\"f03_allocator_dataid3\":{},\"post_frontier_3n\":{},\"result\":\"{}\"}}\n", label, parent_pid, writer_pid, recovery_pid, healthy_pid, writer_serial.contains(marker), frontier_zero, recovery_serial.contains("R07_FRONTIER_ROLLBACK_DETECTED"), recovery_serial.contains("R07_ALLOCATOR_REJECTED_READ_ONLY"), recovery_serial.contains("R07_PUBLICATION_REJECTED_READ_ONLY"), healthy_pass, f03_allocator, post_frontier_ok, if strict_pass { "STRICT_PASS" } else { "NOT_VERIFIED" });
+    let result = format!("{{\"case\":\"{}\",\"parent_writer_pid\":{},\"writer_pid\":{},\"recovery_pid\":{},\"healthy_control_pid\":{},\"cutpoint\":{},\"frontier_update_zero_of_3\":{},\"writer_status\":\"SIGKILL\",\"recovery\":{},\"allocator_rejection\":{},\"publication_rejection\":{},\"new_dataids\":0,\"new_publications\":0,\"healthy_control\":{},\"f03_allocator_dataid3\":{},\"post_frontier_3n\":{},\"post_witness_3\":{},\"result\":\"{}\"}}\n", label, parent_pid, writer_pid, recovery_pid, healthy_pid, writer_serial.contains(marker), frontier_zero, recovery_serial.contains("R07_FRONTIER_ROLLBACK_DETECTED"), recovery_serial.contains("R07_ALLOCATOR_REJECTED_READ_ONLY"), recovery_serial.contains("R07_PUBLICATION_REJECTED_READ_ONLY"), healthy_pass, f03_allocator, post_frontier_ok, witness_ok, if strict_pass { "STRICT_PASS" } else { "NOT_VERIFIED" });
     std::fs::write(format!("{}/result.json", base), result)?;
     Ok(())
 }

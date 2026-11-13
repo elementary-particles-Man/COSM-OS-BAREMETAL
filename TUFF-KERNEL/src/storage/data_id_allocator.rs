@@ -49,6 +49,15 @@ impl<B: FrontierPersistence> DataIdAllocator<B> {
             },
         }
     }
+
+    pub fn restore_confirmed(backend: B, next: DataId) -> Self {
+        Self {
+            backend,
+            next,
+            state: FrontierState::Confirmed,
+            read_only: false,
+        }
+    }
     pub fn state(&self) -> FrontierState {
         self.state
     }
