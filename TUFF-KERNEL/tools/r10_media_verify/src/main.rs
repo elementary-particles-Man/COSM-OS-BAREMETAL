@@ -1171,12 +1171,14 @@ fn r06_r45(root: &str) -> io::Result<()> {
     let out = format!("{}/evidence/r06/dual-3n-r45", root);
     std::fs::create_dir_all(&out)?;
     let mut hashes = String::from("{");
-    for (label, branch) in [("A", "a"), ("B", "b"), ("IDENTICAL", "a")] {
+    for label in ["DUAL", "A", "B", "IDENTICAL"] {
         let case_dir = format!("{}/{}", out, label.to_lowercase());
         std::fs::create_dir_all(&case_dir)?;
         let mut before = Vec::new();
         for index in 0..6 {
-            let src_branch = if label == "B" { "b" } else { "a" };
+            let src_branch = if label == "DUAL" {
+                if index < 3 { "a" } else { "b" }
+            } else if label == "B" { "b" } else { "a" };
             let src_index = index % 3;
             let src = format!("{}/{}/storage-qemu-p3-p5-{}.raw", source, src_branch, src_index);
             let dst = format!("{}/storage-qemu-r06-{}.raw", case_dir, index);
@@ -1185,29 +1187,38 @@ fn r06_r45(root: &str) -> io::Result<()> {
         }
         let witness = format!("{}/evidence/r07/physical-r32/storage-qemu-r07-3.raw", root);
         std::fs::copy(witness, format!("{}/storage-qemu-r06-6.raw", case_dir))?;
+        before.push(format!("\"6\":\"{:x?}\"", Sha256::digest(read_all(&format!("{}/storage-qemu-r06-6.raw", case_dir))?)));
         let pid_file = format!("{}/recovery.pid", case_dir);
         let status_file = format!("{}/recovery.status", case_dir);
-        let child = Command::new("bash").arg(format!("{}/run_qemu.sh", root))
+        let serial_file = format!("{}/serial.log", case_dir);
+        let mut child = Command::new("bash").arg(format!("{}/run_qemu.sh", root))
             .env("STORAGE_PROBE", "r06-dual").env("QEMU_MEDIA_DIR", &case_dir)
             .env("CARGO_TARGET_DIR", format!("/tmp/tuff-r45-{}", label.to_lowercase()))
+            .env("QEMU_SERIAL_FILE", &serial_file)
             .env("QEMU_EXTERNAL_PID_FILE", &pid_file).env("QEMU_EXTERNAL_STATUS_FILE", &status_file)
             .stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
         let mut serial = String::new();
         for _ in 0..600 {
-            serial = std::fs::read_to_string(format!("{}/qemu_serial.log", root)).unwrap_or_default();
+            serial = std::fs::read_to_string(&serial_file).unwrap_or_default();
             if serial.contains("TUFF-R06: RECOVERY_CONFLICT") || serial.contains("TUFF-R06: RECOVERY_SELECTED_SINGLE_IDENTITY") { break; }
             thread::sleep(Duration::from_millis(100));
         }
         let pid = wait_for_file(&pid_file)?;
         let _ = Command::new("kill").args(["-TERM", &pid]).status();
-        std::fs::write(format!("{}/{}-recovery.serial.log", out, label.to_lowercase()), &serial)?;
+        let exit = child.wait()?.code().unwrap_or(-1);
+        let log_name = match label {
+            "DUAL" => "dual-recovery.serial.log",
+            "A" => "control-a.serial.log",
+            "B" => "control-b.serial.log",
+            _ => "control-identical.serial.log",
+        };
+        std::fs::copy(&serial_file, format!("{}/{}", out, log_name))?;
         let mut after = Vec::new();
         for index in 0..7 {
             let path = format!("{}/storage-qemu-r06-{}.raw", case_dir, index);
             after.push(format!("\"{}\":\"{:x?}\"", index, Sha256::digest(read_all(&path)?)));
         }
-        hashes.push_str(&format!("\"{}\":{{\"pid\":{},\"conflict\":{},\"read_only\":{},\"before\":{{{}}},\"after\":{{{}}}}},", label, pid, serial.contains("RECOVERY_CONFLICT"), serial.contains("RECOVERY_READ_ONLY"), before.join(","), after.join(",")));
-        let _ = child;
+        hashes.push_str(&format!("\"{}\":{{\"pid\":{},\"exit\":{},\"conflict\":{},\"read_only\":{},\"media_unchanged\":{},\"before\":{{{}}},\"after\":{{{}}}}},", label, pid, exit, serial.contains("RECOVERY_CONFLICT"), serial.contains("RECOVERY_READ_ONLY"), before.join(",") == after.join(","), before.join(","), after.join(",")));
     }
     if hashes.ends_with(',') { hashes.pop(); }
     hashes.push('}');

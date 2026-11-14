@@ -8,6 +8,7 @@ cd "$DIR"
 : > "$DIR/qemu_serial.log"
 TARGET_DIR="${CARGO_TARGET_DIR:-$DIR/target}"
 MEDIA_DIR="${QEMU_MEDIA_DIR:-$TARGET_DIR}"
+SERIAL_FILE="${QEMU_SERIAL_FILE:-$DIR/qemu_serial.log}"
 
 # 1. ビルド
 STORAGE_PROBE=${STORAGE_PROBE:-0}
@@ -100,7 +101,7 @@ if [[ -e /dev/kvm && -r /dev/kvm && -w /dev/kvm ]]; then
 fi
 
 echo "Starting QEMU..."
-: > "$DIR/qemu_serial.log"
+: > "$SERIAL_FILE"
 QEMU_STORAGE=()
 if [[ "$STORAGE_PROBE" == "1" ]]; then
     STORAGE_IMAGE="$MEDIA_DIR/storage-qemu-probe.raw"
@@ -210,7 +211,7 @@ setsid qemu-system-x86_64 \
     "${QEMU_STORAGE[@]}" \
     -net none \
     -nographic \
-    -serial file:"$DIR/qemu_serial.log" &
+    -serial file:"$SERIAL_FILE" &
 
 QEMU_PID=$!
 QEMU_PGID="-$QEMU_PID"
@@ -229,7 +230,7 @@ fi
 if [[ -n "${QEMU_STOP_ON_SERIAL:-}" ]]; then
     deadline=$((SECONDS + ${QEMU_STOP_TIMEOUT_SECONDS:-30}))
     while kill -0 "$QEMU_PID" 2>/dev/null && (( SECONDS < deadline )); do
-        if [[ -f "$DIR/qemu_serial.log" ]] && rg -q -- "$QEMU_STOP_ON_SERIAL" "$DIR/qemu_serial.log"; then
+        if [[ -f "$SERIAL_FILE" ]] && rg -q -- "$QEMU_STOP_ON_SERIAL" "$SERIAL_FILE"; then
             echo "Stopping QEMU after serial marker: $QEMU_STOP_ON_SERIAL"
             kill -KILL -- "$QEMU_PGID" 2>/dev/null || kill -KILL "$QEMU_PID" 2>/dev/null || true
             break
@@ -241,4 +242,4 @@ else
 fi
 kill "$QEMU_PID" 2>/dev/null || true
 wait "$QEMU_PID" 2>/dev/null || true
-echo "QEMU run finished. Serial output captured in qemu_serial.log."
+echo "QEMU run finished. Serial output captured in $SERIAL_FILE."

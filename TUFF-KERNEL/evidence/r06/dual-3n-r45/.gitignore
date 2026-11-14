@@ -1,0 +1,12 @@
+a/**/*.raw
+a/**/*.pid
+a/**/*.status
+b/**/*.raw
+b/**/*.pid
+b/**/*.status
+dual/**/*.raw
+dual/**/*.pid
+dual/**/*.status
+identical/**/*.raw
+identical/**/*.pid
+identical/**/*.status
