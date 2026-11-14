@@ -1,0 +1,1 @@
+{"case":"R06_DUAL_3N_QEMU","recovery_pid":2501940,"recovery_conflict":true,"read_only":true,"allocator_return":"ReadOnly","publication_return":"ReadOnly","new_dataids":0,"new_publications":0,"result":"BLOCKED_FORMAT_WITNESS"}

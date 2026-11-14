@@ -52,7 +52,8 @@ use tuff_kernel::storage::block_device::BlockDevice;
 use tuff_kernel::storage::commit_evidence::CommitEvidence;
 #[cfg(any(
     feature = "storage-qemu-r07-recover-witness",
-    feature = "storage-qemu-r07-recover-f03"
+    feature = "storage-qemu-r07-recover-f03",
+    feature = "storage-qemu-r06-dual"
 ))]
 use tuff_kernel::storage::data_id_allocator::DataIdAllocator;
 #[cfg(any(
@@ -62,10 +63,13 @@ use tuff_kernel::storage::data_id_allocator::DataIdAllocator;
     feature = "storage-qemu-p3-p5-human-commit-probe"
 ))]
 use tuff_kernel::storage::fmc_format::FmcControlSnapshot;
+#[cfg(feature = "storage-qemu-r06-dual")]
+use tuff_kernel::storage::fmc_format::FmcControlSnapshot;
 #[cfg(any(
     feature = "storage-qemu-r07-parent-checkpoint",
     feature = "storage-qemu-r07-advance-frontier",
-    feature = "storage-qemu-r07-recover-witness"
+    feature = "storage-qemu-r07-recover-witness",
+    feature = "storage-qemu-r06-dual"
 ))]
 use tuff_kernel::storage::frontier_journal::PhysicalFrontierBackend;
 #[cfg(any(
@@ -122,7 +126,8 @@ use tuff_kernel::storage::metadata_store::SECTORS_PER_RECORD;
     feature = "storage-qemu-r07-parent-checkpoint",
     feature = "storage-qemu-r07-advance-frontier",
     feature = "storage-qemu-r07-f02",
-    feature = "storage-qemu-r07-f03"
+    feature = "storage-qemu-r07-f03",
+    feature = "storage-qemu-r06-dual"
 ))]
 use tuff_kernel::storage::metadata_store::{ReplicaDevices, ThreeReplicaMetadataStore};
 #[cfg(any(
@@ -134,6 +139,8 @@ use tuff_kernel::storage::metadata_store::{ReplicaDevices, ThreeReplicaMetadataS
 use tuff_kernel::storage::physical_rw_queue::{
     DataType, PhysicalRwQueue, PhysicalRwRequest, PlacementCondition,
 };
+#[cfg(feature = "storage-qemu-r06-dual")]
+use tuff_kernel::storage::publication::{PhysicalPublicationBackend, PublicationEngine};
 #[cfg(feature = "storage-qemu-r07-recover-witness")]
 use tuff_kernel::storage::publication::{PhysicalPublicationBackend, PublicationEngine};
 #[cfg(feature = "storage-qemu-p3-p5-integrated-probe")]
@@ -165,6 +172,8 @@ use tuff_kernel::storage::replica_3n::Replica3nLocation;
 use tuff_kernel::storage::replica_3n::Replica3nRequest;
 #[cfg(feature = "storage-qemu-ssdg-probe")]
 use tuff_kernel::storage::ssdg::{CoalescibleWrite, SsdgSubsystem, StagedWrite};
+#[cfg(feature = "storage-qemu-r06-dual")]
+use tuff_kernel::storage::tod::{FmcLocator, TodDirectory};
 #[cfg(any(
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe"
@@ -497,8 +506,83 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             Err(tuff_kernel::storage::raw_recovery::RecoveryError::Conflict) => {
                 serial_println!("TUFF-R06: RECOVERY_CONFLICT");
                 serial_println!("TUFF-R06: RECOVERY_READ_ONLY");
-                serial_println!("TUFF-R06: R06_ALLOCATOR_REJECTED_READ_ONLY");
-                serial_println!("TUFF-R06: R06_PUBLICATION_REJECTED_READ_ONLY");
+                let allocator_first = VirtioBlkPci::probe_at(locations[0].0, locations[0].1)
+                    .unwrap_or_else(|reason| fatal_halt(reason));
+                let allocator_second = VirtioBlkPci::probe_at(locations[1].0, locations[1].1)
+                    .unwrap_or_else(|reason| fatal_halt(reason));
+                let allocator_third = VirtioBlkPci::probe_at(locations[2].0, locations[2].1)
+                    .unwrap_or_else(|reason| fatal_halt(reason));
+                let allocator_backend = PhysicalFrontierBackend {
+                    store: ThreeReplicaMetadataStore::new(
+                        ReplicaDevices {
+                            first: Replica3nLocation::new(locations[0].0, locations[0].1),
+                            second: Replica3nLocation::new(locations[1].0, locations[1].1),
+                            third: Replica3nLocation::new(locations[2].0, locations[2].1),
+                        },
+                        allocator_first,
+                        allocator_second,
+                        allocator_third,
+                    )
+                    .unwrap_or_else(|_| fatal_halt("R06 allocator duplicate replica")),
+                    fs_uuid,
+                    sequence: 0,
+                    previous_digest: [0; 32],
+                };
+                let mut allocator = DataIdAllocator::load(allocator_backend);
+                allocator.enter_read_only();
+                match allocator.allocate() {
+                    Err(tuff_kernel::storage::data_id_allocator::AllocationError::ReadOnly) => {
+                        serial_println!("TUFF-R06: R06_ALLOCATOR_REJECTED_READ_ONLY")
+                    }
+                    _ => fatal_halt("R06 allocator was not rejected by ReadOnly"),
+                }
+
+                let publication_first = VirtioBlkPci::probe_at(locations[0].0, locations[0].1)
+                    .unwrap_or_else(|reason| fatal_halt(reason));
+                let publication_second = VirtioBlkPci::probe_at(locations[1].0, locations[1].1)
+                    .unwrap_or_else(|reason| fatal_halt(reason));
+                let publication_third = VirtioBlkPci::probe_at(locations[2].0, locations[2].1)
+                    .unwrap_or_else(|reason| fatal_halt(reason));
+                let publication_devices = ReplicaDevices {
+                    first: Replica3nLocation::new(locations[0].0, locations[0].1),
+                    second: Replica3nLocation::new(locations[1].0, locations[1].1),
+                    third: Replica3nLocation::new(locations[2].0, locations[2].1),
+                };
+                let mut publication_store = ThreeReplicaMetadataStore::new(
+                    publication_devices,
+                    publication_first,
+                    publication_second,
+                    publication_third,
+                )
+                .unwrap_or_else(|_| fatal_halt("R06 publication duplicate replica"));
+                let mut fmc_bytes = [0u8; 4096];
+                let mut tod_bytes = [0u8; 4096];
+                publication_store
+                    .read_record(16_384, &mut fmc_bytes)
+                    .unwrap_or_else(|_| fatal_halt("R06 publication FMC read failed"));
+                publication_store
+                    .read_record(65_536, &mut tod_bytes)
+                    .unwrap_or_else(|_| fatal_halt("R06 publication TOD read failed"));
+                let fmc = FmcControlSnapshot::decode(&fmc_bytes)
+                    .unwrap_or_else(|_| fatal_halt("R06 publication FMC decode failed"));
+                let tod = TodDirectory::decode_page(&tod_bytes)
+                    .unwrap_or_else(|_| fatal_halt("R06 publication TOD decode failed"));
+                let backend = PhysicalPublicationBackend::prepare(
+                    publication_store,
+                    16_384,
+                    65_536,
+                    &fmc,
+                    &tod,
+                )
+                .unwrap_or_else(|_| fatal_halt("R06 publication prepare failed"));
+                let mut publication = PublicationEngine::new(backend);
+                publication.enter_read_only();
+                match publication.publish(groups[0][0], (0, [0; 32])) {
+                    Err(tuff_kernel::storage::publication::PublicationError::ReadOnly) => {
+                        serial_println!("TUFF-R06: R06_PUBLICATION_REJECTED_READ_ONLY")
+                    }
+                    _ => fatal_halt("R06 publication was not rejected by ReadOnly"),
+                }
                 serial_println!("TUFF-R06: NEW_DATAIDS=0 NEW_PUBLICATIONS=0");
             }
             _ => fatal_halt("R06 dual conflict not detected"),
