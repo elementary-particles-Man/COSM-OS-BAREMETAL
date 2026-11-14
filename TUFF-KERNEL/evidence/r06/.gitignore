@@ -1,0 +1,4 @@
+dual-3n-r43/run-*/
+dual-3n-r43/**/*.raw
+dual-3n-r43/**/*.pid
+dual-3n-r43/**/*.status
