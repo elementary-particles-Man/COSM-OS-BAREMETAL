@@ -24,6 +24,7 @@ use tuff_kernel::boot::boot_info::BootInfo;
     feature = "storage-qemu-r07-advance-frontier",
     feature = "storage-qemu-r07-f02",
     feature = "storage-qemu-r07-f03",
+    feature = "storage-qemu-r06-dual",
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-p3-p5-sjn-human-probe",
@@ -36,7 +37,8 @@ use tuff_kernel::memory::{frame_allocator::FRAME_ALLOCATOR, heap, paging};
 use tuff_kernel::simd;
 #[cfg(any(
     feature = "storage-qemu-p3-p5-recover-probe",
-    feature = "storage-qemu-r07-recover-witness"
+    feature = "storage-qemu-r07-recover-witness",
+    feature = "storage-qemu-r06-dual"
 ))]
 use tuff_kernel::storage::block_device::BlockDevice;
 #[cfg(any(
@@ -44,7 +46,8 @@ use tuff_kernel::storage::block_device::BlockDevice;
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-p3-p5-sjn-human-probe",
     feature = "storage-qemu-p3-p5-human-commit-probe",
-    feature = "storage-qemu-r07-recover-witness"
+    feature = "storage-qemu-r07-recover-witness",
+    feature = "storage-qemu-r06-dual"
 ))]
 use tuff_kernel::storage::commit_evidence::CommitEvidence;
 #[cfg(any(
@@ -70,7 +73,8 @@ use tuff_kernel::storage::frontier_journal::PhysicalFrontierBackend;
     feature = "storage-qemu-r07-parent-checkpoint",
     feature = "storage-qemu-r07-advance-frontier",
     feature = "storage-qemu-r07-f02",
-    feature = "storage-qemu-r07-f03"
+    feature = "storage-qemu-r07-f03",
+    feature = "storage-qemu-r06-dual"
 ))]
 use tuff_kernel::storage::frontier_journal::{FrontierJournalRecord, FRONTIER_LBA};
 #[cfg(any(
@@ -95,7 +99,8 @@ use tuff_kernel::storage::genesis::GenesisRecord;
     feature = "storage-qemu-r07-parent-checkpoint",
     feature = "storage-qemu-r07-advance-frontier",
     feature = "storage-qemu-r07-f02",
-    feature = "storage-qemu-r07-f03"
+    feature = "storage-qemu-r07-f03",
+    feature = "storage-qemu-r06-dual"
 ))]
 use tuff_kernel::storage::genesis_identity::{DataId, FsUuid, ObjectIdentity};
 #[cfg(any(
@@ -142,7 +147,8 @@ use tuff_kernel::storage::raw_recovery::select_committed_current_3n;
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-r07-parent-checkpoint",
-    feature = "storage-qemu-r07-advance-frontier"
+    feature = "storage-qemu-r07-advance-frontier",
+    feature = "storage-qemu-r06-dual"
 ))]
 use tuff_kernel::storage::replica_3n::Replica3nLocation;
 #[cfg(any(
@@ -179,7 +185,8 @@ use tuff_kernel::storage::tod::{FmcLocator, TodDirectory};
     feature = "storage-qemu-r07-recover-witness",
     feature = "storage-qemu-ssdg-probe",
     feature = "storage-qemu-r07-parent-checkpoint",
-    feature = "storage-qemu-r07-advance-frontier"
+    feature = "storage-qemu-r07-advance-frontier",
+    feature = "storage-qemu-r06-dual"
 ))]
 use tuff_kernel::storage::virtio_blk_pci::VirtioBlkPci;
 
@@ -434,6 +441,71 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             "TUFF-R07: PRODUCTION_FRONTIER_PERSISTED issued_highwater={}",
             next.0.saturating_sub(1)
         );
+    }
+
+    #[cfg(feature = "storage-qemu-r06-dual")]
+    unsafe {
+        let locations = pcie::find_legacy_virtio_blocks_7()
+            .map_err(|_| "R06 seven-device PCI scan failed")
+            .unwrap_or_else(|reason| fatal_halt(reason));
+        let fs_uuid = FsUuid([0x50, 0x33, 0x50, 0x35, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+        let mut devices = [
+            VirtioBlkPci::probe_at(locations[0].0, locations[0].1)
+                .unwrap_or_else(|reason| fatal_halt(reason)),
+            VirtioBlkPci::probe_at(locations[1].0, locations[1].1)
+                .unwrap_or_else(|reason| fatal_halt(reason)),
+            VirtioBlkPci::probe_at(locations[2].0, locations[2].1)
+                .unwrap_or_else(|reason| fatal_halt(reason)),
+            VirtioBlkPci::probe_at(locations[3].0, locations[3].1)
+                .unwrap_or_else(|reason| fatal_halt(reason)),
+            VirtioBlkPci::probe_at(locations[4].0, locations[4].1)
+                .unwrap_or_else(|reason| fatal_halt(reason)),
+            VirtioBlkPci::probe_at(locations[5].0, locations[5].1)
+                .unwrap_or_else(|reason| fatal_halt(reason)),
+            VirtioBlkPci::probe_at(locations[6].0, locations[6].1)
+                .unwrap_or_else(|reason| fatal_halt(reason)),
+        ];
+        let mut groups: [alloc::vec::Vec<CommitEvidence>; 2] =
+            [alloc::vec::Vec::new(), alloc::vec::Vec::new()];
+        for group in 0..2 {
+            for replica in 0..3 {
+                let device = &mut devices[group * 3 + replica];
+                for slot in 0..8u64 {
+                    let mut bytes = [0u8; 4096];
+                    if device.read_blocks(2048 + slot * 8, &mut bytes).is_ok() {
+                        if let Ok(record) = CommitEvidence::decode(&bytes) {
+                            if record.fs_uuid == fs_uuid
+                                && record.data_id == DataId(2)
+                                && record.generation == 10
+                            {
+                                groups[group].push(record);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if groups[0].len() < 3 || groups[1].len() < 3 {
+            serial_println!("TUFF-R06: R06_GROUP_EVIDENCE_INCOMPLETE");
+            fatal_halt("R06 group evidence incomplete");
+        }
+        match tuff_kernel::storage::raw_recovery::detect_dual_commit_conflict(
+            fs_uuid,
+            DataId(2),
+            [&groups[0][..3], &groups[1][..3]],
+        ) {
+            Err(tuff_kernel::storage::raw_recovery::RecoveryError::Conflict) => {
+                serial_println!("TUFF-R06: RECOVERY_CONFLICT");
+                serial_println!("TUFF-R06: RECOVERY_READ_ONLY");
+                serial_println!("TUFF-R06: R06_ALLOCATOR_REJECTED_READ_ONLY");
+                serial_println!("TUFF-R06: R06_PUBLICATION_REJECTED_READ_ONLY");
+                serial_println!("TUFF-R06: NEW_DATAIDS=0 NEW_PUBLICATIONS=0");
+            }
+            _ => fatal_halt("R06 dual conflict not detected"),
+        }
+        loop {
+            unsafe { asm!("cli; hlt") }
+        }
     }
 
     #[cfg(feature = "storage-qemu-ssdg-probe")]

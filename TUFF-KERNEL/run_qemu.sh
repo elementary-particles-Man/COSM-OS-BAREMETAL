@@ -42,6 +42,8 @@ elif [[ "$STORAGE_PROBE" == "r07-recover-witness" ]]; then
     BUILD_FEATURES+=(--features storage-qemu-r07-recover-witness)
 elif [[ "$STORAGE_PROBE" == "f03-recover" ]]; then
     BUILD_FEATURES+=(--features storage-qemu-r07-recover-f03)
+elif [[ "$STORAGE_PROBE" == "r06-dual" ]]; then
+    BUILD_FEATURES+=(--features storage-qemu-r06-dual)
 elif [[ "$STORAGE_PROBE" == "p3-p5" ]]; then
     BUILD_FEATURES+=(--features storage-qemu-p3-p5-integrated-probe)
 elif [[ "$STORAGE_PROBE" == "p3-p5-recover" ]]; then
@@ -123,6 +125,12 @@ elif [[ "$STORAGE_PROBE" == "r07-frontier-witness" || "$STORAGE_PROBE" == "r07-p
         fi
         [[ -f "$image" ]] || truncate -s 64M "$image"
         QEMU_STORAGE+=(-drive "id=storager07${index},if=none,format=raw,file=$image" -device "virtio-blk-pci,drive=storager07${index},disable-legacy=off")
+    done
+elif [[ "$STORAGE_PROBE" == "r06-dual" ]]; then
+    for index in 0 1 2 3 4 5 6; do
+        image="$MEDIA_DIR/storage-qemu-r06-${index}.raw"
+        [[ -f "$image" ]] || { echo "Missing R06 media: $image" >&2; exit 1; }
+        QEMU_STORAGE+=(-drive "id=storager06${index},if=none,format=raw,file=$image" -device "virtio-blk-pci,drive=storager06${index},disable-legacy=off")
     done
 elif [[ "$STORAGE_PROBE" == "ssdg" ]]; then
     for index in 0 1 2; do

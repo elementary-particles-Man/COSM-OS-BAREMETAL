@@ -13,3 +13,7 @@ f03-r39/**/*.pid
 f03-r39/**/*.status
 f03-r39/run-*/
 f03-r39/parent/
+r06/dual-3n-r43/run-*/
+r06/dual-3n-r43/**/*.raw
+r06/dual-3n-r43/**/*.pid
+r06/dual-3n-r43/**/*.status

@@ -16,6 +16,7 @@ pub struct PcieScanBoundary {
     feature = "storage-qemu-r07-recover-witness",
     feature = "storage-qemu-r07-parent-checkpoint",
     feature = "storage-qemu-r07-advance-frontier",
+    feature = "storage-qemu-r06-dual",
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-p3-p5-sjn-human-probe",
@@ -48,6 +49,7 @@ pub fn find_legacy_virtio_block() -> Result<(u16, u16), &'static str> {
     feature = "storage-qemu-r07-recover-witness",
     feature = "storage-qemu-r07-parent-checkpoint",
     feature = "storage-qemu-r07-advance-frontier",
+    feature = "storage-qemu-r06-dual",
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-p3-p5-sjn-human-probe",
@@ -108,6 +110,28 @@ pub fn find_legacy_virtio_blocks_4() -> Result<[(u16, u16); 4], &'static str> {
     }
 }
 
+#[cfg(feature = "storage-qemu-r06-dual")]
+pub fn find_legacy_virtio_blocks_7() -> Result<[(u16, u16); 7], &'static str> {
+    let mut found = [(0u16, 0u16); 7];
+    let mut count = 0usize;
+    for bus in 0..=255u16 {
+        for slot in 0..32u16 {
+            let address = 0x8000_0000u32 | ((bus as u32) << 16) | ((slot as u32) << 11);
+            unsafe {
+                if pci_config_read(address) == 0x1001_1AF4 && count < found.len() {
+                    found[count] = (bus, slot);
+                    count += 1;
+                }
+            }
+        }
+    }
+    if count == 7 {
+        Ok(found)
+    } else {
+        Err("seven legacy VirtIO block devices not found")
+    }
+}
+
 #[cfg(any(
     feature = "storage-qemu-probe",
     feature = "storage-qemu-3n-probe",
@@ -120,6 +144,7 @@ pub fn find_legacy_virtio_blocks_4() -> Result<[(u16, u16); 4], &'static str> {
     feature = "storage-qemu-r07-recover-witness",
     feature = "storage-qemu-r07-parent-checkpoint",
     feature = "storage-qemu-r07-advance-frontier",
+    feature = "storage-qemu-r06-dual",
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-p3-p5-sjn-human-probe",
@@ -144,6 +169,7 @@ unsafe fn pci_config_read(address: u32) -> u32 {
     feature = "storage-qemu-r07-recover-witness",
     feature = "storage-qemu-r07-parent-checkpoint",
     feature = "storage-qemu-r07-advance-frontier",
+    feature = "storage-qemu-r06-dual",
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-p3-p5-sjn-human-probe",
@@ -167,6 +193,7 @@ pub unsafe fn config_read(bus: u16, slot: u16, offset: u8) -> u32 {
     feature = "storage-qemu-r07-recover-witness",
     feature = "storage-qemu-r07-parent-checkpoint",
     feature = "storage-qemu-r07-advance-frontier",
+    feature = "storage-qemu-r06-dual",
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-p3-p5-sjn-human-probe",

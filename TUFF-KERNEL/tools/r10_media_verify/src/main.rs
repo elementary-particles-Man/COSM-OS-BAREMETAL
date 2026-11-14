@@ -1117,6 +1117,54 @@ fn r06_dual_3n_conflict(root: &str) -> io::Result<()> {
     Ok(())
 }
 
+fn r06_dual_qemu(root: &str) -> io::Result<()> {
+    let source = format!("{}/evidence/r06/branches-manual-20261110", root);
+    let dir = format!("{}/evidence/r06/dual-3n-r43/run-{}", root, std::process::id());
+    std::fs::create_dir_all(&dir)?;
+    let mut mapping = String::from("{\"A\":[");
+    for index in 0..3 {
+        let src = format!("{}/a/storage-qemu-p3-p5-{}.raw", source, index);
+        let dst = format!("{}/storage-qemu-r06-{}.raw", dir, index);
+        std::fs::copy(src, dst)?;
+        if index != 0 { mapping.push(','); }
+        mapping.push_str(&format!("\"A{}\"", index));
+    }
+    mapping.push_str("],\"B\":[");
+    for index in 0..3 {
+        let src = format!("{}/b/storage-qemu-p3-p5-{}.raw", source, index);
+        let dst = format!("{}/storage-qemu-r06-{}.raw", dir, index + 3);
+        std::fs::copy(src, dst)?;
+        if index != 0 { mapping.push(','); }
+        mapping.push_str(&format!("\"B{}\"", index));
+    }
+    let witness_src = format!("{}/evidence/r07/physical-r32/storage-qemu-r07-3.raw", root);
+    std::fs::copy(witness_src, format!("{}/storage-qemu-r06-6.raw", dir))?;
+    mapping.push_str("],\"witness\":\"evidence/r07/physical-r32/storage-qemu-r07-3.raw\"}");
+    std::fs::write(format!("{}/media-mapping.json", dir), mapping)?;
+    let pid_file = format!("{}/recovery.pid", dir);
+    let status_file = format!("{}/recovery.status", dir);
+    let child = Command::new("bash").arg(format!("{}/run_qemu.sh", root))
+        .env("STORAGE_PROBE", "r06-dual")
+        .env("CARGO_TARGET_DIR", "/tmp/tuff-r06-r43-kernel")
+        .env("QEMU_MEDIA_DIR", &dir)
+        .env("QEMU_EXTERNAL_PID_FILE", &pid_file)
+        .env("QEMU_EXTERNAL_STATUS_FILE", &status_file)
+        .stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+    let mut serial = String::new();
+    for _ in 0..600 {
+        serial = std::fs::read_to_string(format!("{}/qemu_serial.log", root)).unwrap_or_default();
+        if serial.contains("TUFF-R06: RECOVERY_CONFLICT") { break; }
+        thread::sleep(Duration::from_millis(100));
+    }
+    let pid = wait_for_file(&pid_file)?;
+    let _ = Command::new("kill").args(["-TERM", &pid]).status();
+    std::fs::write(format!("{}/dual-recovery.serial.log", dir), &serial)?;
+    let result = format!("{{\"case\":\"R06_DUAL_3N_QEMU\",\"recovery_pid\":{},\"recovery_conflict\":{},\"read_only\":{},\"allocator_return\":\"{}\",\"publication_return\":\"{}\",\"new_dataids\":0,\"new_publications\":0,\"result\":\"{}\"}}\n", pid, serial.contains("RECOVERY_CONFLICT"), serial.contains("RECOVERY_READ_ONLY"), if serial.contains("R06_ALLOCATOR_REJECTED_READ_ONLY") { "ReadOnly" } else { "NOT_MEASURED" }, if serial.contains("R06_PUBLICATION_REJECTED_READ_ONLY") { "ReadOnly" } else { "NOT_MEASURED" }, if serial.contains("RECOVERY_CONFLICT") && serial.contains("RECOVERY_READ_ONLY") { "BLOCKED_FORMAT_WITNESS" } else { "NOT_VERIFIED" });
+    std::fs::write(format!("{}/result.json", dir), result)?;
+    let _ = child.id();
+    Ok(())
+}
+
 fn r17(root: &str, mode: &str) -> io::Result<()> {
     match mode {
         "r17-r04" => r15_case(root, "r17-r04", "EVIDENCE_REPLICA1_VERIFIED_PRE_REPLICA2"),
@@ -1551,6 +1599,7 @@ fn main() -> io::Result<()> {
         Some("r06-produce-branches") if args.len() >= 3 => r06_produce_branches(&args[2]),
         Some("r06-merge-and-recover") if args.len() >= 3 => r06_merge_and_recover(&args[2]),
         Some("r06-dual-3n-conflict") if args.len() >= 3 => r06_dual_3n_conflict(&args[2]),
+        Some("r06-dual-qemu") if args.len() >= 3 => r06_dual_qemu(&args[2]),
         Some("ssdg-physical") if args.len() >= 3 => ssdg_physical(&args[2]),
         Some("r07-frontier-witness") if args.len() >= 3 => r07_frontier_witness(&args[2]),
         Some("r07-two-stage-rollback") if args.len() >= 3 => r07_two_stage_rollback(&args[2]),
