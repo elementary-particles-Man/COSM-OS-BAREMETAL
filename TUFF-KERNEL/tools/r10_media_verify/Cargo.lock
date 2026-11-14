@@ -179,6 +179,7 @@ dependencies = [
 name = "r10-media-verify"
 version = "0.1.0"
 dependencies = [
+ "sha2",
  "tuff-kernel",
 ]
 
