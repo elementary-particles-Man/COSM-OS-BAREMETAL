@@ -184,7 +184,7 @@ pub fn detect_dual_commit_conflict(
     fs: FsUuid,
     data_id: super::genesis_identity::DataId,
     groups: [&[CommitEvidence]; 2],
-) -> Result<(), RecoveryError> {
+) -> Result<bool, RecoveryError> {
     let mut identities = alloc::vec::Vec::new();
     for group in groups {
         if group.len() != 3 {
@@ -207,7 +207,7 @@ pub fn detect_dual_commit_conflict(
     if identities[0] != identities[1] {
         Err(RecoveryError::Conflict)
     } else {
-        Err(RecoveryError::Incomplete)
+        Ok(false)
     }
 }
 

@@ -1,0 +1,1 @@
+{"mode":"r06-r45","dual":"A0-A2+B0-B2+W0","control_A":"A duplicated as two groups+W0","control_B":"B duplicated as two groups+W0","control_identical":"A duplicated as two groups+W0","note":"Control A QEMU reached RECOVERY_SELECTED_SINGLE_IDENTITY; B and identical controls were not completed."}

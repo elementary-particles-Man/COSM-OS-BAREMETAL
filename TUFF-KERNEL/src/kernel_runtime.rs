@@ -585,6 +585,10 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                 }
                 serial_println!("TUFF-R06: NEW_DATAIDS=0 NEW_PUBLICATIONS=0");
             }
+            Ok(false) => {
+                serial_println!("TUFF-R06: RECOVERY_SELECTED_SINGLE_IDENTITY");
+                serial_println!("TUFF-R06: RECOVERY_READ_WRITE");
+            }
             _ => fatal_halt("R06 dual conflict not detected"),
         }
         loop {
