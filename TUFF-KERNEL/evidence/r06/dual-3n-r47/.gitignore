@@ -1,0 +1,9 @@
+dual/**/*.raw
+dual/**/*.pid
+dual/**/*.status
+control-a-4media/**/*.raw
+control-a-4media/**/*.pid
+control-a-4media/**/*.status
+control-b-4media/**/*.raw
+control-b-4media/**/*.pid
+control-b-4media/**/*.status

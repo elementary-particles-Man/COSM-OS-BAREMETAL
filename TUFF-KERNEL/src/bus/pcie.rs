@@ -17,6 +17,7 @@ pub struct PcieScanBoundary {
     feature = "storage-qemu-r07-parent-checkpoint",
     feature = "storage-qemu-r07-advance-frontier",
     feature = "storage-qemu-r06-dual",
+    feature = "storage-qemu-r06-control",
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-p3-p5-sjn-human-probe",
@@ -50,6 +51,7 @@ pub fn find_legacy_virtio_block() -> Result<(u16, u16), &'static str> {
     feature = "storage-qemu-r07-parent-checkpoint",
     feature = "storage-qemu-r07-advance-frontier",
     feature = "storage-qemu-r06-dual",
+    feature = "storage-qemu-r06-control",
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-p3-p5-sjn-human-probe",
@@ -110,7 +112,10 @@ pub fn find_legacy_virtio_blocks_4() -> Result<[(u16, u16); 4], &'static str> {
     }
 }
 
-#[cfg(feature = "storage-qemu-r06-dual")]
+#[cfg(any(
+    feature = "storage-qemu-r06-dual",
+    feature = "storage-qemu-r06-control"
+))]
 pub fn find_legacy_virtio_blocks_7() -> Result<[(u16, u16); 7], &'static str> {
     let mut found = [(0u16, 0u16); 7];
     let mut count = 0usize;
@@ -145,6 +150,7 @@ pub fn find_legacy_virtio_blocks_7() -> Result<[(u16, u16); 7], &'static str> {
     feature = "storage-qemu-r07-parent-checkpoint",
     feature = "storage-qemu-r07-advance-frontier",
     feature = "storage-qemu-r06-dual",
+    feature = "storage-qemu-r06-control",
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-p3-p5-sjn-human-probe",
@@ -170,6 +176,7 @@ unsafe fn pci_config_read(address: u32) -> u32 {
     feature = "storage-qemu-r07-parent-checkpoint",
     feature = "storage-qemu-r07-advance-frontier",
     feature = "storage-qemu-r06-dual",
+    feature = "storage-qemu-r06-control",
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-p3-p5-sjn-human-probe",
@@ -194,6 +201,7 @@ pub unsafe fn config_read(bus: u16, slot: u16, offset: u8) -> u32 {
     feature = "storage-qemu-r07-parent-checkpoint",
     feature = "storage-qemu-r07-advance-frontier",
     feature = "storage-qemu-r06-dual",
+    feature = "storage-qemu-r06-control",
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-p3-p5-sjn-human-probe",

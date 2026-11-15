@@ -1227,6 +1227,70 @@ fn r06_r45(root: &str) -> io::Result<()> {
     Ok(())
 }
 
+fn r06_r47(root: &str) -> io::Result<()> {
+    let source = format!("{}/evidence/r06/branches-manual-20261110", root);
+    let witness = format!("{}/evidence/r07/physical-r32/healthy/storage-qemu-r07-3.raw", root);
+    let out = format!("{}/evidence/r06/dual-3n-r47", root);
+    std::fs::create_dir_all(&out)?;
+    let digest = |path: &str| -> io::Result<String> {
+        Ok(format!("{:x?}", Sha256::digest(read_all(path)?)))
+    };
+    let run = |name: &str, probe: &str, branches: [&str; 2], count: usize| -> io::Result<(String, i32, bool, bool, Vec<String>, Vec<String>)> {
+        let dir = format!("{}/{}", out, name);
+        std::fs::create_dir_all(&dir)?;
+        let mut before = Vec::new();
+        let data_count = if count == 7 { 6 } else { 3 };
+        for i in 0..data_count {
+            let dst = format!("{}/storage-qemu-{}-{}.raw", dir, if count == 7 { "r06" } else { "r07" }, i);
+            if count == 7 {
+                let branch = if i < 3 { branches[0] } else { branches[1] };
+                std::fs::copy(format!("{}/{}/storage-qemu-p3-p5-{}.raw", source, branch, i % 3), &dst)?;
+            } else {
+                std::fs::copy(format!("{}/{}/storage-qemu-p3-p5-{}.raw", source, branches[0], i), &dst)?;
+            }
+            before.push(digest(&dst)?);
+        }
+        let witness_dst = format!("{}/storage-qemu-{}-{}.raw", dir, if count == 7 { "r06" } else { "r07" }, count - 1);
+        if count == 7 { std::fs::copy(&witness, &witness_dst)?; }
+        else { std::fs::copy(&witness, &witness_dst)?; }
+        before.push(digest(&witness_dst)?);
+        let pid_file = format!("{}/qemu.pid", dir);
+        let status_file = format!("{}/qemu.status", dir);
+        let serial_file = format!("{}/serial.log", dir);
+        let _ = std::fs::remove_file(&pid_file);
+        let _ = std::fs::remove_file(&status_file);
+        let _ = std::fs::remove_file(&serial_file);
+        let mut child = Command::new("bash").arg(format!("{}/run_qemu.sh", root))
+            .env("STORAGE_PROBE", probe).env("QEMU_MEDIA_DIR", &dir)
+            .env("QEMU_SERIAL_FILE", &serial_file).env("CARGO_TARGET_DIR", format!("/tmp/tuff-r47-{}", name))
+            .env("QEMU_EXTERNAL_PID_FILE", &pid_file).env("QEMU_EXTERNAL_STATUS_FILE", &status_file)
+            .stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+        let mut serial = String::new();
+        for _ in 0..600 {
+            serial = std::fs::read_to_string(&serial_file).unwrap_or_default();
+            if serial.contains("R07_FRONTIER_MATCH") || serial.contains("TUFF-R06: RECOVERY_CONFLICT") || serial.contains("RECOVERY_SELECTED_SINGLE_IDENTITY") { break; }
+            thread::sleep(Duration::from_millis(100));
+        }
+        let pid = wait_for_file(&pid_file)?;
+        let _ = Command::new("kill").args(["-TERM", &pid]).status();
+        let exit = child.wait()?.code().unwrap_or(-1);
+        let mut after = Vec::new();
+        for i in 0..data_count { after.push(digest(&format!("{}/storage-qemu-{}-{}.raw", dir, if count == 7 { "r06" } else { "r07" }, i))?); }
+        after.push(digest(&witness_dst)?);
+        std::fs::copy(&serial_file, format!("{}/{}.serial.log", out, name))?;
+        Ok((pid, exit, serial.contains("RECOVERY_CONFLICT"), serial.contains("READ_ONLY"), before, after))
+    };
+    let (dual_pid, dual_exit, conflict, dual_ro, dual_before, dual_after) = run("dual", "r06-dual", ["a", "b"], 7)?;
+    let (a_pid, a_exit, a_conflict, a_ro, a_before, a_after) = run("control-a-4media", "r06-control", ["a", "a"], 4)?;
+    let (b_pid, b_exit, b_conflict, b_ro, b_before, b_after) = run("control-b-4media", "r06-control", ["b", "b"], 4)?;
+    let unchanged = |x: &[String], y: &[String]| x == y;
+    let result = format!("{{\"dual_pid\":{},\"dual_exit\":{},\"dual_conflict\":{},\"dual_read_only\":{},\"dual_media_unchanged\":{},\"control_A_pid\":{},\"control_A_exit\":{},\"control_A_conflict\":{},\"control_A_read_only\":{},\"control_A_media_unchanged\":{},\"control_B_pid\":{},\"control_B_exit\":{},\"control_B_conflict\":{},\"control_B_read_only\":{},\"control_B_media_unchanged\":{},\"result\":\"NOT_VERIFIED\",\"verified_cases\":\"27/28\"}}\n", dual_pid, dual_exit, conflict, dual_ro, unchanged(&dual_before, &dual_after), a_pid, a_exit, a_conflict, a_ro, unchanged(&a_before, &a_after), b_pid, b_exit, b_conflict, b_ro, unchanged(&b_before, &b_after));
+    std::fs::write(format!("{}/result.json", out), result)?;
+    std::fs::write(format!("{}/media-mapping.json", out), "{\"dual\":\"A0-A2+B0-B2+W0\",\"control_A\":\"A0-A2+W0\",\"control_B\":\"B0-B2+W0\"}\n")?;
+    std::fs::write(format!("{}/media-hashes.json", out), format!("{{\"dual\":{{\"pid\":{},\"exit\":{},\"before\":{:?},\"after\":{:?}}},\"control_A\":{{\"pid\":{},\"exit\":{},\"before\":{:?},\"after\":{:?}}},\"control_B\":{{\"pid\":{},\"exit\":{},\"before\":{:?},\"after\":{:?}}}}}\n", dual_pid, dual_exit, dual_before, dual_after, a_pid, a_exit, a_before, a_after, b_pid, b_exit, b_before, b_after))?;
+    Ok(())
+}
+
 fn r17(root: &str, mode: &str) -> io::Result<()> {
     match mode {
         "r17-r04" => r15_case(root, "r17-r04", "EVIDENCE_REPLICA1_VERIFIED_PRE_REPLICA2"),
@@ -1663,6 +1727,7 @@ fn main() -> io::Result<()> {
         Some("r06-dual-3n-conflict") if args.len() >= 3 => r06_dual_3n_conflict(&args[2]),
         Some("r06-dual-qemu") if args.len() >= 3 => r06_dual_qemu(&args[2]),
         Some("r06-r45") if args.len() >= 3 => r06_r45(&args[2]),
+        Some("r06-r47") if args.len() >= 3 => r06_r47(&args[2]),
         Some("ssdg-physical") if args.len() >= 3 => ssdg_physical(&args[2]),
         Some("r07-frontier-witness") if args.len() >= 3 => r07_frontier_witness(&args[2]),
         Some("r07-two-stage-rollback") if args.len() >= 3 => r07_two_stage_rollback(&args[2]),

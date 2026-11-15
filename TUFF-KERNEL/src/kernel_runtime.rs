@@ -25,6 +25,7 @@ use tuff_kernel::boot::boot_info::BootInfo;
     feature = "storage-qemu-r07-f02",
     feature = "storage-qemu-r07-f03",
     feature = "storage-qemu-r06-dual",
+    feature = "storage-qemu-r06-control",
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-p3-p5-sjn-human-probe",
@@ -38,7 +39,8 @@ use tuff_kernel::simd;
 #[cfg(any(
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-r07-recover-witness",
-    feature = "storage-qemu-r06-dual"
+    feature = "storage-qemu-r06-dual",
+    feature = "storage-qemu-r06-control"
 ))]
 use tuff_kernel::storage::block_device::BlockDevice;
 #[cfg(any(
@@ -47,7 +49,8 @@ use tuff_kernel::storage::block_device::BlockDevice;
     feature = "storage-qemu-p3-p5-sjn-human-probe",
     feature = "storage-qemu-p3-p5-human-commit-probe",
     feature = "storage-qemu-r07-recover-witness",
-    feature = "storage-qemu-r06-dual"
+    feature = "storage-qemu-r06-dual",
+    feature = "storage-qemu-r06-control"
 ))]
 use tuff_kernel::storage::commit_evidence::CommitEvidence;
 #[cfg(any(
@@ -78,7 +81,8 @@ use tuff_kernel::storage::frontier_journal::PhysicalFrontierBackend;
     feature = "storage-qemu-r07-advance-frontier",
     feature = "storage-qemu-r07-f02",
     feature = "storage-qemu-r07-f03",
-    feature = "storage-qemu-r06-dual"
+    feature = "storage-qemu-r06-dual",
+    feature = "storage-qemu-r06-control"
 ))]
 use tuff_kernel::storage::frontier_journal::{FrontierJournalRecord, FRONTIER_LBA};
 #[cfg(any(
@@ -104,7 +108,8 @@ use tuff_kernel::storage::genesis::GenesisRecord;
     feature = "storage-qemu-r07-advance-frontier",
     feature = "storage-qemu-r07-f02",
     feature = "storage-qemu-r07-f03",
-    feature = "storage-qemu-r06-dual"
+    feature = "storage-qemu-r06-dual",
+    feature = "storage-qemu-r06-control"
 ))]
 use tuff_kernel::storage::genesis_identity::{DataId, FsUuid, ObjectIdentity};
 #[cfg(any(
@@ -195,7 +200,8 @@ use tuff_kernel::storage::tod::{FmcLocator, TodDirectory};
     feature = "storage-qemu-ssdg-probe",
     feature = "storage-qemu-r07-parent-checkpoint",
     feature = "storage-qemu-r07-advance-frontier",
-    feature = "storage-qemu-r06-dual"
+    feature = "storage-qemu-r06-dual",
+    feature = "storage-qemu-r06-control"
 ))]
 use tuff_kernel::storage::virtio_blk_pci::VirtioBlkPci;
 
@@ -450,6 +456,57 @@ pub fn enter(boot_info: &BootInfo) -> ! {
             "TUFF-R07: PRODUCTION_FRONTIER_PERSISTED issued_highwater={}",
             next.0.saturating_sub(1)
         );
+    }
+
+    #[cfg(feature = "storage-qemu-r06-control")]
+    unsafe {
+        let locations =
+            pcie::find_legacy_virtio_blocks().unwrap_or_else(|reason| fatal_halt(reason));
+        if locations.len() < 4 {
+            fatal_halt("R06 control requires four VirtIO devices");
+        }
+        let mut devices = [
+            VirtioBlkPci::probe_at(locations[0].0, locations[0].1)
+                .unwrap_or_else(|reason| fatal_halt(reason)),
+            VirtioBlkPci::probe_at(locations[1].0, locations[1].1)
+                .unwrap_or_else(|reason| fatal_halt(reason)),
+            VirtioBlkPci::probe_at(locations[2].0, locations[2].1)
+                .unwrap_or_else(|reason| fatal_halt(reason)),
+            VirtioBlkPci::probe_at(locations[3].0, locations[3].1)
+                .unwrap_or_else(|reason| fatal_halt(reason)),
+        ];
+        let fs_uuid = FsUuid([0x50, 0x33, 0x50, 0x35, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+        let mut selected = None;
+        for replica in 0..3 {
+            for slot in 0..8u64 {
+                let mut bytes = [0u8; 4096];
+                if devices[replica]
+                    .read_blocks(2048 + slot * 8, &mut bytes)
+                    .is_ok()
+                {
+                    if let Ok(record) = CommitEvidence::decode(&bytes) {
+                        if record.fs_uuid == fs_uuid
+                            && record.data_id == DataId(2)
+                            && record.generation == 10
+                        {
+                            if selected
+                                .map(|x: CommitEvidence| x.digest() != record.digest())
+                                .unwrap_or(false)
+                            {
+                                fatal_halt("R06 control evidence conflict");
+                            }
+                            selected = Some(record);
+                        }
+                    }
+                }
+            }
+        }
+        let record = selected.unwrap_or_else(|| fatal_halt("R06 control evidence missing"));
+        serial_println!("TUFF-R06: RECOVERY_SELECTED_SINGLE_IDENTITY data_id={} generation={} commit_identity={:02x?}", record.data_id.0, record.generation, record.digest());
+        serial_println!("TUFF-R06: RECOVERY_READ_WRITE");
+        loop {
+            asm!("cli; hlt")
+        }
     }
 
     #[cfg(feature = "storage-qemu-r06-dual")]
