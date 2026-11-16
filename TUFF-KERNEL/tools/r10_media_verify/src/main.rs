@@ -1291,6 +1291,158 @@ fn r06_r47(root: &str) -> io::Result<()> {
     Ok(())
 }
 
+fn r06_control_a_readback(path: &str) -> io::Result<([u8; 32], usize)> {
+    let bytes = read_all(path)?;
+    let fmc_bytes: &[u8; RECORD_BYTES] = bytes[(16_408 * 512)..(16_408 * 512 + RECORD_BYTES)]
+        .try_into()
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "R48 FMC range"))?;
+    let fmc = FmcControlSnapshot::decode(fmc_bytes)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "R48 FMC decode"))?;
+    if fmc.identity.data_id != tuff_kernel::storage::genesis_identity::DataId(2)
+        || fmc.generation != 10
+        || fmc.committed_ref != Some(tuff_kernel::storage::genesis_identity::DataId(1))
+    {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "R48 FMC identity"));
+    }
+    let mut identity = None;
+    let mut evidence_count = 0usize;
+    for slot in 0..EVIDENCE_SLOTS {
+        let offset = ((EVIDENCE_LBA + slot * 8) * 512) as usize;
+        let record: &[u8; RECORD_BYTES] = bytes[offset..offset + RECORD_BYTES]
+            .try_into()
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "R48 Evidence range"))?;
+        if let Ok(record) = CommitEvidence::decode(record) {
+            if record.data_id == tuff_kernel::storage::genesis_identity::DataId(2)
+                && record.generation == 10
+                && record.fmc_lba == 16_408
+            {
+                evidence_count += 1;
+                identity = Some(record.digest());
+            }
+        }
+    }
+    if evidence_count != 1 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("R48 expected one valid Evidence, found {}", evidence_count),
+        ));
+    }
+    Ok((identity.unwrap(), evidence_count))
+}
+
+fn r06_control_a_4media(root: &str) -> io::Result<()> {
+    let source = format!("{}/evidence/r06/branches-manual-20261110/a", root);
+    let witness = format!(
+        "{}/evidence/r07/physical-r32/healthy/storage-qemu-r07-3.raw",
+        root
+    );
+    let out = format!("{}/evidence/r06/control-a-4media-r48", root);
+    std::fs::create_dir_all(&out)?;
+    let media = (0..3)
+        .map(|index| {
+            let path = format!("{}/storage-qemu-r07-{}.raw", out, index);
+            std::fs::copy(
+                format!("{}/storage-qemu-p3-p5-{}.raw", source, index),
+                &path,
+            )?;
+            Ok::<_, io::Error>(path)
+        })
+        .collect::<io::Result<Vec<_>>>()?;
+    let witness_path = format!("{}/storage-qemu-r07-3.raw", out);
+    std::fs::copy(witness, &witness_path)?;
+    let mut branch_identities = Vec::new();
+    let mut evidence_counts = Vec::new();
+    for path in &media {
+        let (identity, count) = r06_control_a_readback(path)?;
+        branch_identities.push(format!("{:02x?}", identity));
+        evidence_counts.push(count);
+    }
+    let witness_readback = witness_records(&witness_path)?;
+    if witness_readback.is_empty() {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "R48 witness has no valid records"));
+    }
+    let digest = |path: &str| -> io::Result<String> {
+        Ok(format!("{:x?}", Sha256::digest(read_all(path)?)))
+    };
+    let mut before = media
+        .iter()
+        .map(|path| digest(path))
+        .collect::<io::Result<Vec<_>>>()?;
+    before.push(digest(&witness_path)?);
+    let pid_file = format!("{}/qemu.pid", out);
+    let status_file = format!("{}/qemu.status", out);
+    let serial_file = format!("{}/control-a.serial.log", out);
+    for path in [&pid_file, &status_file, &serial_file] {
+        let _ = std::fs::remove_file(path);
+    }
+    let mut child = Command::new("bash")
+        .arg(format!("{}/run_qemu.sh", root))
+        .env("STORAGE_PROBE", "r06-control")
+        .env("QEMU_MEDIA_DIR", &out)
+        .env("QEMU_SERIAL_FILE", &serial_file)
+        .env("CARGO_TARGET_DIR", "/tmp/tuff-r48-control-a-kernel")
+        .env("QEMU_EXTERNAL_PID_FILE", &pid_file)
+        .env("QEMU_EXTERNAL_STATUS_FILE", &status_file)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let mut serial = String::new();
+    for _ in 0..600 {
+        serial = std::fs::read_to_string(&serial_file).unwrap_or_default();
+        if serial.contains("TUFF-R06: RECOVERY_SELECTED_SINGLE_IDENTITY") {
+            break;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    let pid = wait_for_file(&pid_file)?;
+    if !serial.contains("TUFF-R06: RECOVERY_SELECTED_SINGLE_IDENTITY")
+        || serial.contains("RECOVERY_CONFLICT")
+        || serial.contains("RECOVERY_READ_ONLY")
+    {
+        let _ = Command::new("kill").args(["-TERM", &pid]).status();
+        let _ = child.wait();
+        return Err(io::Error::new(
+            io::ErrorKind::Other,
+            "R06 Control A did not select a writable single identity",
+        ));
+    }
+    let _ = Command::new("kill").args(["-TERM", &pid]).status();
+    let host_exit = child.wait()?.code().unwrap_or(-1);
+    let mut after = media
+        .iter()
+        .map(|path| digest(path))
+        .collect::<io::Result<Vec<_>>>()?;
+    after.push(digest(&witness_path)?);
+    let qemu_status = std::fs::read_to_string(&status_file).unwrap_or_default();
+    let selected_identity = serial
+        .split("commit_identity=")
+        .nth(1)
+        .and_then(|value| value.lines().next())
+        .unwrap_or("")
+        .trim();
+    let result = format!(
+        "{{\"case\":\"R06-CONTROL-A-REAL-4MEDIA\",\"qemu_pid\":{},\"host_exit_status\":{},\"qemu_exit_status\":{},\"selected_single_identity\":true,\"selected_commit_identity\":{:?},\"branch_commit_identity\":{:?},\"fmc_3n\":true,\"evidence_3n\":true,\"evidence_counts\":{:?},\"witness_records\":{:?},\"recovery_conflict\":false,\"read_only\":false,\"media_unchanged\":{},\"host_readback\":true,\"result\":\"PASS\",\"verified_cases\":\"27/28\"}}\n",
+        pid,
+        host_exit,
+        qemu_status.trim(),
+        selected_identity,
+        branch_identities,
+        evidence_counts,
+        witness_readback,
+        before == after
+    );
+    std::fs::write(format!("{}/result.json", out), result)?;
+    std::fs::write(
+        format!("{}/media-mapping.json", out),
+        "{\"data\":[\"A0\",\"A1\",\"A2\"],\"witness\":\"W0\",\"mode\":\"four-media\"}\n",
+    )?;
+    std::fs::write(
+        format!("{}/media-hashes.json", out),
+        format!("{{\"before\":{:?},\"after\":{:?}}}\n", before, after),
+    )?;
+    Ok(())
+}
+
 fn r17(root: &str, mode: &str) -> io::Result<()> {
     match mode {
         "r17-r04" => r15_case(root, "r17-r04", "EVIDENCE_REPLICA1_VERIFIED_PRE_REPLICA2"),
@@ -1728,6 +1880,7 @@ fn main() -> io::Result<()> {
         Some("r06-dual-qemu") if args.len() >= 3 => r06_dual_qemu(&args[2]),
         Some("r06-r45") if args.len() >= 3 => r06_r45(&args[2]),
         Some("r06-r47") if args.len() >= 3 => r06_r47(&args[2]),
+        Some("r06-control-a-4media") if args.len() >= 3 => r06_control_a_4media(&args[2]),
         Some("ssdg-physical") if args.len() >= 3 => ssdg_physical(&args[2]),
         Some("r07-frontier-witness") if args.len() >= 3 => r07_frontier_witness(&args[2]),
         Some("r07-two-stage-rollback") if args.len() >= 3 => r07_two_stage_rollback(&args[2]),

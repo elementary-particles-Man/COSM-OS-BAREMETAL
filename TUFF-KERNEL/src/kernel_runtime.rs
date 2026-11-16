@@ -461,7 +461,7 @@ pub fn enter(boot_info: &BootInfo) -> ! {
     #[cfg(feature = "storage-qemu-r06-control")]
     unsafe {
         let locations =
-            pcie::find_legacy_virtio_blocks().unwrap_or_else(|reason| fatal_halt(reason));
+            pcie::find_legacy_virtio_blocks_4().unwrap_or_else(|reason| fatal_halt(reason));
         if locations.len() < 4 {
             fatal_halt("R06 control requires four VirtIO devices");
         }

@@ -88,7 +88,8 @@ pub fn find_legacy_virtio_blocks() -> Result<[(u16, u16); 3], &'static str> {
     feature = "storage-qemu-r07-frontier-witness",
     feature = "storage-qemu-r07-recover-witness",
     feature = "storage-qemu-r07-parent-checkpoint",
-    feature = "storage-qemu-r07-advance-frontier"
+    feature = "storage-qemu-r07-advance-frontier",
+    feature = "storage-qemu-r06-control"
 ))]
 pub fn find_legacy_virtio_blocks_4() -> Result<[(u16, u16); 4], &'static str> {
     let mut found = [(0u16, 0u16); 4];
