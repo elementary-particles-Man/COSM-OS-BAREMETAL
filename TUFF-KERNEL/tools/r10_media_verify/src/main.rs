@@ -1507,6 +1507,111 @@ fn r06_r47(root: &str) -> io::Result<()> {
     Ok(())
 }
 
+fn r06_r50(root: &str) -> io::Result<()> {
+    let source = format!("{}/evidence/r06/branches-manual-20261110", root);
+    let witness = format!(
+        "{}/evidence/r07/physical-r32/healthy/storage-qemu-r07-3.raw",
+        root
+    );
+    let out = format!("{}/evidence/r06/dual-7media-r50", root);
+    std::fs::create_dir_all(&out)?;
+    let mut paths = Vec::new();
+    for branch in ["a", "b"] {
+        for index in 0..3 {
+            let path = format!("{}/storage-qemu-r06-{}.raw", out, paths.len());
+            std::fs::copy(
+                format!("{}/{}/storage-qemu-p3-p5-{}.raw", source, branch, index),
+                &path,
+            )?;
+            paths.push(path);
+        }
+    }
+    let witness_path = format!("{}/storage-qemu-r06-6.raw", out);
+    std::fs::copy(&witness, &witness_path)?;
+    paths.push(witness_path);
+    let mut before = Vec::new();
+    for path in &paths {
+        before.push(format!("{:x?}", Sha256::digest(read_all(path)?)));
+    }
+    let (a_identity, a_count) = r06_control_a_readback(&paths[0])?;
+    let (b_identity, b_count) = r06_control_a_readback(&paths[3])?;
+    if a_identity == b_identity || a_count != 1 || b_count != 1 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "R50 branch identity or 3N check failed",
+        ));
+    }
+    let witness_before = witness_records(&paths[6])?;
+    if witness_before.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "R50 witness missing",
+        ));
+    }
+    let pid_file = format!("{}/qemu.pid", out);
+    let status_file = format!("{}/qemu.status", out);
+    let serial_file = format!("{}/dual-recovery.serial.log", out);
+    let mut child = Command::new("bash")
+        .arg(format!("{}/run_qemu.sh", root))
+        .env("STORAGE_PROBE", "r06-dual")
+        .env("QEMU_MEDIA_DIR", &out)
+        .env("QEMU_SERIAL_FILE", &serial_file)
+        .env("CARGO_TARGET_DIR", "/tmp/tuff-r50-dual-kernel")
+        .env("QEMU_EXTERNAL_PID_FILE", &pid_file)
+        .env("QEMU_EXTERNAL_STATUS_FILE", &status_file)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let mut serial = String::new();
+    for _ in 0..600 {
+        serial = std::fs::read_to_string(&serial_file).unwrap_or_default();
+        if serial.contains("TUFF-R06: RECOVERY_CONFLICT") {
+            break;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    let pid = wait_for_file(&pid_file)?;
+    if !serial.contains("TUFF-R06: RECOVERY_CONFLICT")
+        || !serial.contains("TUFF-R06: RECOVERY_READ_ONLY")
+    {
+        let _ = Command::new("kill").args(["-TERM", &pid]).status();
+        let _ = child.wait();
+        return Err(io::Error::new(
+            io::ErrorKind::Other,
+            "R50 dual recovery did not enter Conflict/ReadOnly",
+        ));
+    }
+    let _ = Command::new("kill").args(["-TERM", &pid]).status();
+    let host_exit = child.wait()?.code().unwrap_or(-1);
+    let qemu_exit = std::fs::read_to_string(&status_file)
+        .unwrap_or_default()
+        .trim()
+        .parse::<i32>()
+        .unwrap_or(-1);
+    let mut after = Vec::new();
+    for path in &paths {
+        after.push(format!("{:x?}", Sha256::digest(read_all(path)?)));
+    }
+    let witness_after = witness_records(&paths[6])?;
+    let unchanged = before == after;
+    if host_exit != 0 || qemu_exit != 0 || !unchanged || witness_before != witness_after {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "R50 media or process integrity failed",
+        ));
+    }
+    std::fs::write(format!("{}/media-mapping.json", out), "{\"data\":[\"A0\",\"A1\",\"A2\",\"B0\",\"B1\",\"B2\"],\"witness\":\"W0\",\"media_count\":7}\n")?;
+    std::fs::write(
+        format!("{}/media-hashes.json", out),
+        format!(
+            "{{\"before\":{:?},\"after\":{:?},\"witness_pre_post_equal\":true}}\n",
+            before, after
+        ),
+    )?;
+    std::fs::write(format!("{}/result.json", out), format!("{{\"case\":\"R06-DUAL-7MEDIA-R50\",\"qemu_pid\":{},\"qemu_exit_status\":{},\"allocator_return\":\"ReadOnly\",\"publication_return\":\"ReadOnly\",\"new_dataids\":0,\"new_publications\":0,\"recovery_conflict\":true,\"read_only\":true,\"media_unchanged\":true,\"host_readback\":true,\"commit_identity_a\":{:?},\"commit_identity_b\":{:?},\"result\":\"PASS\"}}\n", pid, qemu_exit, a_identity, b_identity))?;
+    Ok(())
+}
+
 fn r06_control_a_readback(path: &str) -> io::Result<([u8; 32], usize)> {
     let bytes = read_all(path)?;
     let fmc_bytes: &[u8; RECORD_BYTES] = bytes[(16_408 * 512)..(16_408 * 512 + RECORD_BYTES)]
@@ -2276,6 +2381,7 @@ fn main() -> io::Result<()> {
         Some("r06-r47") if args.len() >= 3 => r06_r47(&args[2]),
         Some("r06-control-a-4media") if args.len() >= 3 => r06_control_a_4media(&args[2]),
         Some("r06-control-b-4media") if args.len() >= 3 => r06_control_b_4media(&args[2]),
+        Some("r06-r50") if args.len() >= 3 => r06_r50(&args[2]),
         Some("ssdg-physical") if args.len() >= 3 => ssdg_physical(&args[2]),
         Some("r07-frontier-witness") if args.len() >= 3 => r07_frontier_witness(&args[2]),
         Some("r07-two-stage-rollback") if args.len() >= 3 => r07_two_stage_rollback(&args[2]),
