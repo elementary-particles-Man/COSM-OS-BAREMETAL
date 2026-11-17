@@ -119,6 +119,13 @@ elif [[ "$STORAGE_PROBE" == "3" ]]; then
         fi
         QEMU_STORAGE+=(-drive "id=storageprobe${index},if=none,format=raw,file=$image" -device "virtio-blk-pci,drive=storageprobe${index},disable-legacy=off")
     done
+elif [[ "$STORAGE_PROBE" == "r06-same-3n" ]]; then
+    BUILD_FEATURES+=(--features storage-qemu-r06-same-3n)
+    for index in 0 1 2 3; do
+        image="$MEDIA_DIR/storage-qemu-r06-${index}.raw"
+        [[ -f "$image" ]] || { echo "Missing R06 same-3N media: $image" >&2; exit 1; }
+        QEMU_STORAGE+=(-drive "id=storager06s${index},if=none,format=raw,file=$image" -device "virtio-blk-pci,drive=storager06s${index},disable-legacy=off")
+    done
 elif [[ "$STORAGE_PROBE" == "r06-control" ]]; then
     BUILD_FEATURES+=(--features storage-qemu-r06-control)
     for index in 0 1 2 3; do

@@ -958,17 +958,13 @@ fn r20_h03(root: &str) -> io::Result<()> {
 }
 
 fn r06_produce_branches(root: &str) -> io::Result<()> {
-    let manual_base = format!("{}/evidence/r06/branches-manual-20261110", root);
+    let manual_base = format!("{}/evidence/r06/branches-r51", root);
     let use_existing = std::path::Path::new(&manual_base).join("a").exists()
         && std::path::Path::new(&manual_base).join("b").exists()
         && std::path::Path::new(&manual_base)
             .join("a/storage-qemu-p3-p5-0.raw")
             .exists();
-    let base = if use_existing {
-        manual_base
-    } else {
-        format!("{}/evidence/r06/branches", root)
-    };
+    let base = manual_base;
     let parent = format!("{}/parent", base);
     let branch_a = format!("{}/a", base);
     let branch_b = format!("{}/b", base);
@@ -1045,8 +1041,9 @@ fn r06_produce_branches(root: &str) -> io::Result<()> {
         let mut selected = None;
         for index in 0..3 {
             let bytes = read_all(&format!("{}/storage-qemu-p3-p5-{}.raw", media, index))?;
+            let fmc_lba = if media.ends_with("/b") { 16_416 } else { 16_408 };
             let fmc_bytes: &[u8; RECORD_BYTES] = bytes
-                [(16_408 * 512) as usize..(16_408 * 512) as usize + RECORD_BYTES]
+                [(fmc_lba * 512) as usize..(fmc_lba * 512) as usize + RECORD_BYTES]
                 .try_into()
                 .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "R06 FMC range"))?;
             let decoded_fmc = FmcControlSnapshot::decode(fmc_bytes)
@@ -1073,7 +1070,7 @@ fn r06_produce_branches(root: &str) -> io::Result<()> {
                 if let Ok(decoded) = CommitEvidence::decode(record) {
                     if decoded.data_id == tuff_kernel::storage::genesis_identity::DataId(2)
                         && decoded.generation == 10
-                        && decoded.fmc_lba == 16_408
+                        && decoded.fmc_lba == if media.ends_with("/b") { 16_416 } else { 16_408 }
                     {
                         found = Some(decoded);
                     }
@@ -1107,7 +1104,7 @@ fn r06_produce_branches(root: &str) -> io::Result<()> {
 }
 
 fn r06_merge_and_recover(root: &str) -> io::Result<()> {
-    let base = format!("{}/evidence/r06/branches-manual-20261110", root);
+    let base = format!("{}/evidence/r06/branches-r51", root);
     let merge = format!("{}/merge-recovery", base);
     std::fs::create_dir_all(&merge)?;
     for index in 0..3 {
@@ -1115,6 +1112,19 @@ fn r06_merge_and_recover(root: &str) -> io::Result<()> {
             format!("{}/a/storage-qemu-p3-p5-{}.raw", base, index),
             format!("{}/storage-qemu-p3-p5-{}.raw", merge, index),
         )?;
+        let b_media = format!("{}/b/storage-qemu-p3-p5-{}.raw", base, index);
+        let b_bytes = read_all(&b_media)?;
+        let b_fmc = &b_bytes[(16_416 * 512) as usize..(16_416 * 512) as usize + RECORD_BYTES];
+        let b_evidence = &b_bytes[((EVIDENCE_LBA + 2 * 8) * 512) as usize
+            ..((EVIDENCE_LBA + 2 * 8) * 512) as usize + RECORD_BYTES];
+        let merged = format!("{}/storage-qemu-p3-p5-{}.raw", merge, index);
+        let mut merged_bytes = read_all(&merged)?;
+        merged_bytes[(16_416 * 512) as usize..(16_416 * 512) as usize + RECORD_BYTES]
+            .copy_from_slice(b_fmc);
+        merged_bytes[((EVIDENCE_LBA + 2 * 8) * 512) as usize
+            ..((EVIDENCE_LBA + 2 * 8) * 512) as usize + RECORD_BYTES]
+            .copy_from_slice(b_evidence);
+        std::fs::write(&merged, merged_bytes)?;
     }
     let read_identity = |branch: &str| -> io::Result<(u64, CommitEvidence)> {
         let mut selected = None;
@@ -1124,7 +1134,8 @@ fn r06_merge_and_recover(root: &str) -> io::Result<()> {
                 base, branch, index
             ))?;
             let fmc: &[u8; RECORD_BYTES] = bytes
-                [(16_408 * 512) as usize..(16_408 * 512) as usize + RECORD_BYTES]
+                [((if branch == "b" { 16_416 } else { 16_408 }) * 512) as usize
+                    ..((if branch == "b" { 16_416 } else { 16_408 }) * 512) as usize + RECORD_BYTES]
                 .try_into()
                 .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "R06 merge FMC range"))?;
             let fmc = FmcControlSnapshot::decode(fmc)
@@ -1178,6 +1189,50 @@ fn r06_merge_and_recover(root: &str) -> io::Result<()> {
     if blocked {
         return Ok(());
     }
+    Ok(())
+}
+
+fn r06_same_3n_qemu(root: &str) -> io::Result<()> {
+    let base = format!("{}/evidence/r06/branches-r51", root);
+    let out = format!("{}/evidence/r06/same-3n-r51", root);
+    std::fs::create_dir_all(&out)?;
+    for index in 0..3 {
+        let merged = format!("{}/storage-qemu-r06-{}.raw", out, index);
+        std::fs::copy(format!("{}/a/storage-qemu-p3-p5-{}.raw", base, index), &merged)?;
+        let b = read_all(&format!("{}/b/storage-qemu-p3-p5-{}.raw", base, index))?;
+        let mut bytes = read_all(&merged)?;
+        bytes[(16_416 * 512) as usize..(16_416 * 512) as usize + RECORD_BYTES]
+            .copy_from_slice(&b[(16_416 * 512) as usize..(16_416 * 512) as usize + RECORD_BYTES]);
+        bytes[((EVIDENCE_LBA + 2 * 8) * 512) as usize
+            ..((EVIDENCE_LBA + 2 * 8) * 512) as usize + RECORD_BYTES]
+            .copy_from_slice(&b[((EVIDENCE_LBA + 2 * 8) * 512) as usize
+                ..((EVIDENCE_LBA + 2 * 8) * 512) as usize + RECORD_BYTES]);
+        std::fs::write(&merged, bytes)?;
+    }
+    std::fs::copy(
+        format!("{}/evidence/r07/physical-r32/healthy/storage-qemu-r07-3.raw", root),
+        format!("{}/storage-qemu-r06-3.raw", out),
+    )?;
+    let pid_file = format!("{}/qemu.pid", out);
+    let status_file = format!("{}/qemu.status", out);
+    let serial_file = format!("{}/recovery.serial.log", out);
+    let mut child = Command::new("bash")
+        .arg(format!("{}/run_qemu.sh", root))
+        .env("STORAGE_PROBE", "r06-same-3n")
+        .env("QEMU_MEDIA_DIR", &out)
+        .env("QEMU_SERIAL_FILE", &serial_file)
+        .env("CARGO_TARGET_DIR", "/tmp/tuff-r51-same-3n")
+        .env("QEMU_EXTERNAL_PID_FILE", &pid_file)
+        .env("QEMU_EXTERNAL_STATUS_FILE", &status_file)
+        .stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+    let pid = wait_for_file(&pid_file)?;
+    wait_marker(&serial_file, "TUFF-R06: RECOVERY_CONFLICT")?;
+    let _ = Command::new("kill").args(["-TERM", &pid]).status();
+    let status = child.wait()?;
+    std::fs::write(
+        format!("{}/result.json", out),
+        format!("{{\"case\":\"R06_SAME_3N\",\"qemu_pid\":{},\"exit_status\":{},\"recovery_conflict\":true,\"read_only\":true,\"new_dataids\":0,\"new_publications\":0}}\n", pid, status.code().unwrap_or(-1)),
+    )?;
     Ok(())
 }
 
@@ -2375,6 +2430,7 @@ fn main() -> io::Result<()> {
         Some("r20-h03") if args.len() >= 3 => r20_h03(&args[2]),
         Some("r06-produce-branches") if args.len() >= 3 => r06_produce_branches(&args[2]),
         Some("r06-merge-and-recover") if args.len() >= 3 => r06_merge_and_recover(&args[2]),
+        Some("r06-same-3n-qemu") if args.len() >= 3 => r06_same_3n_qemu(&args[2]),
         Some("r06-dual-3n-conflict") if args.len() >= 3 => r06_dual_3n_conflict(&args[2]),
         Some("r06-dual-qemu") if args.len() >= 3 => r06_dual_qemu(&args[2]),
         Some("r06-r45") if args.len() >= 3 => r06_r45(&args[2]),

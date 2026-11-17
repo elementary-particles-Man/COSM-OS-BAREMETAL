@@ -43,6 +43,7 @@ pub mod tod_recovery;
     feature = "storage-qemu-p3-p5-sjn-human-probe",
     feature = "storage-qemu-p3-p5-human-commit-probe",
     feature = "storage-qemu-r06-dual",
-    feature = "storage-qemu-r06-control"
+    feature = "storage-qemu-r06-control",
+    feature = "storage-qemu-r06-same-3n"
 ))]
 pub mod virtio_blk_pci;

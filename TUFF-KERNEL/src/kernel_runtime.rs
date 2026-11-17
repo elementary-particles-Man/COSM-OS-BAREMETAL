@@ -7,7 +7,8 @@ use core::arch::asm;
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-p3-p5-sjn-human-probe",
     feature = "storage-qemu-p3-p5-human-commit-probe",
-    feature = "storage-qemu-p3-p5-sjn-human-branch-b-probe"
+    feature = "storage-qemu-p3-p5-sjn-human-branch-b-probe",
+    feature = "storage-qemu-r06-same-3n"
 ))]
 use sha2::Digest;
 use tuff_kernel::boot::boot_info::BootInfo;
@@ -26,6 +27,7 @@ use tuff_kernel::boot::boot_info::BootInfo;
     feature = "storage-qemu-r07-f03",
     feature = "storage-qemu-r06-dual",
     feature = "storage-qemu-r06-control",
+    feature = "storage-qemu-r06-same-3n",
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-p3-p5-sjn-human-probe",
@@ -40,7 +42,8 @@ use tuff_kernel::simd;
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-r07-recover-witness",
     feature = "storage-qemu-r06-dual",
-    feature = "storage-qemu-r06-control"
+    feature = "storage-qemu-r06-control",
+    feature = "storage-qemu-r06-same-3n"
 ))]
 use tuff_kernel::storage::block_device::BlockDevice;
 #[cfg(any(
@@ -50,13 +53,15 @@ use tuff_kernel::storage::block_device::BlockDevice;
     feature = "storage-qemu-p3-p5-human-commit-probe",
     feature = "storage-qemu-r07-recover-witness",
     feature = "storage-qemu-r06-dual",
-    feature = "storage-qemu-r06-control"
+    feature = "storage-qemu-r06-control",
+    feature = "storage-qemu-r06-same-3n"
 ))]
 use tuff_kernel::storage::commit_evidence::CommitEvidence;
 #[cfg(any(
     feature = "storage-qemu-r07-recover-witness",
     feature = "storage-qemu-r07-recover-f03",
-    feature = "storage-qemu-r06-dual"
+    feature = "storage-qemu-r06-dual",
+    feature = "storage-qemu-r06-same-3n"
 ))]
 use tuff_kernel::storage::data_id_allocator::DataIdAllocator;
 #[cfg(any(
@@ -66,13 +71,17 @@ use tuff_kernel::storage::data_id_allocator::DataIdAllocator;
     feature = "storage-qemu-p3-p5-human-commit-probe"
 ))]
 use tuff_kernel::storage::fmc_format::FmcControlSnapshot;
-#[cfg(feature = "storage-qemu-r06-dual")]
+#[cfg(any(
+    feature = "storage-qemu-r06-dual",
+    feature = "storage-qemu-r06-same-3n"
+))]
 use tuff_kernel::storage::fmc_format::FmcControlSnapshot;
 #[cfg(any(
     feature = "storage-qemu-r07-parent-checkpoint",
     feature = "storage-qemu-r07-advance-frontier",
     feature = "storage-qemu-r07-recover-witness",
-    feature = "storage-qemu-r06-dual"
+    feature = "storage-qemu-r06-dual",
+    feature = "storage-qemu-r06-same-3n"
 ))]
 use tuff_kernel::storage::frontier_journal::PhysicalFrontierBackend;
 #[cfg(any(
@@ -82,7 +91,8 @@ use tuff_kernel::storage::frontier_journal::PhysicalFrontierBackend;
     feature = "storage-qemu-r07-f02",
     feature = "storage-qemu-r07-f03",
     feature = "storage-qemu-r06-dual",
-    feature = "storage-qemu-r06-control"
+    feature = "storage-qemu-r06-control",
+    feature = "storage-qemu-r06-same-3n"
 ))]
 use tuff_kernel::storage::frontier_journal::{FrontierJournalRecord, FRONTIER_LBA};
 #[cfg(any(
@@ -109,7 +119,8 @@ use tuff_kernel::storage::genesis::GenesisRecord;
     feature = "storage-qemu-r07-f02",
     feature = "storage-qemu-r07-f03",
     feature = "storage-qemu-r06-dual",
-    feature = "storage-qemu-r06-control"
+    feature = "storage-qemu-r06-control",
+    feature = "storage-qemu-r06-same-3n"
 ))]
 use tuff_kernel::storage::genesis_identity::{DataId, FsUuid, ObjectIdentity};
 #[cfg(any(
@@ -132,7 +143,8 @@ use tuff_kernel::storage::metadata_store::SECTORS_PER_RECORD;
     feature = "storage-qemu-r07-advance-frontier",
     feature = "storage-qemu-r07-f02",
     feature = "storage-qemu-r07-f03",
-    feature = "storage-qemu-r06-dual"
+    feature = "storage-qemu-r06-dual",
+    feature = "storage-qemu-r06-same-3n"
 ))]
 use tuff_kernel::storage::metadata_store::{ReplicaDevices, ThreeReplicaMetadataStore};
 #[cfg(any(
@@ -144,7 +156,10 @@ use tuff_kernel::storage::metadata_store::{ReplicaDevices, ThreeReplicaMetadataS
 use tuff_kernel::storage::physical_rw_queue::{
     DataType, PhysicalRwQueue, PhysicalRwRequest, PlacementCondition,
 };
-#[cfg(feature = "storage-qemu-r06-dual")]
+#[cfg(any(
+    feature = "storage-qemu-r06-dual",
+    feature = "storage-qemu-r06-same-3n"
+))]
 use tuff_kernel::storage::publication::{PhysicalPublicationBackend, PublicationEngine};
 #[cfg(feature = "storage-qemu-r07-recover-witness")]
 use tuff_kernel::storage::publication::{PhysicalPublicationBackend, PublicationEngine};
@@ -160,7 +175,8 @@ use tuff_kernel::storage::raw_recovery::select_committed_current_3n;
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-r07-parent-checkpoint",
     feature = "storage-qemu-r07-advance-frontier",
-    feature = "storage-qemu-r06-dual"
+    feature = "storage-qemu-r06-dual",
+    feature = "storage-qemu-r06-same-3n"
 ))]
 use tuff_kernel::storage::replica_3n::Replica3nLocation;
 #[cfg(any(
@@ -177,7 +193,10 @@ use tuff_kernel::storage::replica_3n::Replica3nLocation;
 use tuff_kernel::storage::replica_3n::Replica3nRequest;
 #[cfg(feature = "storage-qemu-ssdg-probe")]
 use tuff_kernel::storage::ssdg::{CoalescibleWrite, SsdgSubsystem, StagedWrite};
-#[cfg(feature = "storage-qemu-r06-dual")]
+#[cfg(any(
+    feature = "storage-qemu-r06-dual",
+    feature = "storage-qemu-r06-same-3n"
+))]
 use tuff_kernel::storage::tod::{FmcLocator, TodDirectory};
 #[cfg(any(
     feature = "storage-qemu-p3-p5-integrated-probe",
@@ -201,7 +220,8 @@ use tuff_kernel::storage::tod::{FmcLocator, TodDirectory};
     feature = "storage-qemu-r07-parent-checkpoint",
     feature = "storage-qemu-r07-advance-frontier",
     feature = "storage-qemu-r06-dual",
-    feature = "storage-qemu-r06-control"
+    feature = "storage-qemu-r06-control",
+    feature = "storage-qemu-r06-same-3n"
 ))]
 use tuff_kernel::storage::virtio_blk_pci::VirtioBlkPci;
 
@@ -650,6 +670,161 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         }
         loop {
             unsafe { asm!("cli; hlt") }
+        }
+    }
+
+    #[cfg(feature = "storage-qemu-r06-same-3n")]
+    unsafe {
+        let locations =
+            pcie::find_legacy_virtio_blocks_4().unwrap_or_else(|reason| fatal_halt(reason));
+        let fs_uuid = FsUuid([0x50, 0x33, 0x50, 0x35, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+        let mut devices = [
+            VirtioBlkPci::probe_at(locations[0].0, locations[0].1)
+                .unwrap_or_else(|r| fatal_halt(r)),
+            VirtioBlkPci::probe_at(locations[1].0, locations[1].1)
+                .unwrap_or_else(|r| fatal_halt(r)),
+            VirtioBlkPci::probe_at(locations[2].0, locations[2].1)
+                .unwrap_or_else(|r| fatal_halt(r)),
+            VirtioBlkPci::probe_at(locations[3].0, locations[3].1)
+                .unwrap_or_else(|r| fatal_halt(r)),
+        ];
+        let mut per_replica: [alloc::vec::Vec<CommitEvidence>; 3] = [
+            alloc::vec::Vec::new(),
+            alloc::vec::Vec::new(),
+            alloc::vec::Vec::new(),
+        ];
+        for replica in 0..3 {
+            for slot in 0..8u64 {
+                let mut bytes = [0u8; 4096];
+                if devices[replica]
+                    .read_blocks(2048 + slot * 8, &mut bytes)
+                    .is_err()
+                {
+                    continue;
+                }
+                let Ok(record) = CommitEvidence::decode(&bytes) else {
+                    continue;
+                };
+                if record.fs_uuid != fs_uuid
+                    || record.data_id != DataId(2)
+                    || record.generation != 10
+                {
+                    continue;
+                }
+                let mut fmc_bytes = [0u8; 4096];
+                devices[replica]
+                    .read_blocks(record.fmc_lba, &mut fmc_bytes)
+                    .unwrap_or_else(|_| fatal_halt("R06 same-3N FMC read failed"));
+                let fmc = FmcControlSnapshot::decode(&fmc_bytes)
+                    .unwrap_or_else(|_| fatal_halt("R06 same-3N FMC decode failed"));
+                let digest: [u8; 32] = sha2::Sha256::digest(fmc_bytes).into();
+                if fmc.identity.fs_uuid != fs_uuid
+                    || fmc.identity.data_id != DataId(2)
+                    || fmc.generation != record.generation
+                    || digest != record.fmc_digest
+                {
+                    continue;
+                }
+                if !per_replica[replica]
+                    .iter()
+                    .any(|old| old.digest() == record.digest())
+                {
+                    per_replica[replica].push(record);
+                }
+            }
+        }
+        let mut identities = alloc::vec::Vec::new();
+        for records in &per_replica {
+            for record in records {
+                if !identities
+                    .iter()
+                    .any(|id: &[u8; 32]| *id == record.digest())
+                {
+                    identities.push(record.digest());
+                }
+            }
+        }
+        if identities.len() != 2 || per_replica.iter().any(|r| r.len() != 2) {
+            fatal_halt("R06 same-3N requires two verified candidates on all replicas");
+        }
+        serial_println!("TUFF-R06: SAME_3N_CANDIDATES_A_B_DURABLE");
+        serial_println!("TUFF-R06: RECOVERY_CONFLICT");
+        serial_println!("TUFF-R06: RECOVERY_READ_ONLY");
+        let a = VirtioBlkPci::probe_at(locations[0].0, locations[0].1)
+            .unwrap_or_else(|r| fatal_halt(r));
+        let b = VirtioBlkPci::probe_at(locations[1].0, locations[1].1)
+            .unwrap_or_else(|r| fatal_halt(r));
+        let c = VirtioBlkPci::probe_at(locations[2].0, locations[2].1)
+            .unwrap_or_else(|r| fatal_halt(r));
+        let store = ThreeReplicaMetadataStore::new(
+            ReplicaDevices {
+                first: Replica3nLocation::new(locations[0].0, locations[0].1),
+                second: Replica3nLocation::new(locations[1].0, locations[1].1),
+                third: Replica3nLocation::new(locations[2].0, locations[2].1),
+            },
+            a,
+            b,
+            c,
+        )
+        .unwrap_or_else(|_| fatal_halt("R06 same-3N duplicate replica"));
+        let mut allocator = DataIdAllocator::load(PhysicalFrontierBackend {
+            store,
+            fs_uuid,
+            sequence: 0,
+            previous_digest: [0; 32],
+        });
+        allocator.enter_read_only();
+        if !matches!(
+            allocator.allocate(),
+            Err(tuff_kernel::storage::data_id_allocator::AllocationError::ReadOnly)
+        ) {
+            fatal_halt("R06 same-3N allocator was not rejected");
+        }
+        serial_println!("TUFF-R06: R06_ALLOCATOR_REJECTED_READ_ONLY");
+        let pa = VirtioBlkPci::probe_at(locations[0].0, locations[0].1)
+            .unwrap_or_else(|r| fatal_halt(r));
+        let pb = VirtioBlkPci::probe_at(locations[1].0, locations[1].1)
+            .unwrap_or_else(|r| fatal_halt(r));
+        let pc = VirtioBlkPci::probe_at(locations[2].0, locations[2].1)
+            .unwrap_or_else(|r| fatal_halt(r));
+        let mut publication_store = ThreeReplicaMetadataStore::new(
+            ReplicaDevices {
+                first: Replica3nLocation::new(locations[0].0, locations[0].1),
+                second: Replica3nLocation::new(locations[1].0, locations[1].1),
+                third: Replica3nLocation::new(locations[2].0, locations[2].1),
+            },
+            pa,
+            pb,
+            pc,
+        )
+        .unwrap_or_else(|_| fatal_halt("R06 same-3N publication duplicate"));
+        let mut fmc_bytes = [0u8; 4096];
+        let mut tod_bytes = [0u8; 4096];
+        publication_store
+            .read_record(16_408, &mut fmc_bytes)
+            .unwrap_or_else(|_| fatal_halt("R06 same-3N FMC read"));
+        publication_store
+            .read_record(65_552, &mut tod_bytes)
+            .unwrap_or_else(|_| fatal_halt("R06 same-3N TOD read"));
+        let fmc = FmcControlSnapshot::decode(&fmc_bytes)
+            .unwrap_or_else(|_| fatal_halt("R06 same-3N FMC decode"));
+        let tod = TodDirectory::decode_page(&tod_bytes)
+            .unwrap_or_else(|_| fatal_halt("R06 same-3N TOD decode"));
+        let backend =
+            PhysicalPublicationBackend::prepare(publication_store, 16_408, 65_552, &fmc, &tod)
+                .unwrap_or_else(|_| fatal_halt("R06 same-3N publication prepare"));
+        let mut publication = PublicationEngine::new(backend);
+        publication.enter_read_only();
+        if !matches!(
+            publication.publish(per_replica[0][0], (0, [0; 32])),
+            Err(tuff_kernel::storage::publication::PublicationError::ReadOnly)
+        ) {
+            fatal_halt("R06 same-3N publication was not rejected");
+        }
+        serial_println!("TUFF-R06: R06_PUBLICATION_REJECTED_READ_ONLY");
+        serial_println!("TUFF-R06: NEW_DATAIDS=0 NEW_PUBLICATIONS=0");
+        loop {
+            asm!("cli; hlt")
         }
     }
 
@@ -1731,17 +1906,25 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                 ],
             };
             let mut tod = TodDirectory::new();
+            let branch_b_layout = cfg!(feature = "storage-qemu-p3-p5-sjn-human-branch-b-probe");
+            let branch_fmc_lba = if branch_b_layout { 16_416 } else { 16_408 };
+            let branch_tod_lba = if branch_b_layout { 65_560 } else { 65_552 };
             tod.publish(
                 DataId(2),
                 FmcLocator {
-                    lba: 16_408,
+                    lba: branch_fmc_lba,
                     generation: 10,
                 },
             )
             .map_err(|_| "TOD publish failed")?;
-            let backend =
-                PhysicalPublicationBackend::prepare(store, 16_408, 65_552, &fmc_pending, &tod)
-                    .map_err(|_| "SJN prepare failed")?;
+            let backend = PhysicalPublicationBackend::prepare(
+                store,
+                branch_fmc_lba,
+                branch_tod_lba,
+                &fmc_pending,
+                &tod,
+            )
+            .map_err(|_| "SJN prepare failed")?;
             fn p3p5_replica_hook(replica: u8) {
                 if replica == 0 {
                     serial_println!("TUFF-STORAGE: P3_P5_STOP_M02_FMC_REPLICA1_VERIFIED");
@@ -1765,6 +1948,9 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                 );
             }
             let mut backend = backend;
+            if branch_b_layout {
+                backend.evidence_index = 2;
+            }
             backend.set_replica_hook(Some(p3p5_replica_hook));
             fn p3p5_stage_hook(stage: u8) {
                 if stage == 1 {
@@ -1843,9 +2029,9 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                 data_id: DataId(2),
                 generation: 10,
                 previous_digest: [0; 32],
-                fmc_lba: 16_408,
+                fmc_lba: branch_fmc_lba,
                 fmc_digest,
-                tod_lba: 65_552,
+                tod_lba: branch_tod_lba,
                 tod_digest,
                 frontier_high_water: 3,
             };
