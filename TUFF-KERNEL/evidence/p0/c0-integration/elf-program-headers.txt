@@ -1,0 +1,20 @@
+
+Elf ファイルタイプは EXEC (実行可能ファイル) です
+Entry point 0x100000
+There are 3 program headers, starting at offset 64
+
+プログラムヘッダ:
+  タイプ        オフセット          仮想Addr           物理Addr
+            ファイルサイズ        メモリサイズ         フラグ 整列
+  LOAD           0x0000000000001000 0x0000000000100000 0x0000000000100000
+                 0x0000000000014e85 0x0000000000014e85  R E    0x1000
+  LOAD           0x0000000000016000 0x0000000000115000 0x0000000000115000
+                 0x0000000000004750 0x0000000000004750  R      0x1000
+  LOAD           0x000000000001b000 0x000000000011a000 0x000000000011a000
+                 0x0000000000000038 0x000000000002b000  RW     0x1000
+
+ セグメントマッピングへのセクション:
+  セグメントセクション...
+   00     .text 
+   01     .rodata .eh_frame_hdr 
+   02     .data .bss .double_fault_stack_guard .double_fault_stack .bootstrap_stack_guard .bootstrap_stack .runtime_stack_guard .runtime_stack 

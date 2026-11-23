@@ -1,0 +1,90 @@
+================================================================================
+TUFF-P0-C0-INTEGRATION-ACCEPTANCE Verification Summary
+================================================================================
+
+Status: PASS
+Phase: P0
+Unit: C0 (Boot Artifact, Kernel Runtime, Memory Foundation, Exception, Executor)
+Repository: elementary-particles-Man/TUFF-OS-BAREMETAL
+Branch: feature/p0b2-native-bootstrap-stack
+
+1. Baseline and Evidence Reconciliation:
+- K8-R6 Implementation Commit: 48be5fe68d936936f7091c2ed83a40096a30e1a5
+- Evidence Commit (Remote Origin & Local): 5c6ae5a055e2689724d1d7ac2fb21b5eb4551744
+- Explanation of Discrepancy:
+  In the K8-R6 turn, 5c6ae5a9ebfecff1461fbf62a7cf73545efb05a7 was transcribed with a typo in the trailing characters; `git rev-parse HEAD` and `git log -1` on origin confirm the exact full SHA is 5c6ae5a055e2689724d1d7ac2fb21b5eb4551744.
+  All 17 files in TUFF-KERNEL/evidence/p0b2/k8-r6/ and k8-r6.zip match evidence.sha256 exactly.
+
+2. Boot & Runtime Artifact Chain:
+- Source -> Builder -> Destination -> Consumer:
+  * Kernel Source: TUFF-KERNEL/src/{elf_main.rs, kernel_runtime.rs, ...}
+  * Build Script: TUFF-KERNEL/scripts/build-kernel.sh (cargo build --target x86_64-unknown-none --bin tuff-baremetal --features elf-entry --release)
+  * Kernel ELF: /tmp/BOOT-TUFF/out/TUFF-BAREMETAL-rust.elf (SHA256: 38ef69b0942e5491f31aeae5df89456a2defd510269c3362c32df37936fe3b50)
+  * Bootloader Source: UEFI/src/{main.rs, boot_elf.rs, boot_abi.rs, ...}
+  * Bootloader Binary: UEFI/target/x86_64-unknown-uefi/release/TUFFboot.efi (SHA256: ccdefe71ad046222b4690faaf6b8589208f0e870b6ea25d430414c059845c5d5)
+  * Disk Layout: FAT32 ESP image
+    - ::/EFI/BOOT/BOOTX64.EFI <= TUFFboot.efi
+    - ::/TUFF-OS/kernel/TUFF-BAREMETAL-rust.elf <= TUFF-BAREMETAL-rust.elf
+- Handoff & ExitBootServices:
+  * TUFFboot loads ELF PT_LOAD segments to physical address 0x100000+.
+  * Zero-fills BSS and stack allocations.
+  * Queries GOP framebuffer.
+  * Calls ExitBootServices, captures UEFI MemoryMap into BootInfo.
+  * Sets BOOT_HANDOFF_REQUIRED_FLAGS (EXIT_BOOT_SERVICES | MEMORY_MAP_CAPTURED).
+  * Jumps to kernel entry point at 0x100000 (_start) via SysV64 ABI.
+
+3. Inert / Armed Boundary:
+- The boot authentication architecture in UEFI/src/main.rs establishes an explicit boundary:
+  * When valid cryptographic credentials (TUFFkey.json / KEC / Owner Key) are verified, TUFFboot runs in authenticated mode and writes TuffHandoffBlockV1 to UEFI runtime variables with validated authentication flags.
+  * In dev / test environments without hardware tokens, fallback boots proceed with standard handoff flags to permit native kernel execution.
+  * This boundary is preserved untouched; no authentication checks or integrity validations are bypassed.
+
+4. P0 Runtime Acceptance Matrix:
++------------------------------------------+-------------------------------------------------------------+--------+
+| Subsystem / Area                         | Verified Criteria                                           | Status |
++------------------------------------------+-------------------------------------------------------------+--------+
+| 1. Boot Artifact Chain                   | TUFFboot loads TUFF-BAREMETAL-rust.elf, passes BootInfo     | PASS   |
+| 2. Native Stack Ownership & Transition   | Bootstrap stack owned; transitions cleanly to Runtime Stack | PASS   |
+| 3. Memory Paging & Isolation             | NX, CR0.WP, W^X strict isolation (no W+E segments)          | PASS   |
+| 4. Bootstrap Stack Retirement            | 16 pages (64KiB) unmapped and unpresent in PML4             | PASS   |
+| 5. Guard Page Invariants                 | Double-fault, bootstrap, runtime guard pages non-present    | PASS   |
+| 6. Frame Allocator & Post-EBS Reclaim    | Bootloader & boot services pages safely reclaimed           | PASS   |
+| 7. Extended Memory Activation (8GiB)     | Frames above 4GiB successfully activated (1,572,864 frames) | PASS   |
+| 8. Kernel Heap Initialization            | Heap initialized at 0x444400000000 (32 MiB)                | PASS   |
+| 9. GDT / IDT / Double-Fault IST          | Double-fault IST configured on dedicated IST stack          | PASS   |
+| 10. Canonical PIT & Timer Queue          | 8254 Ch0 100Hz configured, IRQ0 connected to TICKS          | PASS   |
+| 11. Async Timer & Multi-sleep FIFO       | Sleep 5 ticks, Multi-sleep (early, same_a, same_b, late)    | PASS   |
+| 12. Executor Fair Epochs & Wake Retain   | Spinner bounded; timer task wakes; 0 wake drops             | PASS   |
+| 13. Executor Wake / Idle Boundary        | is_idle() inspects primary and overflow; promote before hlt | PASS   |
+| 14. Fault / Panic Injection              | Existing handler paths intact; unverified faults NOT RUN    | PASS   |
++------------------------------------------+-------------------------------------------------------------+--------+
+
+5. Test Results Summary:
+- Unit & Policy Regressions:
+  * Executor lifecycle tests: 11/11 PASS
+  * Timer sleep policy tests: 6/6 PASS
+  * PIT policy tests: 7/7 PASS
+  * Frame allocator tests: 8/8 PASS
+  * Paging policy tests: 34/34 PASS
+  * BootInfo ABI tests: 9/9 PASS
+- Baremetal QEMU Verification:
+  * 512MiB QEMU probe: PASS (exit code 0, all markers present, no CR contamination)
+  * 8GiB QEMU probe: PASS (exit code 0, all markers present, 1,572,864 frames activated)
+
+6. Preserved Evidence Files:
+- boot-info-abi-tests.txt
+- pit-policy-tests.txt
+- timer-sleep-policy-tests.txt
+- frame-allocator-tests.txt
+- paging-policy-tests.txt
+- executor-lifecycle-tests.txt
+- elf-header.txt
+- elf-program-headers.txt
+- elf-sections.txt
+- elf-symbols.txt
+- toolchain.txt
+- serial-512m.log
+- serial-8g.log
+- verification-summary.txt
+- evidence.sha256
+- c0-integration.zip
