@@ -1,0 +1,9 @@
+
+running 4 tests
+test task::executor::tests::full_queue_wake_is_promoted_without_a_drop ... ok
+test task::executor::tests::self_wake_is_deferred_to_the_next_epoch ... ok
+test task::executor::tests::wake_after_task_completion_is_ignored ... ok
+test task::executor::tests::queue_capacity_rejects_only_the_overflowing_spawn ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

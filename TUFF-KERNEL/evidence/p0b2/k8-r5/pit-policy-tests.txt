@@ -1,0 +1,12 @@
+
+running 7 tests
+test canonical_pit_command_is_channel0_lohi_mode2_binary ... ok
+test canonical_pit_divisor_bytes_are_9c_2e ... ok
+test canonical_pit_divisor_is_11932 ... ok
+test canonical_pit_frequency_error_is_below_20_ppm ... ok
+test canonical_pit_input_frequency_is_1193182_hz ... ok
+test canonical_pit_ports_are_40_and_43 ... ok
+test canonical_pit_target_frequency_is_100_hz ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

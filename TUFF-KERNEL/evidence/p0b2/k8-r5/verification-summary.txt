@@ -1,0 +1,65 @@
+K8-R5 implementation validation PASS
+
+Audit finding:
+TaskWaker::wake_task dropped a wake when ArrayQueue capacity 100 was full, reset queued=false and incremented wake_drops. A pending task could remain stopped after its only timer wake was removed. Reproduction: fill the primary queue to 100 entries, wake a non-queued task, then observe the wake was not retained.
+
+Fix:
+TUFF-KERNEL/src/task/executor.rs uses a FIFO overflow wake queue. Queue-full wakes remain coalesced, are promoted before and after each bounded dispatch epoch, and idle detection remains protected by the existing interrupt disable/check/enable_and_hlt sequence. Completed-task delayed wakes remain ignored after task and waker-cache removal.
+
+Executor lifecycle regression: 4/4 PASS
+  self_wake_is_deferred_to_the_next_epoch: PASS
+  full_queue_wake_is_promoted_without_a_drop: PASS
+  queue_capacity_rejects_only_the_overflowing_spawn: PASS
+  wake_after_task_completion_is_ignored: PASS
+Queue boundary: capacity 100 accepted; 101st spawn rejected; full-queue wake retained; duplicate wake coalesced.
+Wake drops: 0 in both QEMU runs.
+Sleep/Waker lifecycle: deadline-before-ready, single registration, same-deadline FIFO and completed-task delayed wake regression PASS.
+
+K8-R2/R3/R4 regression:
+timer sleep 6/6 PASS
+PIT policy 7/7 PASS
+frame allocator 8/8 PASS
+paging policy 34/34 PASS
+BootInfo ABI 9/9 PASS
+
+512MiB:
+TIMER_SLEEP_ARMED start_tick=3 deadline_tick=8 delta_ticks=5
+TIMER_SLEEP_WOKE observed_tick=8 deadline_tick=8 delta_ticks=5
+MULTISLEEP_BASE base_tick=3
+MULTISLEEP deadlines early=13 same_a=23 same_b=23 late=33
+MULTISLEEP observed=13,23,23,33 order=early,same_a,same_b,late
+EXECUTOR_FAIRNESS_BASE base_tick=3 deadline_tick=18 delta_ticks=15
+EXECUTOR_FAIRNESS_TIMER_WOKE observed_tick=18 deadline_tick=18 spinner_polls=5253956
+EXECUTOR_FAIRNESS_SPINNER_EXIT polls=5253957
+EXECUTOR_FAIRNESS_COMPLETE timer_woke=1 wake_drops=0 PASS
+POST-EBS-RECLAIM total=10004 under4g=10004 above4g=0
+bootstrap retired nonpresent_pages=17
+runtime stack=0x135000-0x145000 persistent RSP=0x144bf0
+double-fault IST=0x11e000-0x123000 ist_top=0x123000
+EXECUTOR_ENTERED: PASS
+
+8GiB:
+TIMER_SLEEP_ARMED start_tick=3 deadline_tick=8 delta_ticks=5
+TIMER_SLEEP_WOKE observed_tick=8 deadline_tick=8 delta_ticks=5
+MULTISLEEP_BASE base_tick=3
+MULTISLEEP deadlines early=13 same_a=23 same_b=23 late=33
+MULTISLEEP observed=13,23,23,33 order=early,same_a,same_b,late
+EXECUTOR_FAIRNESS_BASE base_tick=3 deadline_tick=18 delta_ticks=15
+EXECUTOR_FAIRNESS_TIMER_WOKE observed_tick=18 deadline_tick=18 spinner_polls=5281079
+EXECUTOR_FAIRNESS_SPINNER_EXIT polls=5281080
+EXECUTOR_FAIRNESS_COMPLETE timer_woke=1 wake_drops=0 PASS
+POST-EBS-RECLAIM total=10004 under4g=9691 above4g=313
+Extended activation successful: 1572864 frames added
+bootstrap retired nonpresent_pages=17
+runtime stack=0x135000-0x145000 persistent RSP=0x144bf0
+double-fault IST=0x11e000-0x123000 ist_top=0x123000
+EXECUTOR_ENTERED: PASS
+
+Native/ELF/UEFI:
+native check PASS
+native release build PASS
+ELF ET_EXEC entry=0x100000 PT_LOAD=3 W+E=none
+parent UEFI build PASS after dev-only cfg boundary fix
+512MiB QEMU PASS
+8GiB QEMU PASS
+TUFF-KERNEL serial CR contamination: none
