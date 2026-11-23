@@ -1,0 +1,99 @@
+K8-R6 implementation validation PASS
+
+Audit finding:
+1. In the K8-R5 baseline, `sleep_if_idle()` evaluated only `self.task_queue.is_empty()` when determining whether the processor should enter idle halt (`hlt`).
+2. If `task_queue` was empty while `wake_overflow` held pending runnable tasks (or if a wake arrived into overflow during/near the idle transition), a naive check on `task_queue.is_empty()` could enter `hlt` with pending work stranded until the next external interrupt.
+3. IRQ Context Safety Audit:
+   - Evaluated `TUFF-KERNEL/src/interrupts.rs`, `timer.rs`, and `executor.rs`.
+   - The only active hardware interrupt in the kernel runtime is PIT IRQ0 (vector 32), which performs strictly `TICKS.fetch_add(1, Ordering::Relaxed)` and sends EOI.
+   - IRQ handlers do not invoke `wake_task` or manipulate executor queues.
+   - All `wake_task` calls execute in thread/task polling context.
+   - Neither `wake_overflow` lock acquisition (`Mutex::lock()`) nor allocation (`VecDeque::push_back`) executes in IRQ context in the verified baseline.
+
+Fix:
+1. In `TUFF-KERNEL/src/task/executor.rs`:
+   - Added `pub fn is_idle(&self) -> bool { self.task_queue.is_empty() && self.wake_overflow.lock().is_empty() }`.
+   - Updated `sleep_if_idle(&self)`:
+     - Disables interrupts (`x86_64::instructions::interrupts::disable()`).
+     - Promotes overflow wakes into primary queue (`self.promote_overflow_wakes()`).
+     - Checks `if self.is_idle()`.
+     - Executes `enable_and_hlt()` only when truly idle (both primary queue and overflow queue empty).
+     - Otherwise re-enables interrupts (`enable()`) and proceeds to the next dispatch epoch.
+   - Preserves atomic idle semantics (`disable -> promote -> check -> enable_and_hlt / enable`).
+   - Preserves K8-R4 bounded dispatch epoch and K8-R5 wake retention.
+
+Executor Wake / Idle Boundary Matrix:
++-------------------------------------------------+----------------------------------------+---------------------------------------+
+| State / Scenario                                | Expected Behavior                      | Observed Result                       |
++-------------------------------------------------+----------------------------------------+---------------------------------------+
+| 1. Primary queue empty, no overflow             | is_idle() == true; enters hlt          | PASS (is_idle=true, hlt enabled)      |
+| 2. Primary queue full, overflow pending         | is_idle() == false; does not hlt       | PASS (is_idle=false, remains active)  |
+| 3. Wake during overflow promotion               | Preserves FIFO order, no drops         | PASS (order preserved, len checked)   |
+| 4. Wake arriving near idle transition           | Promoted before check; does not hlt    | PASS (promoted, task executed)        |
+| 5. Duplicate Wake coalescing                    | Queued flag coalesces to 1 entry       | PASS (1 entry queued, 0 in overflow)  |
+| 6. Self-waking spinner vs timer task            | Bounded dispatch epoch; fairness kept  | PASS (timer wakes, bounded dispatch)  |
+| 7. Delayed Wake after task completion           | Dropped safely without panic or leak   | PASS (task/waker removed, ignored)    |
+| 8. Repeated dispatch under queue pressure       | Bounded epochs drain 150 tasks         | PASS (all 150 executed across epochs) |
++-------------------------------------------------+----------------------------------------+---------------------------------------+
+
+Executor lifecycle regression: 11/11 PASS
+  duplicate_wake_coalescing_retains_single_entry: PASS
+  full_queue_wake_is_promoted_without_a_drop: PASS
+  primary_queue_empty_with_no_overflow_is_idle: PASS
+  primary_queue_full_with_pending_overflow_is_not_idle: PASS
+  queue_capacity_rejects_only_the_overflowing_spawn: PASS
+  repeated_wake_during_overflow_promotion_preserves_ordering: PASS
+  self_wake_is_deferred_to_the_next_epoch: PASS
+  self_waking_spinner_competing_with_timer_tasks_bounded_epochs: PASS
+  wake_after_task_completion_is_ignored: PASS
+  wake_arriving_near_idle_transition_is_promoted_and_not_stranded: PASS
+  repeated_dispatch_epochs_under_queue_pressure: PASS
+
+K8-R2/R3/R4/R5 regression:
+timer sleep 6/6 PASS
+PIT policy 7/7 PASS
+frame allocator 8/8 PASS
+paging policy 34/34 PASS
+BootInfo ABI 9/9 PASS
+
+512MiB QEMU Probe:
+TIMER_SLEEP_ARMED start_tick=3 deadline_tick=8 delta_ticks=5
+TIMER_SLEEP_WOKE observed_tick=8 deadline_tick=8 delta_ticks=5
+MULTISLEEP_BASE base_tick=3
+MULTISLEEP deadlines early=13 same_a=23 same_b=23 late=33
+MULTISLEEP observed=13,23,23,33 order=early,same_a,same_b,late
+EXECUTOR_FAIRNESS_BASE base_tick=3 deadline_tick=18 delta_ticks=15
+EXECUTOR_FAIRNESS_TIMER_WOKE observed_tick=18 deadline_tick=18 spinner_polls=5253956
+EXECUTOR_FAIRNESS_SPINNER_EXIT polls=5253957
+EXECUTOR_FAIRNESS_COMPLETE timer_woke=1 wake_drops=0 PASS
+POST-EBS-RECLAIM total=10004 under4g=10004 above4g=0
+bootstrap retired nonpresent_pages=17
+runtime stack=0x135000-0x145000 persistent RSP=0x144bf0
+double-fault IST=0x11e000-0x123000 ist_top=0x123000
+EXECUTOR_ENTERED: PASS
+
+8GiB QEMU Probe:
+TIMER_SLEEP_ARMED start_tick=3 deadline_tick=8 delta_ticks=5
+TIMER_SLEEP_WOKE observed_tick=8 deadline_tick=8 delta_ticks=5
+MULTISLEEP_BASE base_tick=3
+MULTISLEEP deadlines early=13 same_a=23 same_b=23 late=33
+MULTISLEEP observed=13,23,23,33 order=early,same_a,same_b,late
+EXECUTOR_FAIRNESS_BASE base_tick=3 deadline_tick=18 delta_ticks=15
+EXECUTOR_FAIRNESS_TIMER_WOKE observed_tick=18 deadline_tick=18 spinner_polls=5281079
+EXECUTOR_FAIRNESS_SPINNER_EXIT polls=5281080
+EXECUTOR_FAIRNESS_COMPLETE timer_woke=1 wake_drops=0 PASS
+POST-EBS-RECLAIM total=10004 under4g=9691 above4g=313
+Extended activation successful: 1572864 frames added
+bootstrap retired nonpresent_pages=17
+runtime stack=0x135000-0x145000 persistent RSP=0x144bf0
+double-fault IST=0x11e000-0x123000 ist_top=0x123000
+EXECUTOR_ENTERED: PASS
+
+Native/ELF/UEFI:
+native check PASS
+native release build PASS
+ELF ET_EXEC entry=0x100000 PT_LOAD=3 W+E=none
+parent UEFI build PASS
+512MiB QEMU PASS
+8GiB QEMU PASS
+TUFF-KERNEL serial CR contamination: none

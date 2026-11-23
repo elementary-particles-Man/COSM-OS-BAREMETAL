@@ -1,0 +1,14 @@
+
+running 9 tests
+test boot_info_new_initializes_v1_header ... ok
+test boot_info_v1_offsets_are_frozen ... ok
+test boot_info_v1_size_and_alignment_are_frozen ... ok
+test boot_info_validate_accepts_new ... ok
+test boot_info_validate_rejects_bad_descriptor_size_and_format ... ok
+test boot_info_validate_rejects_bad_magic_version_and_size ... ok
+test boot_memory_descriptor_v1_layout_is_frozen ... ok
+test boot_memory_descriptor_v1_reserved_zero_is_canonical ... ok
+test handoff_flag_accessors_require_exact_bits ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

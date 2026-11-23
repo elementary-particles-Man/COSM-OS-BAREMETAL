@@ -1,0 +1,5 @@
+commit 48be5fe68d936936f7091c2ed83a40096a30e1a5
+Author: elementary-particles-Man <flux5963@gmail.com>
+Date:   Mon Nov 23 23:10:01 2026 +0900
+
+    fix(kernel): close executor overflow wake and idle boundary

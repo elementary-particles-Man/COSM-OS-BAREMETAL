@@ -1,0 +1,13 @@
+
+running 8 tests
+test tests::test_allocator_basics ... ok
+test tests::test_checked_frame_range ... ok
+test tests::test_extended_activation ... ok
+test tests::test_reclaim_above_4g_waits_for_activation ... ok
+test tests::test_reclaim_excludes_kernel_image ... ok
+test tests::test_reclaim_overlap_is_transactional ... ok
+test tests::test_reclaim_second_call_is_rejected ... ok
+test tests::test_reclaim_under_4g_becomes_active ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
