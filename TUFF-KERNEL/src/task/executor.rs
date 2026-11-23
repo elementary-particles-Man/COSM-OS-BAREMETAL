@@ -104,9 +104,14 @@ impl Executor {
         }
     }
 
+    pub fn is_idle(&self) -> bool {
+        self.task_queue.is_empty() && self.wake_overflow.lock().is_empty()
+    }
+
     fn sleep_if_idle(&self) {
         x86_64::instructions::interrupts::disable();
-        if self.task_queue.is_empty() {
+        self.promote_overflow_wakes();
+        if self.is_idle() {
             x86_64::instructions::interrupts::enable_and_hlt();
         } else {
             x86_64::instructions::interrupts::enable();
@@ -277,5 +282,215 @@ mod tests {
         executor.run_ready_tasks();
         assert!(executor.tasks.is_empty());
         assert!(executor.waker_cache.is_empty());
+    }
+
+    #[test]
+    fn primary_queue_empty_with_no_overflow_is_idle() {
+        let executor = Executor::new();
+        assert!(executor.is_idle());
+        assert_eq!(executor.wake_overflow.lock().len(), 0);
+        assert_eq!(executor.task_queue.len(), 0);
+    }
+
+    #[test]
+    fn primary_queue_full_with_pending_overflow_is_not_idle() {
+        let executor = Executor::new();
+        for _ in 0..100 {
+            executor.task_queue.push(TaskId(1)).unwrap();
+        }
+        let waker = Arc::new(TaskWaker::new(
+            TaskId(2),
+            executor.task_queue.clone(),
+            executor.wake_overflow.clone(),
+        ));
+        waker.wake_by_ref();
+        assert_eq!(executor.wake_overflow.lock().len(), 1);
+        assert!(!executor.is_idle());
+    }
+
+    #[test]
+    fn repeated_wake_during_overflow_promotion_preserves_ordering() {
+        let executor = Executor::new();
+        for _ in 0..100 {
+            executor.task_queue.push(TaskId(1)).unwrap();
+        }
+        let waker_a = Arc::new(TaskWaker::new(
+            TaskId(10),
+            executor.task_queue.clone(),
+            executor.wake_overflow.clone(),
+        ));
+        let waker_b = Arc::new(TaskWaker::new(
+            TaskId(20),
+            executor.task_queue.clone(),
+            executor.wake_overflow.clone(),
+        ));
+        waker_a.wake_by_ref();
+        waker_b.wake_by_ref();
+        assert_eq!(executor.wake_overflow.lock().len(), 2);
+
+        // Pop 1 entry, promote 1
+        executor.task_queue.pop();
+        executor.promote_overflow_wakes();
+        assert_eq!(executor.wake_overflow.lock().len(), 1);
+        assert_eq!(executor.wake_overflow.lock().front(), Some(&TaskId(20)));
+
+        // Another wake arrives
+        let waker_c = Arc::new(TaskWaker::new(
+            TaskId(30),
+            executor.task_queue.clone(),
+            executor.wake_overflow.clone(),
+        ));
+        waker_c.wake_by_ref();
+        assert_eq!(executor.wake_overflow.lock().len(), 2);
+
+        // Pop all and promote
+        while executor.task_queue.pop().is_some() {}
+        executor.promote_overflow_wakes();
+        assert_eq!(executor.wake_overflow.lock().len(), 0);
+        assert_eq!(executor.task_queue.len(), 2);
+        assert_eq!(executor.task_queue.pop(), Some(TaskId(20)));
+        assert_eq!(executor.task_queue.pop(), Some(TaskId(30)));
+    }
+
+    #[test]
+    fn wake_arriving_near_idle_transition_is_promoted_and_not_stranded() {
+        let executor = Executor::new();
+        // Simulate wake arriving directly in overflow before idle transition
+        executor.wake_overflow.lock().push_back(TaskId(77));
+        assert!(!executor.is_idle());
+
+        // In idle transition, promote_overflow_wakes is invoked
+        executor.promote_overflow_wakes();
+        assert_eq!(executor.task_queue.pop(), Some(TaskId(77)));
+        assert!(executor.is_idle());
+    }
+
+    #[test]
+    fn duplicate_wake_coalescing_retains_single_entry() {
+        let executor = Executor::new();
+        let waker = Arc::new(TaskWaker::new(
+            TaskId(42),
+            executor.task_queue.clone(),
+            executor.wake_overflow.clone(),
+        ));
+        for _ in 0..10 {
+            waker.wake_by_ref();
+        }
+        assert_eq!(executor.task_queue.len(), 1);
+        assert_eq!(executor.wake_overflow.lock().len(), 0);
+    }
+
+    #[test]
+    fn self_waking_spinner_competing_with_timer_tasks_bounded_epochs() {
+        let mut executor = Executor::new();
+        let spinner_polls = Arc::new(AtomicU64::new(0));
+        let timer_done = Arc::new(core::sync::atomic::AtomicBool::new(false));
+
+        struct Spinner {
+            polls: Arc<AtomicU64>,
+            done: Arc<core::sync::atomic::AtomicBool>,
+        }
+        impl Future for Spinner {
+            type Output = ();
+            fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+                let _p = self.polls.fetch_add(1, Ordering::SeqCst) + 1;
+                if self.done.load(Ordering::SeqCst) {
+                    Poll::Ready(())
+                } else {
+                    cx.waker().wake_by_ref();
+                    Poll::Pending
+                }
+            }
+        }
+
+        struct TimerTask {
+            executed: Arc<core::sync::atomic::AtomicBool>,
+        }
+        impl Future for TimerTask {
+            type Output = ();
+            fn poll(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Self::Output> {
+                self.executed.store(true, Ordering::SeqCst);
+                Poll::Ready(())
+            }
+        }
+
+        let timer_ran = Arc::new(core::sync::atomic::AtomicBool::new(false));
+        executor
+            .spawn(Task::new(Spinner {
+                polls: spinner_polls.clone(),
+                done: timer_done.clone(),
+            }))
+            .unwrap();
+        executor
+            .spawn(Task::new(TimerTask {
+                executed: timer_ran.clone(),
+            }))
+            .unwrap();
+
+        // Epoch 1: both tasks are polled once
+        executor.run_ready_tasks();
+        assert_eq!(spinner_polls.load(Ordering::SeqCst), 1);
+        assert!(timer_ran.load(Ordering::SeqCst));
+        assert_eq!(executor.task_queue.len(), 1); // spinner re-queued
+
+        // Spinner completes when timer_done is set
+        timer_done.store(true, Ordering::SeqCst);
+        executor.run_ready_tasks();
+        assert_eq!(spinner_polls.load(Ordering::SeqCst), 2);
+        assert!(executor.is_idle());
+    }
+
+    #[test]
+    fn repeated_dispatch_epochs_under_queue_pressure() {
+        let mut executor = Executor::new();
+        let completed = Arc::new(AtomicU64::new(0));
+
+        // Fill 100 in primary queue
+        for _ in 0..100 {
+            let c = completed.clone();
+            executor
+                .spawn(Task::new(async move {
+                    c.fetch_add(1, Ordering::SeqCst);
+                }))
+                .unwrap();
+        }
+
+        // Add 50 into overflow
+        for i in 10001..=10050 {
+            let task_id = TaskId(i);
+            let c = completed.clone();
+            executor.tasks.insert(
+                task_id,
+                Task {
+                    id: task_id,
+                    future: alloc::boxed::Box::pin(async move {
+                        c.fetch_add(1, Ordering::SeqCst);
+                    }),
+                },
+            );
+            let waker = Arc::new(TaskWaker::new(
+                task_id,
+                executor.task_queue.clone(),
+                executor.wake_overflow.clone(),
+            ));
+            waker.wake_by_ref();
+        }
+
+        assert_eq!(executor.task_queue.len(), 100);
+        assert_eq!(executor.wake_overflow.lock().len(), 50);
+
+        // Epoch 1
+        executor.run_ready_tasks();
+        assert_eq!(completed.load(Ordering::SeqCst), 100);
+        assert_eq!(executor.task_queue.len(), 50);
+        assert_eq!(executor.wake_overflow.lock().len(), 0);
+        assert!(!executor.is_idle());
+
+        // Epoch 2
+        executor.run_ready_tasks();
+        assert_eq!(completed.load(Ordering::SeqCst), 150);
+        assert_eq!(executor.task_queue.len(), 0);
+        assert_eq!(executor.wake_overflow.lock().len(), 0);
+        assert!(executor.is_idle());
     }
 }
