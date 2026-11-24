@@ -42,6 +42,9 @@ pub mod storage {
     pub mod verified_candidate {
         include!("../src/storage/verified_candidate.rs");
     }
+    pub mod n_j_publication {
+        include!("../src/storage/n_j_publication.rs");
+    }
 }
 
 #[path = "../src/storage/logical_io.rs"]
@@ -301,8 +304,10 @@ mod tests {
         assert_eq!(rc.load(Ordering::SeqCst), 1);
 
         // Assert queue has exactly 1 element, payload is OLD_INCOMING
-        let id = queue.process_next().unwrap();
-        assert_eq!(id, Some(1));
+        assert_eq!(queue.requests().len(), 1);
+        assert_eq!(queue.requests()[0].request_id, 1);
+        assert_eq!(queue.requests()[0].payload, b"OLD_INCOMING");
+        assert!(!queue.requests()[0].completed);
     }
 
     #[test]

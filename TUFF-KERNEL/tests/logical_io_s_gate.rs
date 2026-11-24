@@ -40,6 +40,9 @@ pub mod storage {
     pub mod verified_candidate {
         include!("../src/storage/verified_candidate.rs");
     }
+    pub mod n_j_publication {
+        include!("../src/storage/n_j_publication.rs");
+    }
 }
 
 #[path = "../src/storage/logical_io.rs"]
@@ -252,7 +255,9 @@ mod tests {
         let out2 = LogicalIoBoundary::enqueue_secured_write(&ctx_rw, secid, request1, &mut queue);
         assert_eq!(out2, LogicalOutcome::Forwarded(Ok(())));
 
-        // Ensure enqueued and processable
-        assert_eq!(queue.process_next(), Ok(Some(100)));
+        // Ensure enqueued and pending (not completed)
+        assert_eq!(queue.requests().len(), 1);
+        assert_eq!(queue.requests()[0].request_id, 100);
+        assert!(!queue.requests()[0].completed);
     }
 }

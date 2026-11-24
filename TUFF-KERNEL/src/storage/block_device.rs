@@ -1,3 +1,5 @@
+pub use crate::storage::physical_rw_queue::{BlockIoDevice, PhysicalIoError};
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum BlockDeviceRole {
     BootArtifactSource,
