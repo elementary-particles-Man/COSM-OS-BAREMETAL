@@ -1,0 +1,5 @@
+commit 36e35f8bd00e37049626bc752b80698dd6f7207d
+Author: elementary-particles-Man <flux5963@gmail.com>
+Date:   Tue Nov 24 22:02:53 2026 +0900
+
+    fix(kernel): remove legacy FolderAdmin and implement pure J Generation authority contract

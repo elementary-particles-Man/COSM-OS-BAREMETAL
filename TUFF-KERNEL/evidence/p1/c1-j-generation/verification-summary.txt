@@ -1,0 +1,70 @@
+================================================================================
+TUFF-P1-C1-J-GENERATION-AUTHORITY Verification Summary
+================================================================================
+
+Status: PASS
+Phase: P1
+Unit: C1 (Pure J Generation Authority & Transition Contract)
+Repository: elementary-particles-Man/TUFF-OS-BAREMETAL
+Branch: feature/p0b2-native-bootstrap-stack
+
+1. Implementation & Authority Contract:
+- Removal of Legacy FolderAdmin:
+  * Obsolete FolderAdminResolver trait and GenerationDecision::NotFolderAdmin removed.
+  * Replaced by strict Object.SECID authorization using effective_permission(UserSec, ExecSec, SecId).
+- Pure Generation Authority Rules (V3 Basic Design 7.3, Detailed Design 10.3):
+  * Bound to Target DataID and Object.SECID.
+  * EffectivePermission(UserSec, ExecSec, Object.SECID) == Admin (3 / 0b11).
+  * Requires both USER-Sec and EXEC-Sec to have Admin (11) on Object.SECID.
+  * Requires pending_count == 0.
+  * Checked increment (checked_add(1)); overflow rejected without mutation.
+  * Rejections (PermissionDenied, PendingNotEmpty, GenerationOverflow) perform ZERO backend mutations.
+  * No N Pending creation, no J Guard consumption, no Content mutation, no Object rebinding.
+  * On Reclassification, evaluates the newly supplied Object.SECID.
+- Physical Publication Boundary:
+  * Pure authority and transition contract verified.
+  * Durable FMC 3N and TOD atomic publication remain UNCONNECTED (to be implemented in later physical integration phases as specified).
+
+2. Test Suites Executed:
+- J Generation Authority Tests: 19/19 PASS
+  * c1_scenario_01_user11_exec11_pending0_increments_generation: PASS
+  * c1_scenario_02_user11_exec01_rejects_with_zero_mutation: PASS
+  * c1_scenario_03_user01_exec11_rejects_with_zero_mutation: PASS
+  * c1_scenario_04_user11_exec11_pending1_rejects_with_zero_mutation: PASS
+  * c1_scenario_05_pending5_rejects_with_zero_mutation: PASS
+  * c1_scenario_06_account_or_authority_labels_without_effective_admin_rejects: PASS
+  * c1_scenario_07_generation_overflow_rejects_without_mutation: PASS
+  * c1_scenario_08_backend_load_failure_rejects_without_store: PASS
+  * c1_scenario_09_backend_store_failure_reports_error: PASS
+  * c1_scenario_10_reclassification_evaluates_supplied_new_secid: PASS
+  * c1_scenario_11_target_data_id_binding_independent_of_naming: PASS
+  * c1_scenario_12_no_n_pending_creation_or_j_guard_consumption: PASS
+  * c1_scenario_13_rejected_request_causes_no_content_or_identity_mutation: PASS
+  * (plus 6 N-state transition tests included in the test file)
+- N-J Publication Pipeline Tests: 15/15 PASS
+- Executor Lifecycle Tests: 11/11 PASS
+- Paging Policy Tests: 34/34 PASS
+- Frame Allocator Tests: 8/8 PASS
+- BootInfo ABI Tests: 9/9 PASS
+- PIT Policy Tests: 7/7 PASS
+- Timer Sleep Policy Tests: 6/6 PASS
+
+3. Baremetal QEMU Boot Verification:
+- 512MiB QEMU Probe: PASS
+  * POST-EBS-RECLAIM total=10004 under4g=10004 above4g=0
+  * DOUBLE_FAULT_IST_OWNED guard=0x11d000-0x11e000 stack=0x11e000-0x123000 ist_top=0x123000
+  * TIMER_SLEEP_WOKE observed_tick=8 deadline_tick=8 delta_ticks=5
+  * EXECUTOR_FAIRNESS_COMPLETE timer_woke=1 wake_drops=0
+  * MULTISLEEP_COMPLETE wake_count=4 order=early,same_a,same_b,late
+- 8GiB QEMU Probe: PASS
+  * POST-EBS-RECLAIM total=10004 under4g=9691 above4g=313
+  * Extended activation successful: 1572864 frames added
+  * DOUBLE_FAULT_IST_OWNED guard=0x11d000-0x11e000 stack=0x11e000-0x123000 ist_top=0x123000
+  * TIMER_SLEEP_WOKE observed_tick=8 deadline_tick=8 delta_ticks=5
+  * EXECUTOR_FAIRNESS_COMPLETE timer_woke=1 wake_drops=0
+  * MULTISLEEP_COMPLETE wake_count=4 order=early,same_a,same_b,late
+
+4. Artifact Hashes:
+- Kernel ELF: /tmp/BOOT-TUFF/out/TUFF-BAREMETAL-rust.elf (SHA256: 38ef69b0942e5491f31aeae5df89456a2defd510269c3362c32df37936fe3b50)
+- UEFI Bootloader: UEFI/target/x86_64-unknown-uefi/release/TUFFboot.efi (SHA256: ccdefe71ad046222b4690faaf6b8589208f0e870b6ea25d430414c059845c5d5)
+- Implementation Commit: 36e35f8bd00e37049626bc752b80698dd6f7207d

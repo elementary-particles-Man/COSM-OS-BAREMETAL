@@ -1,0 +1,20 @@
+
+running 15 tests
+test n09_auto_j_failure_recovers_exact_reclaim_ticket ... ok
+test n09_auto_success_ticket_finalizes_same_journal_intent ... ok
+test n09_human_retire_deferred_is_completed_by_n08 ... ok
+test n09_human_j_failure_is_caught_up_and_retired_by_n08 ... ok
+test n09_n_store_failure_is_retired_by_n08_as_unpublished ... ok
+test n10_auto_outstanding_publication_blocks_superseding_write ... ok
+test n10_human_outstanding_publication_blocks_next_write_before_j_guard ... ok
+test n10_auto_recovery_barrier_releases_only_after_reclaim_finalize ... ok
+test n10_unrelated_outstanding_publication_does_not_block_write ... ok
+test storage::n_state::tests::auto_commit_transition_rejects_nonempty_pending_without_mutation ... ok
+test storage::n_state::tests::auto_commit_transition_replaces_committed_and_returns_old ... ok
+test storage::n_state::tests::transition_no_pending_does_not_change_state ... ok
+test storage::n_state::tests::transitions_validate_before_attempting_to_repair_corrupt_state ... ok
+test storage::n_state::tests::validate_rejects_pending_above_global_max ... ok
+test storage::n_state::tests::validate_rejects_pending_above_policy_max ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
