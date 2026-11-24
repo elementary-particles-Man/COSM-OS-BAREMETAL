@@ -33,6 +33,7 @@ struct MockBlockDevice {
     fail_flush: bool,
     fail_read: bool,
     corrupt_read: bool,
+    write_calls: RefCell<usize>,
 }
 
 impl MockBlockDevice {
@@ -43,12 +44,14 @@ impl MockBlockDevice {
             fail_flush: false,
             fail_read: false,
             corrupt_read: false,
+            write_calls: RefCell::new(0),
         }
     }
 }
 
 impl BlockIoDevice for MockBlockDevice {
     fn write_blocks(&mut self, lba: u64, buf: &[u8]) -> Result<usize, PhysicalIoError> {
+        *self.write_calls.borrow_mut() += 1;
         if self.fail_write {
             return Err(PhysicalIoError::WriteFailed);
         }
@@ -94,6 +97,17 @@ fn sample_replicated_request(id: u64) -> PhysicalRwRequest {
         issuer_id: 1,
         placement: PlacementCondition::Replicated,
         payload: vec![0xA5; 4096],
+        completed: false,
+    }
+}
+
+fn sample_direct_request(id: u64) -> PhysicalRwRequest {
+    PhysicalRwRequest {
+        request_id: id,
+        data_type: DataType::UserData,
+        issuer_id: 1,
+        placement: PlacementCondition::DirectAccess,
+        payload: vec![0x5A; 512],
         completed: false,
     }
 }
@@ -195,4 +209,31 @@ fn c2_3n_case_06_precompleted_request_rejected_at_enqueue() {
     let mut req = sample_replicated_request(306);
     req.completed = true; // Asserting completed prematurely
     assert_eq!(queue.enqueue(req), Err("incoming request asserts completed prematurely"));
+}
+
+#[test]
+fn c2_3n_case_07_defect_d2_replicated_rejected_from_single_device_path() {
+    // D2 Closure: Single-device dispatcher MUST reject Replicated requests without issuing device I/O
+    let mut queue = PhysicalRwQueue::new();
+    queue.enqueue(sample_replicated_request(307)).unwrap();
+
+    let mut dev = MockBlockDevice::new();
+    let res = queue.process_next_with_device(&mut dev, 0);
+
+    assert_eq!(res, Err(PhysicalIoError::ReplicatedRequires3nDispatcher));
+    assert_eq!(*dev.write_calls.borrow(), 0); // Zero device calls issued
+    assert!(!queue.requests()[0].completed); // Remains incomplete
+}
+
+#[test]
+fn c2_3n_case_08_direct_access_single_device_success() {
+    let mut queue = PhysicalRwQueue::new();
+    queue.enqueue(sample_direct_request(308)).unwrap();
+
+    let mut dev = MockBlockDevice::new();
+    let res = queue.process_next_with_device(&mut dev, 0);
+
+    assert_eq!(res, Ok(Some(308)));
+    assert_eq!(*dev.write_calls.borrow(), 1);
+    assert!(queue.requests()[0].completed);
 }

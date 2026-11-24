@@ -37,6 +37,7 @@ pub enum PhysicalIoError {
     ReadbackByteMismatch,
     DuplicateDevice { replica: u8 },
     ReplicaQuorumFailed { succeeded: usize, required: usize },
+    ReplicatedRequires3nDispatcher,
 }
 
 pub trait BlockIoDevice {
@@ -89,15 +90,22 @@ impl PhysicalRwQueue {
         Ok(())
     }
 
-    /// Dispatches the next incomplete request to a single block I/O device.
+    /// Dispatches the next incomplete DirectAccess request to a single block I/O device.
+    ///
+    /// Defect D2 Guard:
+    /// Replicated requests MUST NEVER be processed or completed through the single-device
+    /// dispatcher. If the next incomplete request has `PlacementCondition::Replicated`,
+    /// it is rejected immediately with `PhysicalIoError::ReplicatedRequires3nDispatcher`
+    /// without issuing any device I/O, ensuring single-device partial completion is impossible.
     ///
     /// Verifies the full write-flush-readback cycle before declaring success:
-    /// 1. Write `payload` to target `lba`.
-    /// 2. Check full byte write count.
-    /// 3. Issue device flush barrier.
-    /// 4. Readback from `lba`.
-    /// 5. Byte-by-byte compare readback data against written payload.
-    /// 6. Set `completed = true` ONLY if all stages succeed.
+    /// 1. Check placement: reject Replicated or CachedWriteBack.
+    /// 2. Write `payload` to target `lba`.
+    /// 3. Check full byte write count.
+    /// 4. Issue device flush barrier.
+    /// 5. Readback from `lba`.
+    /// 6. Byte-by-byte compare readback data against written payload.
+    /// 7. Set `completed = true` ONLY if all stages succeed.
     ///
     /// If any stage fails, `completed` remains `false`, returning `Err(PhysicalIoError)`.
     pub fn process_next_with_device<D: BlockIoDevice>(
@@ -113,6 +121,15 @@ impl PhysicalRwQueue {
                 req.placement,
                 req.payload.len()
             );
+
+            // D2 Closure: strictly reject Replicated placement in single-device path
+            if req.placement == PlacementCondition::Replicated {
+                serial_println!(
+                    "TUFF-STORAGE [RW-QUEUE]: Request {} placement is Replicated; single-device dispatch rejected",
+                    req.request_id
+                );
+                return Err(PhysicalIoError::ReplicatedRequires3nDispatcher);
+            }
 
             if req.payload.is_empty() {
                 return Err(PhysicalIoError::InvalidRequest);

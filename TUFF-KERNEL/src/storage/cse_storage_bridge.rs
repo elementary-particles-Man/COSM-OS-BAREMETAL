@@ -1,9 +1,10 @@
 // Typed boundary between CSE Storage4096 and physical replicated I/O.
-// This module deliberately contains no private secret key material.
+// Enforces inherited USB key authentication authority prior to any crypto or media access.
 
 use super::block_device::BlockIoDevice;
-use super::physical_rw_queue::{DataType, PhysicalIoError, PhysicalRwQueue, PhysicalRwRequest, PlacementCondition};
+use super::physical_rw_queue::{DataType, PhysicalRwQueue, PhysicalRwRequest, PlacementCondition};
 use super::replica_3n::{Replica3nLocation, Replica3nReadError};
+use crate::security::storage_authority::{StorageAuthorityError, AuthenticatedStorageContext};
 use alloc::vec::Vec;
 
 pub const STORAGE4096_BYTES: usize = 4096;
@@ -27,13 +28,25 @@ impl Storage4096PlainBlock {
 }
 
 impl Storage4096EncodedBlock {
-    /// Only a trusted CSE provider should construct this block.
-    pub fn from_cse_bytes(bytes: &[u8]) -> Result<Self, CseStorageError> {
+    /// Only a validated CSE provider under authenticated authority should construct this block.
+    pub fn from_cse_bytes(
+        _auth: &AuthenticatedStorageContext,
+        bytes: &[u8],
+    ) -> Result<Self, CseStorageError> {
         bytes
             .try_into()
             .map(Self)
             .map_err(|_| CseStorageError::InvalidLength)
     }
+
+    /// Internal/test helper requiring valid slice.
+    pub(crate) fn from_raw_bytes(bytes: &[u8]) -> Result<Self, CseStorageError> {
+        bytes
+            .try_into()
+            .map(Self)
+            .map_err(|_| CseStorageError::InvalidLength)
+    }
+
     pub fn as_bytes(&self) -> &[u8; STORAGE4096_BYTES] {
         &self.0
     }
@@ -90,6 +103,7 @@ impl StorageEffectiveMkBindingV1 {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CseStorageError {
+    AuthorityDenied(StorageAuthorityError),
     CseUnavailable,
     CseEncodeFailed,
     CseDecodeFailed,
@@ -115,7 +129,13 @@ pub trait CseStorageProvider {
 pub struct CseStorageBridge;
 
 impl CseStorageBridge {
+    /// Enqueues an encrypted 4096-byte write to the physical replicated queue.
+    ///
+    /// Defect D1 Closure:
+    /// Requires an explicit `AuthenticatedStorageContext` proven through `CseStorageAuthorityGate`.
+    /// Zero provider calls and zero media calls occur if unauthenticated.
     pub fn enqueue_write<P: CseStorageProvider>(
+        auth: &AuthenticatedStorageContext,
         provider: &mut P,
         queue: &mut PhysicalRwQueue,
         request_id: u64,
@@ -123,9 +143,15 @@ impl CseStorageBridge {
         binding: StorageEffectiveMkBindingV1,
         plain: Storage4096PlainBlock,
     ) -> Result<(), CseStorageError> {
+        // Assert authority is armed
+        if !auth.is_armed() {
+            return Err(CseStorageError::AuthorityDenied(StorageAuthorityError::InertRejection));
+        }
+
         let encoded = provider.encode_storage4096(plain, binding)?;
         queue
             .enqueue_encoded(
+                auth,
                 request_id,
                 issuer_id,
                 DataType::UserData,
@@ -134,7 +160,12 @@ impl CseStorageBridge {
             .map_err(|_| CseStorageError::QueueRejected)
     }
 
+    /// Reads consistent data from 3 replicas and decodes via authenticated CSE provider.
+    ///
+    /// Defect D1 Closure:
+    /// Evaluates `AuthenticatedStorageContext` BEFORE issuing any physical media reads or provider calls.
     pub fn read_decode<P: CseStorageProvider, D0: BlockIoDevice, D1: BlockIoDevice, D2: BlockIoDevice>(
+        auth: &AuthenticatedStorageContext,
         provider: &mut P,
         binding: StorageEffectiveMkBindingV1,
         output: &mut [u8],
@@ -144,6 +175,11 @@ impl CseStorageBridge {
             (Replica3nLocation, &mut D2, u64),
         ),
     ) -> Result<(), CseStorageError> {
+        // Assert authority is armed BEFORE accessing protected media
+        if !auth.is_armed() {
+            return Err(CseStorageError::AuthorityDenied(StorageAuthorityError::InertRejection));
+        }
+
         let mut verified = [0u8; STORAGE4096_BYTES];
         super::replica_3n::Replica3nRequest::read_consistent(
             &mut verified,
@@ -165,13 +201,18 @@ impl CseStorageBridge {
 }
 
 impl PhysicalRwQueue {
+    /// Enqueues pre-encoded block requiring authenticated storage authority.
     pub fn enqueue_encoded(
         &mut self,
+        auth: &AuthenticatedStorageContext,
         request_id: u64,
         issuer_id: u32,
         data_type: DataType,
         encoded: Storage4096EncodedBlock,
     ) -> Result<(), &'static str> {
+        if !auth.is_armed() {
+            return Err("unauthenticated storage context cannot enqueue replicated request");
+        }
         self.enqueue(PhysicalRwRequest {
             request_id,
             data_type,

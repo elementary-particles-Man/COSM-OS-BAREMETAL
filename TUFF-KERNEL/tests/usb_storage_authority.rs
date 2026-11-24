@@ -9,7 +9,7 @@ pub mod security {
 use security::storage_authority::{
     AuthorityState, CseStorageAuthorityGate, StorageAuthorityError,
     REQUIRED_ARMED_AUTHENTICATION_FLAGS, TUFF_HANDOFF_FLAG_KEY_BUNDLE_MATCHED,
-    TUFF_HANDOFF_FLAG_KEY_TRIPLET_VERIFIED, TUFF_HANDOFF_FLAG_TUFFKEY_LOADED,
+    TUFF_HANDOFF_FLAG_TUFFKEY_LOADED,
 };
 
 #[test]

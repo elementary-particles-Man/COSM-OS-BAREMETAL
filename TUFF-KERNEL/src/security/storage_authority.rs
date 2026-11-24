@@ -44,6 +44,53 @@ pub enum StorageAuthorityError {
     KeyTripletUnverified,
 }
 
+/// Typed authentication context representing evaluated USB authority.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AuthenticatedStorageContext {
+    state: AuthorityState,
+    verified_flags: u64,
+}
+
+impl AuthenticatedStorageContext {
+    /// Creates an Inert (unauthenticated) context.
+    pub const fn inert() -> Self {
+        Self {
+            state: AuthorityState::Inert,
+            verified_flags: 0,
+        }
+    }
+
+    /// Evaluates handoff flags to create an authenticated context.
+    pub fn from_handoff_flags(flags: u64) -> Self {
+        let state = CseStorageAuthorityGate::evaluate_state(flags);
+        Self {
+            state,
+            verified_flags: flags,
+        }
+    }
+
+    /// HOST_TEST_ONLY: Creates an explicitly armed context for mock provider verification.
+    #[cfg(any(test, not(target_os = "uefi")))]
+    pub fn test_armed() -> Self {
+        Self {
+            state: AuthorityState::Armed,
+            verified_flags: REQUIRED_ARMED_AUTHENTICATION_FLAGS,
+        }
+    }
+
+    pub const fn is_armed(&self) -> bool {
+        matches!(self.state, AuthorityState::Armed)
+    }
+
+    pub const fn state(&self) -> AuthorityState {
+        self.state
+    }
+
+    pub const fn verified_flags(&self) -> u64 {
+        self.verified_flags
+    }
+}
+
 pub struct CseStorageAuthorityGate;
 
 impl CseStorageAuthorityGate {
