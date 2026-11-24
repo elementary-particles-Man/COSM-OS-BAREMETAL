@@ -1,0 +1,11 @@
+
+running 6 tests
+test c2_3n_case_02_duplicate_destination_rejected_without_io ... ok
+test c2_3n_case_01_successful_three_replica_verification ... ok
+test c2_3n_case_05_replicated_payload_must_be_4096_bytes ... ok
+test c2_3n_case_06_precompleted_request_rejected_at_enqueue ... ok
+test c2_3n_case_03_single_replica_failure_fails_closed_2_of_3 ... ok
+test c2_3n_case_04_readback_mismatch_prevents_completion ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

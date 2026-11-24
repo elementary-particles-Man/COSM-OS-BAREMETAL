@@ -1,0 +1,9 @@
+
+running 4 tests
+test auth_case_01_zero_flags_fails_closed_inert ... ok
+test auth_case_02_missing_key_bundle_match_fails_closed ... ok
+test auth_case_03_missing_key_triplet_fails_closed ... ok
+test auth_case_04_full_authenticated_flags_enters_armed_state ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
