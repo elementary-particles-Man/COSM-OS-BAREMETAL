@@ -1,0 +1,5 @@
+commit ad561e85b8dc2c54b7032c7486a1306f60a8b0d3
+Author: elementary-particles-Man <flux5963@gmail.com>
+Date:   Tue Nov 24 23:43:00 2026 +0900
+
+    fix(storage): eliminate unconditional physical queue completion and bind to verified block I/O dispatch

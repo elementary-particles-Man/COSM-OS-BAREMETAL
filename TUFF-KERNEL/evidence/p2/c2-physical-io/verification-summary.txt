@@ -1,0 +1,72 @@
+================================================================================
+TUFF-P2-C2 Physical Queue & Block I/O Boundary Verification Summary
+================================================================================
+
+Status: PARTIAL (Queue & Verified Dispatch Contract: PASS; Actual Physical Hardware Adoption: PENDING ARCHITECTURAL DECISION)
+Phase: P2
+Unit: C2 (Physical Request Queue & Verified Block I/O Dispatch Boundary)
+Repository: elementary-particles-Man/TUFF-OS-BAREMETAL
+Branch: feature/p0b2-native-bootstrap-stack
+
+1. Removal of False Completion & Implementation of Verified Dispatch:
+- Defect Closed:
+  * In the baseline, PhysicalRwQueue::process_next unconditionally set completed = true upon finding any incomplete request without issuing actual I/O, Flush, or Readback.
+  * Replaced by process_next_with_device(&mut self, device: &mut D, lba: u64), which executes a verified 5-stage I/O pipeline:
+    1. device.write_blocks(lba, buf) -> verifies byte count
+    2. device.flush_device() -> ensures durable media synchronization
+    3. device.read_blocks(lba, &mut readback_buf) -> reads back stored bytes
+    4. Byte-by-byte comparison -> verifies readback == payload
+    5. req.completed = true ONLY upon full verification
+  * If any stage fails (WriteFailed, PartialWrite, FlushFailed, ReadbackFailed, ReadbackByteMismatch), req.completed remains false and an explicit Err(PhysicalIoError) is returned.
+  * The legacy unbacked process_next() now fails closed ("physical block I/O backend unavailable") rather than falsely claiming success.
+
+2. Evidence Classification & Scope:
+- HOST_TEST_ONLY:
+  * Unit tests under tests/physical_rw_queue_dispatch.rs test the queue dispatch state machine and error propagation using a mock BlockIoDevice.
+  * No physical hardware media is mutated or claimed persistent during host tests.
+- QEMU_BOOT:
+  * Bare-metal kernel ELF booted via UEFI bootloader under QEMU 512MiB and 8GiB configurations.
+  * Serial output logs verified: clean boot, memory paging, frame allocator, PIT 100Hz, and async executor.
+- ACTUAL_DEVICE_IO:
+  * Marked as BLOCKED_BY_DESIGN_CONTRACT / PENDING ARCHITECTURAL SELECTION.
+  * Formal Block I/O hardware device (VirtIO-Blk vs NVMe vs AHCI), PCI bus driver initialization, physical 3N replica layout, and CSE key delivery remain undecided and require design authorization before physical media binding.
+
+3. Design Decisions Required for Full Physical Hardware Adoption:
+  1. Concrete Hardware Block Device Driver:
+     - VirtIO-Blk (Legacy vs Modern MMIO/PCI) vs NVMe 1.4 vs AHCI SATA.
+  2. Physical 3N Replica Layout & LBA Partitioning:
+     - Media geometry, LBA boundaries for replicas 3N, alignment constraints.
+  3. CSE Encryption Key Supply:
+     - Key derivation and hardware injection contract without hardcoded secrets.
+  4. DMA & Hardware Completion Interrupts:
+     - DMA page allocation and MSI-X / legacy INTx handling.
+
+4. Test Suite Execution Summary:
+- physical_rw_queue_dispatch tests: 10/10 PASS (HOST_TEST_ONLY)
+  * c2_case_01_successful_write_flush_readback_sequence: PASS
+  * c2_case_02_write_failure_aborts_without_flush_or_readback: PASS
+  * c2_case_03_partial_write_aborts_without_completion: PASS
+  * c2_case_04_flush_failure_prevents_durable_success: PASS
+  * c2_case_05_readback_failure_prevents_completion: PASS
+  * c2_case_06_readback_byte_mismatch_prevents_completion: PASS
+  * c2_case_07_unavailable_backend_fails_closed_without_completed: PASS
+  * c2_case_08_invalid_empty_request_rejected_without_io: PASS
+  * c2_case_09_repeated_processing_of_completed_request_returns_none: PASS
+  * c2_case_10_multiple_requests_independent_failure_and_success: PASS
+- folder_mutation_policy tests: 15/15 PASS
+- logical_io_s_gate tests: 8/8 PASS
+- j_generation_authority tests: 19/19 PASS
+- s_permission tests: 8/8 PASS
+- j_write_guard tests: 12/12 PASS
+- n_j_publication tests: 15/15 PASS
+- executor_lifecycle tests: 11/11 PASS
+- paging_policy tests: 34/34 PASS
+- frame_allocator tests: 8/8 PASS
+- boot_info_abi tests: 9/9 PASS
+- pit_policy tests: 7/7 PASS
+- timer_sleep_policy tests: 6/6 PASS
+- Total: 162/162 PASS
+
+5. Artifacts and Commits:
+- Kernel ELF: /tmp/BOOT-TUFF/out/TUFF-BAREMETAL-rust.elf (SHA256: 38ef69b0942e5491f31aeae5df89456a2defd510269c3362c32df37936fe3b50)
+- Implementation Commit: ad561e85b8dc2c54b7032c7486a1306f60a8b0d3

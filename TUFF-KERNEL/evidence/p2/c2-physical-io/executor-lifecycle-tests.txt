@@ -1,0 +1,16 @@
+
+running 11 tests
+test executor::tests::duplicate_wake_coalescing_retains_single_entry ... ok
+test executor::tests::full_queue_wake_is_promoted_without_a_drop ... ok
+test executor::tests::primary_queue_empty_with_no_overflow_is_idle ... ok
+test executor::tests::primary_queue_full_with_pending_overflow_is_not_idle ... ok
+test executor::tests::repeated_wake_during_overflow_promotion_preserves_ordering ... ok
+test executor::tests::queue_capacity_rejects_only_the_overflowing_spawn ... ok
+test executor::tests::self_wake_is_deferred_to_the_next_epoch ... ok
+test executor::tests::self_waking_spinner_competing_with_timer_tasks_bounded_epochs ... ok
+test executor::tests::wake_arriving_near_idle_transition_is_promoted_and_not_stranded ... ok
+test executor::tests::wake_after_task_completion_is_ignored ... ok
+test executor::tests::repeated_dispatch_epochs_under_queue_pressure ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
