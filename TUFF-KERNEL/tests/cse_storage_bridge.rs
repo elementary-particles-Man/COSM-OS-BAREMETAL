@@ -240,7 +240,8 @@ fn cse_case_06_defect_d1_unauthenticated_read_decode_rejects_with_zero_device_ca
 
 #[test]
 fn cse_case_07_defect_d1_partial_auth_flags_rejects_without_provider_calls() {
-    let partial_auth = AuthenticatedStorageContext::from_handoff_flags(TUFF_HANDOFF_FLAG_TUFFKEY_LOADED);
+    let token = security::storage_authority::TrustedBootHandoffToken::for_test();
+    let partial_auth = AuthenticatedStorageContext::from_handoff_flags(token, TUFF_HANDOFF_FLAG_TUFFKEY_LOADED);
     assert!(!partial_auth.is_armed());
 
     let mut provider = MockCseProvider::new();
@@ -254,7 +255,8 @@ fn cse_case_07_defect_d1_partial_auth_flags_rejects_without_provider_calls() {
 
 #[test]
 fn cse_case_08_full_auth_flags_succeeds_both_write_and_decode() {
-    let armed_auth = AuthenticatedStorageContext::from_handoff_flags(REQUIRED_ARMED_AUTHENTICATION_FLAGS);
+    let token = security::storage_authority::TrustedBootHandoffToken::for_test();
+    let armed_auth = AuthenticatedStorageContext::from_handoff_flags(token, REQUIRED_ARMED_AUTHENTICATION_FLAGS);
     assert!(armed_auth.is_armed());
 
     let mut provider = MockCseProvider::new();
@@ -265,4 +267,20 @@ fn cse_case_08_full_auth_flags_succeeds_both_write_and_decode() {
     assert_eq!(res, Ok(()));
     assert_eq!(provider.encode_calls, 1);
     assert_eq!(queue.pending_count(), 1);
+}
+
+#[test]
+fn cse_case_09_defect_d5_from_cse_bytes_evaluates_authentication_context() {
+    let inert_auth = AuthenticatedStorageContext::inert();
+    let payload = vec![0xEE; 4096];
+    let res = Storage4096EncodedBlock::from_cse_bytes(&inert_auth, &payload);
+    assert_eq!(
+        res,
+        Err(CseStorageError::AuthorityDenied(StorageAuthorityError::InertRejection))
+    );
+
+    let armed_auth = AuthenticatedStorageContext::test_armed();
+    let res_armed = Storage4096EncodedBlock::from_cse_bytes(&armed_auth, &payload);
+    assert!(res_armed.is_ok());
+    assert_eq!(res_armed.unwrap().as_bytes(), &payload[..]);
 }

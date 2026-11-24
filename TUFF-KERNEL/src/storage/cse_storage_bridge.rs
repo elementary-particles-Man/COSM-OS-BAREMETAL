@@ -28,11 +28,16 @@ impl Storage4096PlainBlock {
 }
 
 impl Storage4096EncodedBlock {
-    /// Only a validated CSE provider under authenticated authority should construct this block.
+    /// Only a validated CSE provider under authenticated authority can construct this block.
     pub fn from_cse_bytes(
-        _auth: &AuthenticatedStorageContext,
+        auth: &AuthenticatedStorageContext,
         bytes: &[u8],
     ) -> Result<Self, CseStorageError> {
+        if !auth.is_armed() {
+            return Err(CseStorageError::AuthorityDenied(
+                StorageAuthorityError::InertRejection,
+            ));
+        }
         bytes
             .try_into()
             .map(Self)
@@ -40,6 +45,8 @@ impl Storage4096EncodedBlock {
     }
 
     /// Internal/test helper requiring valid slice.
+    /// Strictly restricted to test builds to prevent unauthenticated block construction in production.
+    #[cfg(test)]
     pub(crate) fn from_raw_bytes(bytes: &[u8]) -> Result<Self, CseStorageError> {
         bytes
             .try_into()

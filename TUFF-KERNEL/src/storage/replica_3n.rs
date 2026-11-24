@@ -37,11 +37,30 @@ pub enum Replica3nReadError {
 pub struct Replica3nLocation {
     pub bus: u16,
     pub slot: u16,
+    pub device_id: u32,
 }
 
 impl Replica3nLocation {
     pub const fn new(bus: u16, slot: u16) -> Self {
-        Self { bus, slot }
+        Self {
+            bus,
+            slot,
+            device_id: ((bus as u32) << 16) | (slot as u32),
+        }
+    }
+
+    pub const fn with_device_id(bus: u16, slot: u16, device_id: u32) -> Self {
+        Self {
+            bus,
+            slot,
+            device_id,
+        }
+    }
+
+    /// Checks whether two locations refer to the same physical or virtual device.
+    /// Rejects if either bus/slot OR device_id match, preventing caller-declared alias bypass.
+    pub const fn is_aliased_with(&self, other: &Self) -> bool {
+        (self.bus == other.bus && self.slot == other.slot) || (self.device_id == other.device_id)
     }
 }
 
@@ -86,8 +105,8 @@ impl Replica3nRequest {
             });
         }
 
-        // Validate distinct physical replica locations (no duplicate targets)
-        if replica0.0 == replica1.0 {
+        // Validate distinct physical replica locations (no duplicate or aliased targets)
+        if replica0.0.is_aliased_with(&replica1.0) {
             let err = Replica3nError {
                 replica: 1,
                 stage: Replica3nStage::Write,
@@ -97,7 +116,7 @@ impl Replica3nRequest {
             self.state = Replica3nState::Failed;
             return Err(err);
         }
-        if replica0.0 == replica2.0 {
+        if replica0.0.is_aliased_with(&replica2.0) {
             let err = Replica3nError {
                 replica: 2,
                 stage: Replica3nStage::Write,
@@ -107,7 +126,7 @@ impl Replica3nRequest {
             self.state = Replica3nState::Failed;
             return Err(err);
         }
-        if replica1.0 == replica2.0 {
+        if replica1.0.is_aliased_with(&replica2.0) {
             let err = Replica3nError {
                 replica: 2,
                 stage: Replica3nStage::Write,
@@ -154,13 +173,13 @@ impl Replica3nRequest {
         if output.len() != 512 && output.len() != 4096 {
             return Err(Replica3nReadError::InvalidBuffer);
         }
-        if replica0.0 == replica1.0 {
+        if replica0.0.is_aliased_with(&replica1.0) {
             return Err(Replica3nReadError::DuplicateDevice { replica: 1 });
         }
-        if replica0.0 == replica2.0 {
+        if replica0.0.is_aliased_with(&replica2.0) {
             return Err(Replica3nReadError::DuplicateDevice { replica: 2 });
         }
-        if replica1.0 == replica2.0 {
+        if replica1.0.is_aliased_with(&replica2.0) {
             return Err(Replica3nReadError::DuplicateDevice { replica: 2 });
         }
 

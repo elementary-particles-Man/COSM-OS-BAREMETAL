@@ -237,3 +237,76 @@ fn c2_3n_case_08_direct_access_single_device_success() {
     assert_eq!(*dev.write_calls.borrow(), 1);
     assert!(queue.requests()[0].completed);
 }
+
+#[test]
+fn c2_3n_case_09_aliased_device_id_rejected_before_io() {
+    // DP-04: Do not accept caller-declared bus/slot labels as sole proof of media independence.
+    // If device_id matches, reject duplicate/aliased media before issuing any write.
+    let mut queue = PhysicalRwQueue::new();
+    queue.enqueue(sample_replicated_request(309)).unwrap();
+
+    let mut dev0 = MockBlockDevice::new();
+    let mut dev1 = MockBlockDevice::new();
+    let mut dev2 = MockBlockDevice::new();
+
+    // Different bus/slot, but same underlying device_id (alias)
+    let loc0 = Replica3nLocation::with_device_id(0, 1, 0xAA);
+    let loc1 = Replica3nLocation::with_device_id(0, 2, 0xAA); // Aliased with dev0
+    let loc2 = Replica3nLocation::with_device_id(0, 3, 0xCC);
+
+    let res = queue.process_next_replicated(
+        (loc0, &mut dev0, 4096),
+        (loc1, &mut dev1, 4096),
+        (loc2, &mut dev2, 4096),
+    );
+
+    assert_eq!(res, Err(PhysicalIoError::DuplicateDevice { replica: 1 }));
+    assert_eq!(*dev0.write_calls.borrow(), 0);
+    assert_eq!(*dev1.write_calls.borrow(), 0);
+    assert_eq!(*dev2.write_calls.borrow(), 0);
+    assert!(!queue.requests()[0].completed);
+}
+
+#[test]
+fn c2_3n_case_10_geometry_conversion_and_bounds_checking() {
+    use storage::block_device::{canonical_4096_to_physical_sectors, GeometryError};
+
+    // Standard 512-byte sectors: 1 canonical 4096-byte unit = 8 physical sectors
+    let capacity_sectors = 131072; // 64MiB
+    let (start_sec, count) = canonical_4096_to_physical_sectors(0, 512, capacity_sectors).unwrap();
+    assert_eq!(start_sec, 0);
+    assert_eq!(count, 8);
+
+    let (start_sec, count) = canonical_4096_to_physical_sectors(10, 512, capacity_sectors).unwrap();
+    assert_eq!(start_sec, 80);
+    assert_eq!(count, 8);
+
+    // Advanced format 4096-byte sectors: 1 canonical unit = 1 physical sector
+    let (start_sec, count) = canonical_4096_to_physical_sectors(10, 4096, 16384).unwrap();
+    assert_eq!(start_sec, 10);
+    assert_eq!(count, 1);
+
+    // Unsupported sector size (e.g. 1024)
+    let res = canonical_4096_to_physical_sectors(1, 1024, capacity_sectors);
+    assert_eq!(res, Err(GeometryError::UnsupportedSectorSize(1024)));
+
+    // Capacity bounds check: last valid unit fits, next unit exceeds
+    let max_valid_lba = (capacity_sectors / 8) - 1;
+    assert!(canonical_4096_to_physical_sectors(max_valid_lba, 512, capacity_sectors).is_ok());
+
+    let exceeding_lba = capacity_sectors / 8;
+    assert_eq!(
+        canonical_4096_to_physical_sectors(exceeding_lba, 512, capacity_sectors),
+        Err(GeometryError::ExceedsCapacity {
+            end_sector: capacity_sectors + 8,
+            capacity: capacity_sectors,
+        })
+    );
+
+    // Arithmetic overflow check on u64::MAX
+    let overflow_lba = u64::MAX / 4;
+    assert_eq!(
+        canonical_4096_to_physical_sectors(overflow_lba, 512, capacity_sectors),
+        Err(GeometryError::LbaOverflow)
+    );
+}

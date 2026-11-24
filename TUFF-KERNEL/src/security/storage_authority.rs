@@ -44,6 +44,26 @@ pub enum StorageAuthorityError {
     KeyTripletUnverified,
 }
 
+/// Dedicated token witnessing trusted bootloader provenance.
+/// This prevents arbitrary caller-constructed flags from asserting Armed authority.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TrustedBootHandoffToken {
+    _private: (),
+}
+
+impl TrustedBootHandoffToken {
+    /// Internal constructor accessible only to trusted kernel boot paths.
+    pub(crate) const fn from_boot_services() -> Self {
+        Self { _private: () }
+    }
+
+    /// Construct a token for test builds.
+    #[cfg(test)]
+    pub fn for_test() -> Self {
+        Self { _private: () }
+    }
+}
+
 /// Typed authentication context representing evaluated USB authority.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AuthenticatedStorageContext {
@@ -61,7 +81,8 @@ impl AuthenticatedStorageContext {
     }
 
     /// Evaluates handoff flags to create an authenticated context.
-    pub fn from_handoff_flags(flags: u64) -> Self {
+    /// Requires a `TrustedBootHandoffToken` to guarantee provenance from trusted boot initialization.
+    pub fn from_handoff_flags(_token: TrustedBootHandoffToken, flags: u64) -> Self {
         let state = CseStorageAuthorityGate::evaluate_state(flags);
         Self {
             state,
@@ -70,7 +91,8 @@ impl AuthenticatedStorageContext {
     }
 
     /// HOST_TEST_ONLY: Creates an explicitly armed context for mock provider verification.
-    #[cfg(any(test, not(target_os = "uefi")))]
+    /// Strictly restricted to test builds; absent from native production builds.
+    #[cfg(test)]
     pub fn test_armed() -> Self {
         Self {
             state: AuthorityState::Armed,

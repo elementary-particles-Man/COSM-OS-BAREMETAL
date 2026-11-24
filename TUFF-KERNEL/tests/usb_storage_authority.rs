@@ -7,9 +7,9 @@ pub mod security {
 }
 
 use security::storage_authority::{
-    AuthorityState, CseStorageAuthorityGate, StorageAuthorityError,
-    REQUIRED_ARMED_AUTHENTICATION_FLAGS, TUFF_HANDOFF_FLAG_KEY_BUNDLE_MATCHED,
-    TUFF_HANDOFF_FLAG_TUFFKEY_LOADED,
+    AuthenticatedStorageContext, AuthorityState, CseStorageAuthorityGate, StorageAuthorityError,
+    TrustedBootHandoffToken, REQUIRED_ARMED_AUTHENTICATION_FLAGS,
+    TUFF_HANDOFF_FLAG_KEY_BUNDLE_MATCHED, TUFF_HANDOFF_FLAG_TUFFKEY_LOADED,
 };
 
 #[test]
@@ -49,4 +49,27 @@ fn auth_case_04_full_authenticated_flags_enters_armed_state() {
 
     let auth = CseStorageAuthorityGate::authorize_cse_storage(flags);
     assert_eq!(auth, Ok(()));
+}
+
+#[test]
+fn auth_case_05_defect_d3_test_armed_context_restricted_and_works_in_tests() {
+    let ctx = AuthenticatedStorageContext::test_armed();
+    assert!(ctx.is_armed());
+    assert_eq!(ctx.state(), AuthorityState::Armed);
+    assert_eq!(ctx.verified_flags(), REQUIRED_ARMED_AUTHENTICATION_FLAGS);
+}
+
+#[test]
+fn auth_case_06_defect_d4_trusted_token_required_for_handoff_context() {
+    let token = TrustedBootHandoffToken::for_test();
+    let ctx_inert = AuthenticatedStorageContext::from_handoff_flags(token, 0);
+    assert!(!ctx_inert.is_armed());
+    assert_eq!(ctx_inert.state(), AuthorityState::Inert);
+
+    let ctx_armed = AuthenticatedStorageContext::from_handoff_flags(
+        token,
+        REQUIRED_ARMED_AUTHENTICATION_FLAGS,
+    );
+    assert!(ctx_armed.is_armed());
+    assert_eq!(ctx_armed.state(), AuthorityState::Armed);
 }
