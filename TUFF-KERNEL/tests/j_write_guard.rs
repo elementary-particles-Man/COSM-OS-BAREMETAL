@@ -40,6 +40,9 @@ pub mod storage {
     pub mod verified_candidate {
         include!("../src/storage/verified_candidate.rs");
     }
+    pub mod n_j_publication {
+        include!("../src/storage/n_j_publication.rs");
+    }
 }
 
 #[path = "../src/storage/logical_io.rs"]
