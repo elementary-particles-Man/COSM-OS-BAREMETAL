@@ -1,3 +1,8 @@
+use crate::security::s::{effective_permission, ExecSec, SecId, SecPermission, UserSec};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DataId(pub u64);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct JGenerationState {
     pub current_generation: u64,
@@ -6,22 +11,14 @@ pub struct JGenerationState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GenerationDecision {
     Allowed,
-    NotFolderAdmin,
+    PermissionDenied,
+    PendingNotEmpty,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GenerationUpdateError {
-    ResolverError,
     BackendError,
     GenerationOverflow,
-}
-
-pub trait FolderAdminResolver<Subject, FolderKey> {
-    fn is_folder_admin(
-        &self,
-        subject: &Subject,
-        folder_key: &FolderKey,
-    ) -> Result<bool, GenerationUpdateError>;
 }
 
 pub trait JGenerationBackend<ResourceKey> {
@@ -34,24 +31,37 @@ pub trait JGenerationBackend<ResourceKey> {
     ) -> Result<(), GenerationUpdateError>;
 }
 
-pub fn request_generation_update<Subject, FolderKey, ResourceKey, Resolver, Backend>(
-    subject: &Subject,
-    folder_key: &FolderKey,
-    resource_key: &ResourceKey,
-    resolver: &Resolver,
+/// Requests a pure J Generation increment according to V3 P1/C1 authority rules:
+/// 1. Generation Authority is bound to Target DataID and Current FMC Object.SECID.
+/// 2. EffectivePermission(USER, EXEC, Object.SECID) must equal Admin (3 / 0b11).
+/// 3. Both USER-Sec and EXEC-Sec for Object.SECID must be Admin.
+/// 4. pending_count must equal zero.
+/// 5. Checked increment: generation + 1, rejects overflow without mutation.
+/// 6. Rejection (PermissionDenied, PendingNotEmpty, or GenerationOverflow) NEVER mutates the backend.
+pub fn request_generation_update<ResourceKey, Backend>(
+    user_sec: &UserSec,
+    exec_sec: &ExecSec,
+    object_secid: SecId,
+    pending_count: usize,
+    target_data_id: &ResourceKey,
     backend: &mut Backend,
 ) -> Result<GenerationDecision, GenerationUpdateError>
 where
-    Resolver: FolderAdminResolver<Subject, FolderKey>,
     Backend: JGenerationBackend<ResourceKey>,
 {
-    let is_admin = resolver.is_folder_admin(subject, folder_key)?;
-
-    if !is_admin {
-        return Ok(GenerationDecision::NotFolderAdmin);
+    // Check EffectivePermission == Admin (requires both User and Exec to have Admin on object_secid)
+    let eff = effective_permission(user_sec, exec_sec, object_secid);
+    if eff != SecPermission::Admin {
+        return Ok(GenerationDecision::PermissionDenied);
     }
 
-    let state = backend.load_generation(resource_key)?;
+    // Check pending_count == 0
+    if pending_count != 0 {
+        return Ok(GenerationDecision::PendingNotEmpty);
+    }
+
+    // Load current generation from backend
+    let state = backend.load_generation(target_data_id)?;
     let new_gen = state
         .current_generation
         .checked_add(1)
@@ -61,7 +71,7 @@ where
         current_generation: new_gen,
     };
 
-    backend.store_generation(resource_key, new_state)?;
+    backend.store_generation(target_data_id, new_state)?;
 
     Ok(GenerationDecision::Allowed)
 }
