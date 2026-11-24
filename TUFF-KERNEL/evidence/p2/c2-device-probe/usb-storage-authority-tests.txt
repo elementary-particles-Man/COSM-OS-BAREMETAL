@@ -1,0 +1,11 @@
+
+running 6 tests
+test auth_case_01_zero_flags_fails_closed_inert ... ok
+test auth_case_02_missing_key_bundle_match_fails_closed ... ok
+test auth_case_03_missing_key_triplet_fails_closed ... ok
+test auth_case_04_full_authenticated_flags_enters_armed_state ... ok
+test auth_case_05_defect_d3_test_armed_context_restricted_and_works_in_tests ... ok
+test auth_case_06_defect_d4_trusted_token_required_for_handoff_context ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
