@@ -1,3 +1,4 @@
+use super::replica_3n::{Replica3nLocation, Replica3nRequest};
 use alloc::vec::Vec;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,6 +35,8 @@ pub enum PhysicalIoError {
     FlushFailed,
     ReadbackFailed,
     ReadbackByteMismatch,
+    DuplicateDevice { replica: u8 },
+    ReplicaQuorumFailed { succeeded: usize, required: usize },
 }
 
 pub trait BlockIoDevice {
@@ -53,7 +56,30 @@ impl PhysicalRwQueue {
         }
     }
 
+    /// Enqueues a physical read/write request.
+    ///
+    /// Validates request invariants before accepting:
+    /// 1. Rejects incoming requests claiming `completed == true` (anti-false-completion guard).
+    /// 2. If placement is `Replicated`, payload MUST be 4096 bytes (CSE Storage4096 unit).
+    /// 3. Rejects duplicate request IDs.
     pub fn enqueue(&mut self, request: PhysicalRwRequest) -> Result<(), &'static str> {
+        if request.completed {
+            return Err("incoming request asserts completed prematurely");
+        }
+        if request.placement == PlacementCondition::CachedWriteBack {
+            return Err("placement is not implemented");
+        }
+        if request.placement == PlacementCondition::Replicated && request.payload.len() != 4096 {
+            return Err("replicated payload must be 4096 bytes");
+        }
+        if self
+            .requests
+            .iter()
+            .any(|queued| queued.request_id == request.request_id)
+        {
+            return Err("duplicate request id");
+        }
+
         serial_println!(
             "TUFF-STORAGE [RW-QUEUE]: Enqueued request {} from issuer {}",
             request.request_id,
@@ -63,7 +89,7 @@ impl PhysicalRwQueue {
         Ok(())
     }
 
-    /// Dispatches the next incomplete request to the provided block I/O device.
+    /// Dispatches the next incomplete request to a single block I/O device.
     ///
     /// Verifies the full write-flush-readback cycle before declaring success:
     /// 1. Write `payload` to target `lba`.
@@ -128,6 +154,57 @@ impl PhysicalRwQueue {
         }
     }
 
+    /// Dispatches the next incomplete Replicated request across three distinct physical replicas.
+    ///
+    /// Enforces Physical 3N Integrity:
+    /// - Requires 3 independent replica completions (3/3).
+    /// - Each replica must independently pass write -> flush -> readback -> byte compare.
+    /// - Rejects duplicate replica targets (duplicate bus/slot location).
+    /// - 1/3 or 2/3 replica completion is strictly a FAILURE; `completed` remains false.
+    /// - Returns `PhysicalIoError::ReplicaQuorumFailed` or underlying `PhysicalIoError`.
+    pub fn process_next_replicated<D0: BlockIoDevice, D1: BlockIoDevice, D2: BlockIoDevice>(
+        &mut self,
+        replica0: (Replica3nLocation, &mut D0, u64),
+        replica1: (Replica3nLocation, &mut D1, u64),
+        replica2: (Replica3nLocation, &mut D2, u64),
+    ) -> Result<Option<u64>, PhysicalIoError> {
+        let Some(index) = self.requests.iter().position(|r| {
+            !r.completed && r.placement == PlacementCondition::Replicated
+        }) else {
+            return Ok(None);
+        };
+
+        let request = &mut self.requests[index];
+        let mut verifier = Replica3nRequest::new();
+        let result = verifier.verify(
+            &request.payload,
+            replica0,
+            replica1,
+            replica2,
+        );
+
+        match result {
+            Ok(()) => {
+                request.completed = true;
+                serial_println!(
+                    "TUFF-STORAGE [RW-QUEUE]: Completed 3N replicated request {}",
+                    request.request_id
+                );
+                Ok(Some(request.request_id))
+            }
+            Err(error) => {
+                // Completed remains false on failure (fail-closed)
+                serial_println!(
+                    "TUFF-STORAGE [RW-QUEUE]: 3N replicated request {} failed at replica {} stage {:?}",
+                    request.request_id,
+                    error.replica,
+                    error.stage
+                );
+                Err(error.io_error)
+            }
+        }
+    }
+
     /// Legacy / unbacked processing entrypoint:
     /// Fails closed with `BackendUnavailable` whenever an uncompleted request exists,
     /// eliminating unconditional `completed = true` false completion.
@@ -137,6 +214,10 @@ impl PhysicalRwQueue {
         } else {
             Ok(None)
         }
+    }
+
+    pub fn pending_count(&self) -> usize {
+        self.requests.iter().filter(|r| !r.completed).count()
     }
 
     pub fn requests(&self) -> &[PhysicalRwRequest] {

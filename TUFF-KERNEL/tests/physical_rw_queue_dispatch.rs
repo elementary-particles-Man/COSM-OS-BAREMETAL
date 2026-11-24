@@ -7,6 +7,12 @@ macro_rules! serial_println {
 }
 
 pub mod storage {
+    pub mod block_device {
+        include!("../src/storage/block_device.rs");
+    }
+    pub mod replica_3n {
+        include!("../src/storage/replica_3n.rs");
+    }
     pub mod physical_rw_queue {
         include!("../src/storage/physical_rw_queue.rs");
     }

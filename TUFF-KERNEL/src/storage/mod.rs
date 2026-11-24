@@ -1,4 +1,5 @@
 pub mod block_device;
+pub mod cse_storage_bridge;
 pub mod db_chunk;
 pub mod fic;
 pub mod folder_policy;
@@ -12,5 +13,6 @@ pub mod n_j_publication;
 pub mod n_mode;
 pub mod n_state;
 pub mod physical_rw_queue;
+pub mod replica_3n;
 pub mod resource_glob;
 pub mod verified_candidate;
