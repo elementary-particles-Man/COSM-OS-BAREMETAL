@@ -48,19 +48,28 @@ pub enum StorageAuthorityError {
 /// This prevents arbitrary caller-constructed flags from asserting Armed authority.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TrustedBootHandoffToken {
-    _private: (),
+    validated_handoff_flags: u64,
 }
 
 impl TrustedBootHandoffToken {
     /// Internal constructor accessible only to trusted kernel boot paths.
-    pub(crate) const fn from_boot_services() -> Self {
-        Self { _private: () }
+    /// The token is permanently bound to the exact flags validated during boot initialization.
+    pub(crate) const fn from_boot_services(handoff_flags: u64) -> Self {
+        Self {
+            validated_handoff_flags: handoff_flags,
+        }
     }
 
     /// Construct a token for test builds.
     #[cfg(test)]
-    pub fn for_test() -> Self {
-        Self { _private: () }
+    pub fn for_test(handoff_flags: u64) -> Self {
+        Self {
+            validated_handoff_flags: handoff_flags,
+        }
+    }
+
+    pub const fn flags(&self) -> u64 {
+        self.validated_handoff_flags
     }
 }
 
@@ -81,8 +90,10 @@ impl AuthenticatedStorageContext {
     }
 
     /// Evaluates handoff flags to create an authenticated context.
-    /// Requires a `TrustedBootHandoffToken` to guarantee provenance from trusted boot initialization.
-    pub fn from_handoff_flags(_token: TrustedBootHandoffToken, flags: u64) -> Self {
+    /// Requires a `TrustedBootHandoffToken` and evaluates the exact flags bound within the token,
+    /// completely preventing arbitrary or unrelated caller-supplied flags from asserting Armed authority.
+    pub fn from_handoff_flags(token: TrustedBootHandoffToken) -> Self {
+        let flags = token.flags();
         let state = CseStorageAuthorityGate::evaluate_state(flags);
         Self {
             state,

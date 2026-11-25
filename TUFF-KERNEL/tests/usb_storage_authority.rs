@@ -61,15 +61,13 @@ fn auth_case_05_defect_d3_test_armed_context_restricted_and_works_in_tests() {
 
 #[test]
 fn auth_case_06_defect_d4_trusted_token_required_for_handoff_context() {
-    let token = TrustedBootHandoffToken::for_test();
-    let ctx_inert = AuthenticatedStorageContext::from_handoff_flags(token, 0);
+    let token_inert = TrustedBootHandoffToken::for_test(0);
+    let ctx_inert = AuthenticatedStorageContext::from_handoff_flags(token_inert);
     assert!(!ctx_inert.is_armed());
     assert_eq!(ctx_inert.state(), AuthorityState::Inert);
 
-    let ctx_armed = AuthenticatedStorageContext::from_handoff_flags(
-        token,
-        REQUIRED_ARMED_AUTHENTICATION_FLAGS,
-    );
+    let token_armed = TrustedBootHandoffToken::for_test(REQUIRED_ARMED_AUTHENTICATION_FLAGS);
+    let ctx_armed = AuthenticatedStorageContext::from_handoff_flags(token_armed);
     assert!(ctx_armed.is_armed());
     assert_eq!(ctx_armed.state(), AuthorityState::Armed);
 }

@@ -240,8 +240,8 @@ fn cse_case_06_defect_d1_unauthenticated_read_decode_rejects_with_zero_device_ca
 
 #[test]
 fn cse_case_07_defect_d1_partial_auth_flags_rejects_without_provider_calls() {
-    let token = security::storage_authority::TrustedBootHandoffToken::for_test();
-    let partial_auth = AuthenticatedStorageContext::from_handoff_flags(token, TUFF_HANDOFF_FLAG_TUFFKEY_LOADED);
+    let token = security::storage_authority::TrustedBootHandoffToken::for_test(TUFF_HANDOFF_FLAG_TUFFKEY_LOADED);
+    let partial_auth = AuthenticatedStorageContext::from_handoff_flags(token);
     assert!(!partial_auth.is_armed());
 
     let mut provider = MockCseProvider::new();
@@ -255,8 +255,8 @@ fn cse_case_07_defect_d1_partial_auth_flags_rejects_without_provider_calls() {
 
 #[test]
 fn cse_case_08_full_auth_flags_succeeds_both_write_and_decode() {
-    let token = security::storage_authority::TrustedBootHandoffToken::for_test();
-    let armed_auth = AuthenticatedStorageContext::from_handoff_flags(token, REQUIRED_ARMED_AUTHENTICATION_FLAGS);
+    let token = security::storage_authority::TrustedBootHandoffToken::for_test(REQUIRED_ARMED_AUTHENTICATION_FLAGS);
+    let armed_auth = AuthenticatedStorageContext::from_handoff_flags(token);
     assert!(armed_auth.is_armed());
 
     let mut provider = MockCseProvider::new();

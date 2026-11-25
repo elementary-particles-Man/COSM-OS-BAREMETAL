@@ -16,3 +16,4 @@ pub mod physical_rw_queue;
 pub mod replica_3n;
 pub mod resource_glob;
 pub mod verified_candidate;
+pub mod virtio_blk_pci;

@@ -29,6 +29,7 @@ debug = false
 default = []
 legacy-poc = []
 elf-entry = []
+storage-qemu-device-probe = []
 
 [[bin]]
 name = "tuff-kernel"

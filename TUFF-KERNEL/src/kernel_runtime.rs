@@ -324,6 +324,110 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         stats_after_heap.free_active_frames
     );
 
+    #[cfg(feature = "storage-qemu-device-probe")]
+    unsafe {
+        serial_println!("TUFF-STORAGE: PROBE_ISOLATED_DEVICE_IO_BEGIN");
+        let locations = match tuff_kernel::bus::pcie::find_legacy_virtio_blocks() {
+            Ok(locs) => locs,
+            Err(e) => fatal_halt(e),
+        };
+        serial_println!(
+            "TUFF-STORAGE: DISCOVERED_DEVICES count=3 dev0=({}:{}) dev1=({}:{}) dev2=({}:{})",
+            locations[0].0, locations[0].1,
+            locations[1].0, locations[1].1,
+            locations[2].0, locations[2].1
+        );
+
+        let mut dev0 = match tuff_kernel::storage::virtio_blk_pci::VirtioBlkPci::probe_at(locations[0].0, locations[0].1) {
+            Ok(d) => d,
+            Err(e) => fatal_halt(e),
+        };
+        let mut dev1 = match tuff_kernel::storage::virtio_blk_pci::VirtioBlkPci::probe_at(locations[1].0, locations[1].1) {
+            Ok(d) => d,
+            Err(e) => fatal_halt(e),
+        };
+        let mut dev2 = match tuff_kernel::storage::virtio_blk_pci::VirtioBlkPci::probe_at(locations[2].0, locations[2].1) {
+            Ok(d) => d,
+            Err(e) => fatal_halt(e),
+        };
+
+        let loc0 = tuff_kernel::storage::replica_3n::Replica3nLocation::with_device_id(dev0.bus, dev0.slot, dev0.device_id);
+        let loc1 = tuff_kernel::storage::replica_3n::Replica3nLocation::with_device_id(dev1.bus, dev1.slot, dev1.device_id);
+        let loc2 = tuff_kernel::storage::replica_3n::Replica3nLocation::with_device_id(dev2.bus, dev2.slot, dev2.device_id);
+
+        if loc0.is_aliased_with(&loc1) || loc0.is_aliased_with(&loc2) || loc1.is_aliased_with(&loc2) {
+            fatal_halt("devices are aliased");
+        }
+        serial_println!("TUFF-STORAGE: DEVICE_IDENTITY_DISTINCT_VERIFIED");
+
+        use tuff_kernel::storage::physical_rw_queue::BlockIoDevice;
+        let single_buf = [0xC2u8; 4096];
+        let write_count = match dev0.write_blocks(2048, &single_buf) {
+            Ok(c) => c,
+            Err(_) => fatal_halt("single-device write failed"),
+        };
+        if write_count != 4096 {
+            fatal_halt("single-device write count mismatch");
+        }
+        if let Err(_) = dev0.flush_device() {
+            fatal_halt("single-device flush failed");
+        }
+        let mut readback_buf = [0u8; 4096];
+        let read_count = match dev0.read_blocks(2048, &mut readback_buf) {
+            Ok(c) => c,
+            Err(_) => fatal_halt("single-device read failed"),
+        };
+        if read_count != 4096 || readback_buf != single_buf {
+            fatal_halt("single-device readback compare mismatch");
+        }
+        serial_println!("TUFF-STORAGE: SINGLE_DEVICE_IO_PASS dev=0 sector=2048 bytes=4096 flush=PASS compare=PASS");
+
+        let (phys_sector, sector_count) = match tuff_kernel::storage::block_device::canonical_4096_to_physical_sectors(1000, 512, dev0.sectors) {
+            Ok(res) => res,
+            Err(_) => fatal_halt("geometry conversion failed"),
+        };
+        if phys_sector != 8000 || sector_count != 8 {
+            fatal_halt("geometry unexpected result");
+        }
+        serial_println!("TUFF-STORAGE: GEOMETRY_CONVERTED canonical_lba=1000 phys_sector=8000 sectors=8");
+
+        let rep_payload = [0x5Au8; 4096];
+        let mut rep_req = tuff_kernel::storage::replica_3n::Replica3nRequest::new();
+        match rep_req.verify(
+            &rep_payload,
+            (loc0, &mut dev0, phys_sector),
+            (loc1, &mut dev1, phys_sector),
+            (loc2, &mut dev2, phys_sector),
+        ) {
+            Ok(()) => serial_println!("TUFF-STORAGE: QEMU_3N_DEVICE_IO_PASS replicas=3/3 write=PASS flush=PASS readback=PASS compare=PASS"),
+            Err(e) => {
+                serial_println!("TUFF-STORAGE: 3N verify failed: {:?}", e);
+                fatal_halt("3N verify failed");
+            }
+        }
+
+        let mut consistent_buf = [0u8; 4096];
+        match tuff_kernel::storage::replica_3n::Replica3nRequest::read_consistent(
+            &mut consistent_buf,
+            (loc0, &mut dev0, phys_sector),
+            (loc1, &mut dev1, phys_sector),
+            (loc2, &mut dev2, phys_sector),
+        ) {
+            Ok(()) => {
+                if consistent_buf == rep_payload {
+                    serial_println!("TUFF-STORAGE: READ_CONSISTENT_PASS verified_3_of_3=true");
+                } else {
+                    fatal_halt("consistent read buffer byte mismatch");
+                }
+            }
+            Err(e) => {
+                serial_println!("TUFF-STORAGE: read_consistent failed: {:?}", e);
+                fatal_halt("read_consistent failed");
+            }
+        }
+        serial_println!("TUFF-STORAGE: PROBE_ISOLATED_DEVICE_IO_SUCCESS");
+    }
+
     let features = cpu::detect();
     cpu::log_features(&features);
 
