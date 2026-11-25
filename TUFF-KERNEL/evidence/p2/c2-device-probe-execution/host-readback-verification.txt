@@ -1,0 +1,5 @@
+[HOST_VERIFY] dev0_single_device_sector_2048: PASS offset=1048576 size=4096 byte=0xc2 sha256=8f741004a47dbd58ccee1857c9d79bed0ae350ecbad919ad18cb51165d05ff68
+[HOST_VERIFY] dev0_replica_0_sector_8000: PASS offset=4096000 size=4096 byte=0x5a sha256=f302957da5220938a7e3e51a8718c79b9e00dc13ab2119e8cfc978f041720382
+[HOST_VERIFY] dev1_replica_1_sector_8000: PASS offset=4096000 size=4096 byte=0x5a sha256=f302957da5220938a7e3e51a8718c79b9e00dc13ab2119e8cfc978f041720382
+[HOST_VERIFY] dev2_replica_2_sector_8000: PASS offset=4096000 size=4096 byte=0x5a sha256=f302957da5220938a7e3e51a8718c79b9e00dc13ab2119e8cfc978f041720382
+[HOST_VERIFY] All 4 independent host readback assertions PASSED successfully!

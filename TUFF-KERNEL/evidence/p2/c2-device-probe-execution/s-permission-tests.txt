@@ -1,0 +1,13 @@
+
+running 8 tests
+test test_authority_mutation ... ok
+test test_cross_secid_authorization ... ok
+test test_denied_no_mutation ... ok
+test test_effective_permission ... ok
+test test_same_secid_authorization ... ok
+test test_sec_bitmap_size ... ok
+test test_sec_bitmap_set_get ... ok
+test test_sec_permission_encode_decode ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

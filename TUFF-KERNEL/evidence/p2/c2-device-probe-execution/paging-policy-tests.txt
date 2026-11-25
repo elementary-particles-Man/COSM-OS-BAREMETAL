@@ -1,0 +1,39 @@
+
+running 34 tests
+test adjacent_ranges_cover_target ... ok
+test descriptor_edge_selects_4kib ... ok
+test framebuffer_leaf_is_nx_uncacheable ... ok
+test framebuffer_intersection_selects_4kib ... ok
+test full_aligned_non_special_leaf_selects_2mib ... ok
+test generic_boot_services_code_is_nx ... ok
+test generic_loader_code_is_nx ... ok
+test generic_runtime_services_code_is_nx ... ok
+test kernel_data_is_rw_nx ... ok
+test kernel_framebuffer_overlap_is_rejected ... ok
+test kernel_image_coverage_failure_is_rejected ... ok
+test kernel_intersection_selects_4kib ... ok
+test kernel_policy_has_no_writable_executable_leaf ... ok
+test kernel_rodata_is_readonly_nx ... ok
+test kernel_text_is_rx ... ok
+test mmio_leaf_is_nx_uncacheable ... ok
+test native_bootstrap_guard_page_is_guard ... ok
+test native_bootstrap_stack_last_page_is_retired ... ok
+test native_bootstrap_stack_must_bridge_bootstrap_and_runtime_guards ... ok
+test native_bootstrap_stack_page_is_retired ... ok
+test native_bootstrap_stack_wrong_size_is_rejected ... ok
+test native_data_invalid_guard_layout_is_rejected ... ok
+test native_data_overlapping_guards_are_rejected ... ok
+test native_data_page_after_guards_is_data ... ok
+test native_data_page_before_guards_is_data ... ok
+test native_data_page_between_guards_is_data ... ok
+test native_double_fault_guard_page_is_guard ... ok
+test native_duplicate_runtime_guard_is_rejected ... ok
+test native_runtime_guard_page_is_guard ... ok
+test native_three_guard_ranges_are_non_overlapping ... ok
+test nx_unsupported_capability_is_rejected ... ok
+test one_page_gap_breaks_coverage ... ok
+test overlapping_ranges_cover_target ... ok
+test rsp_coverage_failure_is_rejected ... ok
+
+test result: ok. 34 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

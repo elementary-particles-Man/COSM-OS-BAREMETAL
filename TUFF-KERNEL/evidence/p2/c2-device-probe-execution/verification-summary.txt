@@ -1,0 +1,81 @@
+================================================================================
+TUFF-P2-C2-DEVICE-PROBE-EXECUTION Verification Summary
+================================================================================
+
+Status: PASS
+Phase: P2
+Unit: C2-DEVICE-PROBE-EXECUTION (QEMU VirtIO Block Device 3N Physical I/O & Host Readback Verification)
+Repository: elementary-particles-Man/TUFF-OS-BAREMETAL
+Branch: feature/p0b2-native-bootstrap-stack
+
+1. Execution & Containment Constraints:
+- Owner Approval: Confirmed and executed strictly under QEMU_ONLY isolated test scope.
+- Hardware Isolation: Production hardware adoption = false. Zero live host storage controllers touched.
+- Storage Configuration:
+  * Transport: virtio-blk-pci (legacy split-ring I/O transport)
+  * Media Count: 3 isolated raw disk images (dev0.raw, dev1.raw, dev2.raw)
+  * Media Size: 67,108,864 bytes (64MiB) each
+  * Storage Unit: 4096 bytes (LBA 1000 converted to sector 8000)
+  * Test Sector Size: 512 bytes
+- Security & Authority:
+  * USB Key Authentication: Intact and enforced. Unauthenticated boots remain inert.
+  * CSE Boundary: Zero mock/synthetic bypass in baremetal production code.
+
+2. QEMU Isolated Guest Execution Results:
+- Multi-Device Discovery:
+  * count=3: dev0 at PCI 0:4 (BAR 0x6100), dev1 at PCI 0:5 (BAR 0x6080), dev2 at PCI 0:6 (BAR 0x6000)
+  * Distinct hardware identities validated via loc.is_aliased_with.
+- Single-Device Hardware I/O:
+  * dev0: Write 4096 bytes (byte 0xC2) at sector 2048 -> Flush -> Readback -> Byte-for-byte compare: PASS
+- 3N Replicated Hardware I/O:
+  * Replicas 3/3: Replicated Write 4096 bytes (byte 0x5A) at sector 8000 across dev0, dev1, dev2 -> Flush all 3 -> Readback all 3 -> Byte-for-byte compare: PASS
+- Consistent Readback:
+  * Replica3nRequest::read_consistent verified across all 3 replicas: verified_3_of_3=true: PASS
+
+3. Independent Host Readback Verification:
+- dev0_single_device_sector_2048:
+  * Offset: 1,048,576 bytes (sector 2048 * 512)
+  * Size: 4096 bytes
+  * Payload: 0xC2 * 4096
+  * SHA256: 8f741004a47dbd58ccee1857c9d79bed0ae350ecbad919ad18cb51165d05ff68
+  * Result: PASS
+- dev0_replica_0_sector_8000:
+  * Offset: 4,096,000 bytes (sector 8000 * 512)
+  * Size: 4096 bytes
+  * Payload: 0x5A * 4096
+  * SHA256: f302957da5220938a7e3e51a8718c79b9e00dc13ab2119e8cfc978f041720382
+  * Result: PASS
+- dev1_replica_1_sector_8000:
+  * Offset: 4,096,000 bytes (sector 8000 * 512)
+  * Size: 4096 bytes
+  * Payload: 0x5A * 4096
+  * SHA256: f302957da5220938a7e3e51a8718c79b9e00dc13ab2119e8cfc978f041720382
+  * Result: PASS
+- dev2_replica_2_sector_8000:
+  * Offset: 4,096,000 bytes (sector 8000 * 512)
+  * Size: 4096 bytes
+  * Payload: 0x5A * 4096
+  * SHA256: f302957da5220938a7e3e51a8718c79b9e00dc13ab2119e8cfc978f041720382
+  * Result: PASS
+
+4. Full Test Suite & Regressions (16/16 Test Suites, 181/181 Tests PASS):
+- boot-info-abi-tests: 9/9 PASS
+- frame-allocator-tests: 8/8 PASS
+- paging-policy-tests: 34/34 PASS
+- pit-policy-tests: 7/7 PASS
+- timer-sleep-policy-tests: 6/6 PASS
+- j-write-guard-tests: 12/12 PASS
+- n-j-publication-tests: 15/15 PASS
+- s-permission-tests: 8/8 PASS
+- j-generation-authority-tests: 19/19 PASS
+- folder-mutation-policy-tests: 15/15 PASS
+- logical-io-s-gate-tests: 8/8 PASS
+- physical-rw-queue-dispatch-tests: 10/10 PASS
+- usb-storage-authority-tests: 6/6 PASS
+- physical-rw-queue-3n-tests: 10/10 PASS
+- cse-storage-bridge-tests: 9/9 PASS
+- executor-lifecycle-tests: 11/11 PASS
+
+5. Canonical Baremetal QEMU Boot Verification:
+- 512MiB QEMU Boot: PASS (MULTISLEEP_COMPLETE order=early,same_a,same_b,late)
+- 8GiB QEMU Boot: PASS (MULTISLEEP_COMPLETE order=early,same_a,same_b,late)
