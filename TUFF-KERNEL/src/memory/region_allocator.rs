@@ -1,4 +1,4 @@
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FrameAllocatorStats {
     pub conventional_total_frames: u64,
     pub bootstrap_frames_under_4g: u64,
@@ -8,7 +8,7 @@ pub struct FrameAllocatorStats {
     pub free_active_frames: u64,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MemoryRegion {
     pub start_frame: u64,
     pub end_frame: u64,
@@ -18,11 +18,23 @@ pub struct MemoryRegion {
 pub const PAGE_SIZE: u64 = 4096;
 pub const BOUNDARY_FRAME: u64 = (4 * 1024 * 1024 * 1024) / PAGE_SIZE;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PostExitReclaimStats {
+    pub reclaimed_frames: u64,
+    pub bootstrap_frames_under_4g: u64,
+    pub extended_frames_above_4g: u64,
+}
+
+pub const MAX_MEMORY_REGIONS: usize = 128;
+
+#[derive(Debug, Clone, Copy)]
 pub struct RegionAllocator {
-    pub regions: [MemoryRegion; 64],
+    pub regions: [MemoryRegion; MAX_MEMORY_REGIONS],
     pub region_count: usize,
     pub stats: FrameAllocatorStats,
     pub extended_activated: bool,
+    pub post_exit_reclaimed: bool,
+    pub active_cursor: usize,
 }
 
 impl RegionAllocator {
@@ -32,7 +44,7 @@ impl RegionAllocator {
                 start_frame: 0,
                 end_frame: 0,
                 next_free_frame: 0,
-            }; 64],
+            }; MAX_MEMORY_REGIONS],
             region_count: 0,
             stats: FrameAllocatorStats {
                 conventional_total_frames: 0,
@@ -43,6 +55,8 @@ impl RegionAllocator {
                 free_active_frames: 0,
             },
             extended_activated: false,
+            post_exit_reclaimed: false,
+            active_cursor: 0,
         }
     }
 
@@ -114,6 +128,7 @@ impl RegionAllocator {
             allocated_frames: 0,
             free_active_frames: bootstrap_under_4g,
         };
+        self.recompute_cursor();
 
         Ok(self.stats)
     }
@@ -220,12 +235,151 @@ impl RegionAllocator {
         self.extended_activated = true;
         self.stats.total_active_frames = new_total;
         self.stats.free_active_frames = new_free;
+        self.recompute_cursor();
 
         Ok(self.stats.extended_frames_above_4g)
     }
 
+    pub fn reclaim_ranges<I>(
+        &mut self,
+        ranges: I,
+        kernel_start_frame: u64,
+        kernel_end_frame: u64,
+    ) -> Result<PostExitReclaimStats, &'static str>
+    where
+        I: Iterator<Item = (u64, u64)>,
+    {
+        if self.region_count == 0 || self.region_count > MAX_MEMORY_REGIONS {
+            return Err("Frame allocator is not initialized");
+        }
+        if self.post_exit_reclaimed {
+            return Err("Post-EBS memory has already been reclaimed");
+        }
+        if kernel_start_frame >= kernel_end_frame {
+            return Err("Invalid kernel frame range");
+        }
+
+        let mut staged = *self;
+        let mut stats = PostExitReclaimStats {
+            reclaimed_frames: 0,
+            bootstrap_frames_under_4g: 0,
+            extended_frames_above_4g: 0,
+        };
+
+        for (range_start, range_end) in ranges {
+            if range_start >= range_end {
+                return Err("Invalid post-EBS reclaim range");
+            }
+
+            if range_start < kernel_start_frame {
+                let prefix_end = core::cmp::min(range_end, kernel_start_frame);
+                staged.add_reclaim_part(range_start, prefix_end, &mut stats)?;
+            }
+            if range_end > kernel_end_frame {
+                let suffix_start = core::cmp::max(range_start, kernel_end_frame);
+                staged.add_reclaim_part(suffix_start, range_end, &mut stats)?;
+            }
+        }
+
+        staged.regions[0..staged.region_count].sort_unstable_by_key(|r| r.start_frame);
+        staged.post_exit_reclaimed = true;
+        staged.recompute_cursor();
+        *self = staged;
+        Ok(stats)
+    }
+
+    fn add_reclaim_part(
+        &mut self,
+        mut start_frame: u64,
+        end_frame: u64,
+        stats: &mut PostExitReclaimStats,
+    ) -> Result<(), &'static str> {
+        if start_frame == 0 {
+            start_frame = 1;
+        }
+        if start_frame >= end_frame {
+            return Ok(());
+        }
+
+        if start_frame < BOUNDARY_FRAME && end_frame > BOUNDARY_FRAME {
+            self.add_reclaim_part(start_frame, BOUNDARY_FRAME, stats)?;
+            return self.add_reclaim_part(BOUNDARY_FRAME, end_frame, stats);
+        }
+
+        for region in &self.regions[..self.region_count] {
+            if start_frame < region.end_frame && end_frame > region.start_frame {
+                return Err("Reclaimed range overlaps an existing allocator region");
+            }
+        }
+        if self.region_count >= MAX_MEMORY_REGIONS {
+            return Err("Frame allocator region table overflow");
+        }
+
+        let frames = end_frame
+            .checked_sub(start_frame)
+            .ok_or("Underflow in reclaimed range size")?;
+        self.regions[self.region_count] = MemoryRegion {
+            start_frame,
+            end_frame,
+            next_free_frame: start_frame,
+        };
+        self.region_count += 1;
+
+        stats.reclaimed_frames = stats
+            .reclaimed_frames
+            .checked_add(frames)
+            .ok_or("Reclaimed frames overflow")?;
+        if end_frame <= BOUNDARY_FRAME {
+            stats.bootstrap_frames_under_4g = stats
+                .bootstrap_frames_under_4g
+                .checked_add(frames)
+                .ok_or("Reclaimed bootstrap frames overflow")?;
+            self.stats.bootstrap_frames_under_4g = self
+                .stats
+                .bootstrap_frames_under_4g
+                .checked_add(frames)
+                .ok_or("Usable frames overflow")?;
+            if !self.extended_activated {
+                self.stats.total_active_frames = self
+                    .stats
+                    .total_active_frames
+                    .checked_add(frames)
+                    .ok_or("Active frames overflow")?;
+                self.stats.free_active_frames = self
+                    .stats
+                    .free_active_frames
+                    .checked_add(frames)
+                    .ok_or("Free frames overflow")?;
+            }
+        } else {
+            stats.extended_frames_above_4g = stats
+                .extended_frames_above_4g
+                .checked_add(frames)
+                .ok_or("Reclaimed extended frames overflow")?;
+            self.stats.extended_frames_above_4g = self
+                .stats
+                .extended_frames_above_4g
+                .checked_add(frames)
+                .ok_or("Extended frames overflow")?;
+            if self.extended_activated {
+                self.stats.total_active_frames = self
+                    .stats
+                    .total_active_frames
+                    .checked_add(frames)
+                    .ok_or("Active frames overflow")?;
+                self.stats.free_active_frames = self
+                    .stats
+                    .free_active_frames
+                    .checked_add(frames)
+                    .ok_or("Free frames overflow")?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn allocate_frame(&mut self) -> Option<u64> {
-        for i in 0..self.region_count {
+        let mut i = self.active_cursor;
+        while i < self.region_count {
             let region = &mut self.regions[i];
 
             if !self.extended_activated && region.start_frame >= BOUNDARY_FRAME {
@@ -243,9 +397,15 @@ impl RegionAllocator {
                 region.next_free_frame = new_next_free;
                 self.stats.allocated_frames = new_allocated;
                 self.stats.free_active_frames = new_free;
+                if new_next_free >= region.end_frame {
+                    self.recompute_cursor();
+                }
 
                 return Some(phys_addr);
             }
+
+            i += 1;
+            self.active_cursor = i;
         }
         None
     }
@@ -275,12 +435,31 @@ impl RegionAllocator {
                     region.next_free_frame = new_next_free;
                     self.stats.allocated_frames = new_allocated;
                     self.stats.free_active_frames = new_free;
+                    if self.active_cursor == i && new_next_free >= region.end_frame {
+                        self.recompute_cursor();
+                    }
 
                     return Some(phys_addr);
                 }
             }
         }
         None
+    }
+
+    pub fn recompute_cursor(&mut self) {
+        let mut idx = 0;
+        while idx < self.region_count {
+            let region = &self.regions[idx];
+            if !self.extended_activated && region.start_frame >= BOUNDARY_FRAME {
+                break;
+            }
+            if region.next_free_frame < region.end_frame {
+                self.active_cursor = idx;
+                return;
+            }
+            idx += 1;
+        }
+        self.active_cursor = idx;
     }
 
     pub fn get_stats(&self) -> FrameAllocatorStats {
