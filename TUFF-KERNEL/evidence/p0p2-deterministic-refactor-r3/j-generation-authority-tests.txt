@@ -1,0 +1,24 @@
+
+running 19 tests
+test storage::n_state::tests::auto_commit_transition_rejects_nonempty_pending_without_mutation ... ok
+test storage::n_state::tests::auto_commit_transition_replaces_committed_and_returns_old ... ok
+test storage::n_state::tests::transition_no_pending_does_not_change_state ... ok
+test storage::n_state::tests::transitions_validate_before_attempting_to_repair_corrupt_state ... ok
+test storage::n_state::tests::validate_rejects_pending_above_global_max ... ok
+test storage::n_state::tests::validate_rejects_pending_above_policy_max ... ok
+test tests::c1_scenario_01_user11_exec11_pending0_increments_generation ... ok
+test tests::c1_scenario_02_user11_exec01_rejects_with_zero_mutation ... ok
+test tests::c1_scenario_03_user01_exec11_rejects_with_zero_mutation ... ok
+test tests::c1_scenario_04_user11_exec11_pending1_rejects_with_zero_mutation ... ok
+test tests::c1_scenario_05_pending5_rejects_with_zero_mutation ... ok
+test tests::c1_scenario_06_account_or_authority_labels_without_effective_admin_rejects ... ok
+test tests::c1_scenario_07_generation_overflow_rejects_without_mutation ... ok
+test tests::c1_scenario_08_backend_load_failure_rejects_without_store ... ok
+test tests::c1_scenario_09_backend_store_failure_reports_error ... ok
+test tests::c1_scenario_10_reclassification_evaluates_supplied_new_secid ... ok
+test tests::c1_scenario_11_target_data_id_binding_independent_of_naming ... ok
+test tests::c1_scenario_12_no_n_pending_creation_or_j_guard_consumption ... ok
+test tests::c1_scenario_13_rejected_request_causes_no_content_or_identity_mutation ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

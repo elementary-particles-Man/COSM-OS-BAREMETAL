@@ -12,6 +12,7 @@ const VIRTIO_BLK_S_OK: u8 = 0;
 const STATUS_ACK: u8 = 1;
 const STATUS_DRIVER: u8 = 2;
 const STATUS_DRIVER_OK: u8 = 4;
+const STATUS_FAILED: u8 = 128;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -32,6 +33,8 @@ pub struct VirtioBlkPci {
     queue_size: u16,
     next_avail: u16,
     last_used: u16,
+    dma_bounce_ptr: *mut u8,
+    quarantined: bool,
 }
 
 impl VirtioBlkPci {
@@ -66,6 +69,8 @@ impl VirtioBlkPci {
             queue_size: 0,
             next_avail: 0,
             last_used: 0,
+            dma_bounce_ptr: core::ptr::null_mut(),
+            quarantined: false,
         };
         Ok(device.initialize()?)
     }
@@ -107,16 +112,29 @@ impl VirtioBlkPci {
         }
         let queue_ptr = queue_phys as *mut u8;
         core::ptr::write_bytes(queue_ptr, 0, (layout.total_bytes + 4096) as usize);
+
+        // Allocate 4096-byte driver-owned DMA bounce buffer below 4GiB
+        let bounce_phys = crate::memory::frame_allocator::FRAME_ALLOCATOR
+            .lock()
+            .allocate_contiguous(1)
+            .ok_or("VirtIO DMA bounce buffer allocation failed")?;
+        if bounce_phys >= 0x1_0000_0000 {
+            return Err("VirtIO DMA bounce buffer is above 4GiB");
+        }
+        let dma_bounce_ptr = bounce_phys as *mut u8;
+        core::ptr::write_bytes(dma_bounce_ptr, 0, 4096);
+
         out32(self.io_base + 0x08, (queue_phys >> 12) as u32);
         if in32(self.io_base + 0x08) != (queue_phys >> 12) as u32 {
             return Err("VirtIO QueuePFN readback mismatch");
         }
         serial_println!(
-            "TUFF-STORAGE [VIRTIO]: bus={} slot={} queue_size={} queue_phys=0x{:x} capacity_sectors={}",
+            "TUFF-STORAGE [VIRTIO]: bus={} slot={} queue_size={} queue_phys=0x{:x} bounce_phys=0x{:x} capacity_sectors={}",
             self.bus,
             self.slot,
             queue_size,
             queue_phys,
+            bounce_phys,
             capacity
         );
         out8(
@@ -134,7 +152,23 @@ impl VirtioBlkPci {
             queue_size,
             next_avail: 0,
             last_used: 0,
+            dma_bounce_ptr,
+            quarantined: false,
         })
+    }
+
+    unsafe fn reset_and_quarantine(&mut self) {
+        self.quarantined = true;
+        // Writing 0 to Device Status register causes a hardware device reset
+        out8(self.io_base + 0x12, 0);
+        // Acknowledge failure state
+        out8(self.io_base + 0x12, STATUS_FAILED);
+        serial_println!(
+            "TUFF-STORAGE [VIRTIO]: DEVICE RESET & QUARANTINED bus={} slot={} io_base=0x{:x}",
+            self.bus,
+            self.slot,
+            self.io_base
+        );
     }
 
     unsafe fn request(
@@ -143,6 +177,9 @@ impl VirtioBlkPci {
         lba: u64,
         buffer: Option<(*mut u8, u32)>,
     ) -> Result<(), &'static str> {
+        if self.quarantined {
+            return Err("VirtIO device is quarantined due to previous timeout/failure");
+        }
         let layout = VirtQueueLayout::for_queue(self.queue_size)?;
         let request_area = self.queue_ptr.add(layout.total_bytes as usize);
         let header = request_area as *mut RequestHeader;
@@ -157,7 +194,9 @@ impl VirtioBlkPci {
             next: 1,
         };
         let mut count = 2;
+        let mut expected_dma_len: u32 = 0;
         if let Some((data, len)) = buffer {
+            expected_dma_len = len;
             (*desc.add(1)) = Descriptor {
                 addr: data as u64,
                 len,
@@ -176,27 +215,49 @@ impl VirtioBlkPci {
         };
         let avail = self.queue_ptr.add(layout.avail_offset as usize) as *mut u16;
         let used = self.queue_ptr.add(layout.used_offset as usize) as *mut u16;
-        let slot = self.next_avail % self.queue_size;
-        write_volatile(avail.add(2 + slot as usize), 0);
+        let avail_slot = self.next_avail % self.queue_size;
+        write_volatile(avail.add(2 + avail_slot as usize), 0);
         self.next_avail = self.next_avail.wrapping_add(1);
         write_volatile(avail.add(1), self.next_avail);
         fence(Ordering::SeqCst);
         out16(self.io_base + 0x10, 0);
-        let used = used as *const u16;
+
+        let used_const = used as *const u16;
+        let mut timed_out = true;
         for _ in 0..1_000_000 {
-            if read_volatile(used.add(1)) != self.last_used {
+            if read_volatile(used_const.add(1)) != self.last_used {
+                timed_out = false;
                 break;
             }
         }
-        let used_index = read_volatile(used.add(1));
-        if used_index == self.last_used {
+        if timed_out {
+            self.reset_and_quarantine();
             return Err("VirtIO request timeout");
         }
-        let used_id = read_volatile(used.add(2) as *const u32);
+
+        // Structure of virtq_used:
+        // offset 0: flags (u16)
+        // offset 2: idx (u16)
+        // offset 4 + 8*slot: ring[slot] (id: u32, len: u32)
+        let used_slot = (self.last_used % self.queue_size) as usize;
+        let elem_ptr = self.queue_ptr.add(layout.used_offset as usize + 4 + used_slot * 8);
+        let used_id = read_volatile(elem_ptr as *const u32);
+        let completed_len = read_volatile(elem_ptr.add(4) as *const u32);
+
         self.last_used = self.last_used.wrapping_add(1);
         if used_id != 0 {
+            self.reset_and_quarantine();
             return Err("VirtIO used descriptor id mismatch");
         }
+
+        // For read requests (VIRTIO_BLK_T_IN), device returns bytes transferred + 1 status byte
+        if kind == VIRTIO_BLK_T_IN && expected_dma_len > 0 {
+            if completed_len < 1 {
+                self.reset_and_quarantine();
+                return Err("VirtIO completion length too short");
+            }
+        }
+
         match read_volatile(status) {
             VIRTIO_BLK_S_OK => Ok(()),
             1 => Err("VirtIO device I/O error"),
@@ -213,12 +274,32 @@ impl BlockIoDevice for VirtioBlkPci {
         if buf.is_empty() || buf.len() % 512 != 0 {
             return Err(PhysicalIoError::InvalidRequest);
         }
-        let len = u32::try_from(buf.len()).map_err(|_| PhysicalIoError::InvalidRequest)?;
-        unsafe {
-            self.request(VIRTIO_BLK_T_OUT, lba, Some((buf.as_ptr() as *mut u8, len)))
-                .map_err(|_| PhysicalIoError::WriteFailed)?;
+        let total_len = buf.len();
+        let mut offset = 0;
+        let mut current_lba = lba;
+
+        while offset < total_len {
+            let chunk_len = core::cmp::min(total_len - offset, 4096);
+            let len_u32 = u32::try_from(chunk_len).map_err(|_| PhysicalIoError::InvalidRequest)?;
+            unsafe {
+                if !self.dma_bounce_ptr.is_null() {
+                    core::ptr::copy_nonoverlapping(
+                        buf.as_ptr().add(offset),
+                        self.dma_bounce_ptr,
+                        chunk_len,
+                    );
+                    self.request(VIRTIO_BLK_T_OUT, current_lba, Some((self.dma_bounce_ptr, len_u32)))
+                        .map_err(|_| PhysicalIoError::WriteFailed)?;
+                } else {
+                    self.request(VIRTIO_BLK_T_OUT, current_lba, Some((buf.as_ptr().add(offset) as *mut u8, len_u32)))
+                        .map_err(|_| PhysicalIoError::WriteFailed)?;
+                }
+            }
+            offset += chunk_len;
+            current_lba += (chunk_len / 512) as u64;
         }
-        Ok(buf.len())
+
+        Ok(total_len)
     }
 
     fn flush_device(&mut self) -> Result<(), PhysicalIoError> {
@@ -234,12 +315,32 @@ impl BlockIoDevice for VirtioBlkPci {
         if buf.is_empty() || buf.len() % 512 != 0 {
             return Err(PhysicalIoError::InvalidRequest);
         }
-        let len = u32::try_from(buf.len()).map_err(|_| PhysicalIoError::InvalidRequest)?;
-        unsafe {
-            self.request(VIRTIO_BLK_T_IN, lba, Some((buf.as_mut_ptr(), len)))
-                .map_err(|_| PhysicalIoError::ReadbackFailed)?;
+        let total_len = buf.len();
+        let mut offset = 0;
+        let mut current_lba = lba;
+
+        while offset < total_len {
+            let chunk_len = core::cmp::min(total_len - offset, 4096);
+            let len_u32 = u32::try_from(chunk_len).map_err(|_| PhysicalIoError::InvalidRequest)?;
+            unsafe {
+                if !self.dma_bounce_ptr.is_null() {
+                    self.request(VIRTIO_BLK_T_IN, current_lba, Some((self.dma_bounce_ptr, len_u32)))
+                        .map_err(|_| PhysicalIoError::ReadbackFailed)?;
+                    core::ptr::copy_nonoverlapping(
+                        self.dma_bounce_ptr,
+                        buf.as_mut_ptr().add(offset),
+                        chunk_len,
+                    );
+                } else {
+                    self.request(VIRTIO_BLK_T_IN, current_lba, Some((buf.as_mut_ptr().add(offset), len_u32)))
+                        .map_err(|_| PhysicalIoError::ReadbackFailed)?;
+                }
+            }
+            offset += chunk_len;
+            current_lba += (chunk_len / 512) as u64;
         }
-        Ok(buf.len())
+
+        Ok(total_len)
     }
 }
 

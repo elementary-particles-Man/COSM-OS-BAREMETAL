@@ -1,0 +1,35 @@
+warning: the feature `wake_trait` has been stable since 1.51.0 and no longer requires an attribute to enable
+ --> src/main.rs:1:12
+  |
+1 | #![feature(wake_trait)]
+  |            ^^^^^^^^^^
+  |
+  = note: `#[warn(stable_features)]` on by default
+
+warning: function `wake_due_tasks` is never used
+  --> src/../../../TUFF-KERNEL/src/task/timer_queue.rs:13:15
+   |
+13 | pub(crate) fn wake_due_tasks(current_tick: u64) {
+   |               ^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `executor-harness` (bin "executor-harness" test) generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.04s
+     Running unittests src/main.rs (/tmp/tuff-kernel-p0b2-k8r5/.scratch/executor-harness/target/x86_64-unknown-linux-gnu/debug/deps/executor_harness-c8f6a3d8e4f2d9ef)
+
+running 11 tests
+test executor::tests::duplicate_wake_coalescing_retains_single_entry ... ok
+test executor::tests::full_queue_wake_is_promoted_without_a_drop ... ok
+test executor::tests::primary_queue_empty_with_no_overflow_is_idle ... ok
+test executor::tests::primary_queue_full_with_pending_overflow_is_not_idle ... ok
+test executor::tests::repeated_wake_during_overflow_promotion_preserves_ordering ... ok
+test executor::tests::self_wake_is_deferred_to_the_next_epoch ... ok
+test executor::tests::self_waking_spinner_competing_with_timer_tasks_bounded_epochs ... ok
+test executor::tests::wake_after_task_completion_is_ignored ... ok
+test executor::tests::queue_capacity_rejects_only_the_overflowing_spawn ... ok
+test executor::tests::wake_arriving_near_idle_transition_is_promoted_and_not_stranded ... ok
+test executor::tests::repeated_dispatch_epochs_under_queue_pressure ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

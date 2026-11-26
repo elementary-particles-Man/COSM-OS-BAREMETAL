@@ -205,4 +205,52 @@ mod tests {
             Err("Post-EBS memory has already been reclaimed")
         );
     }
+
+    #[test]
+    fn test_allocator_cursor_lifecycle_and_contiguous_differential() {
+        let mut alloc = RegionAllocator::empty();
+        let regions = [(10, 14), (20, 25), (30, 35)];
+        alloc.init_from_ranges(regions.into_iter(), 0, 0).unwrap();
+
+        // Initially cursor should be at region 0
+        assert_eq!(alloc.active_cursor, 0);
+
+        // Region 0 only has 4 frames (10..14). Requesting 5 frames skips region 0 and allocates from region 1!
+        let c_addr = alloc.allocate_contiguous(5).unwrap();
+        assert_eq!(c_addr, 20 * PAGE_SIZE);
+        // Region 1 is depleted, but region 0 is not yet depleted, so cursor remains 0
+        assert_eq!(alloc.active_cursor, 0);
+
+        // Deplete region 0
+        for expected in 10..14 {
+            assert_eq!(alloc.allocate_frame(), Some(expected * PAGE_SIZE));
+        }
+
+        // Region 0 is depleted, region 1 is already depleted, cursor should advance past region 1 directly to region 2
+        assert_eq!(alloc.active_cursor, 2);
+
+        // Allocating from region 2
+        assert_eq!(alloc.allocate_frame(), Some(30 * PAGE_SIZE));
+        assert_eq!(alloc.active_cursor, 2);
+
+        // Now reclaim a new range at (5, 8) which is sorted before region 0 (index 0)
+        // Note: reclaim requires not yet reclaimed
+        let mut alloc2 = RegionAllocator::empty();
+        alloc2.init_from_ranges([(20, 22), (30, 32)].into_iter(), 100, 101).unwrap();
+        // Deplete first region (20..22)
+        assert_eq!(alloc2.allocate_frame(), Some(20 * PAGE_SIZE));
+        assert_eq!(alloc2.allocate_frame(), Some(21 * PAGE_SIZE));
+        // Cursor advanced to 1
+        assert_eq!(alloc2.active_cursor, 1);
+
+        // Now reclaim range (10, 12). After reclaim and sort, (10, 12) becomes index 0!
+        alloc2.reclaim_ranges([(10, 12)].into_iter(), 100, 101).unwrap();
+        // active_cursor must be recomputed to 0 because index 0 has free frames!
+        assert_eq!(alloc2.active_cursor, 0);
+        assert_eq!(alloc2.allocate_frame(), Some(10 * PAGE_SIZE));
+        assert_eq!(alloc2.allocate_frame(), Some(11 * PAGE_SIZE));
+        // Region 0 depleted, index 1 (20..22) depleted, cursor moves to 2 (30..32)
+        assert_eq!(alloc2.active_cursor, 2);
+        assert_eq!(alloc2.allocate_frame(), Some(30 * PAGE_SIZE));
+    }
 }

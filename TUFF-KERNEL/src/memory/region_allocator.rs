@@ -128,6 +128,7 @@ impl RegionAllocator {
             allocated_frames: 0,
             free_active_frames: bootstrap_under_4g,
         };
+        self.recompute_cursor();
 
         Ok(self.stats)
     }
@@ -234,6 +235,7 @@ impl RegionAllocator {
         self.extended_activated = true;
         self.stats.total_active_frames = new_total;
         self.stats.free_active_frames = new_free;
+        self.recompute_cursor();
 
         Ok(self.stats.extended_frames_above_4g)
     }
@@ -281,6 +283,7 @@ impl RegionAllocator {
 
         staged.regions[0..staged.region_count].sort_unstable_by_key(|r| r.start_frame);
         staged.post_exit_reclaimed = true;
+        staged.recompute_cursor();
         *self = staged;
         Ok(stats)
     }
@@ -394,6 +397,9 @@ impl RegionAllocator {
                 region.next_free_frame = new_next_free;
                 self.stats.allocated_frames = new_allocated;
                 self.stats.free_active_frames = new_free;
+                if new_next_free >= region.end_frame {
+                    self.recompute_cursor();
+                }
 
                 return Some(phys_addr);
             }
@@ -429,12 +435,31 @@ impl RegionAllocator {
                     region.next_free_frame = new_next_free;
                     self.stats.allocated_frames = new_allocated;
                     self.stats.free_active_frames = new_free;
+                    if self.active_cursor == i && new_next_free >= region.end_frame {
+                        self.recompute_cursor();
+                    }
 
                     return Some(phys_addr);
                 }
             }
         }
         None
+    }
+
+    pub fn recompute_cursor(&mut self) {
+        let mut idx = 0;
+        while idx < self.region_count {
+            let region = &self.regions[idx];
+            if !self.extended_activated && region.start_frame >= BOUNDARY_FRAME {
+                break;
+            }
+            if region.next_free_frame < region.end_frame {
+                self.active_cursor = idx;
+                return;
+            }
+            idx += 1;
+        }
+        self.active_cursor = idx;
     }
 
     pub fn get_stats(&self) -> FrameAllocatorStats {
