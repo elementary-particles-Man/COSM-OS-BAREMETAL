@@ -1,8 +1,9 @@
 
-running 3 tests
+running 4 tests
 test tests::test_allocator_forward_advancement_on_region_depletion ... ok
 test tests::test_partial_and_dummy_authentication_fails_closed ... ok
 test tests::test_structural_bootinfo_flags_do_not_establish_armed_authority ... ok
+test tests::test_uefi_authentication_provenance_flag_producer ... ok
 
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 

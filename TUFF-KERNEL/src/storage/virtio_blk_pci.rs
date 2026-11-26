@@ -161,8 +161,19 @@ impl VirtioBlkPci {
         self.quarantined = true;
         // Writing 0 to Device Status register causes a hardware device reset
         out8(self.io_base + 0x12, 0);
+        fence(Ordering::SeqCst);
+        let reset_status = in8(self.io_base + 0x12);
+        if reset_status != 0 {
+            serial_println!(
+                "TUFF-STORAGE [VIRTIO]: DEVICE RESET INCOMPLETE bus={} slot={} status=0x{:x}",
+                self.bus,
+                self.slot,
+                reset_status
+            );
+        }
         // Acknowledge failure state
         out8(self.io_base + 0x12, STATUS_FAILED);
+        fence(Ordering::SeqCst);
         serial_println!(
             "TUFF-STORAGE [VIRTIO]: DEVICE RESET & QUARANTINED bus={} slot={} io_base=0x{:x}",
             self.bus,
@@ -234,6 +245,14 @@ impl VirtioBlkPci {
             self.reset_and_quarantine();
             return Err("VirtIO request timeout");
         }
+        fence(Ordering::SeqCst);
+
+        // Validate used-index advancement
+        let current_used_idx = read_volatile(used_const.add(1));
+        if current_used_idx != self.last_used.wrapping_add(1) {
+            self.reset_and_quarantine();
+            return Err("VirtIO used index advanced by more than one entry");
+        }
 
         // Structure of virtq_used:
         // offset 0: flags (u16)
@@ -252,17 +271,32 @@ impl VirtioBlkPci {
 
         // For read requests (VIRTIO_BLK_T_IN), device returns bytes transferred + 1 status byte
         if kind == VIRTIO_BLK_T_IN && expected_dma_len > 0 {
-            if completed_len < 1 {
+            if completed_len != expected_dma_len.saturating_add(1) {
                 self.reset_and_quarantine();
-                return Err("VirtIO completion length too short");
+                return Err("VirtIO completion length mismatch for read request");
             }
         }
 
         match read_volatile(status) {
             VIRTIO_BLK_S_OK => Ok(()),
-            1 => Err("VirtIO device I/O error"),
-            2 => Err("VirtIO unsupported request"),
-            _ => Err("VirtIO invalid request status"),
+            1 => {
+                if kind == VIRTIO_BLK_T_IN && !self.dma_bounce_ptr.is_null() {
+                    core::ptr::write_bytes(self.dma_bounce_ptr, 0, 4096);
+                }
+                Err("VirtIO device I/O error")
+            }
+            2 => {
+                if kind == VIRTIO_BLK_T_IN && !self.dma_bounce_ptr.is_null() {
+                    core::ptr::write_bytes(self.dma_bounce_ptr, 0, 4096);
+                }
+                Err("VirtIO unsupported request")
+            }
+            _ => {
+                if kind == VIRTIO_BLK_T_IN && !self.dma_bounce_ptr.is_null() {
+                    core::ptr::write_bytes(self.dma_bounce_ptr, 0, 4096);
+                }
+                Err("VirtIO invalid request status")
+            }
         }
     }
 }
