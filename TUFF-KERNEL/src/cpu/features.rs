@@ -82,7 +82,7 @@ pub fn detect() -> CpuFeatures {
 }
 
 pub fn log_features(f: &CpuFeatures) {
-    serial_println!("TUFF-COMMANDER [CPU-01]: Feature Detection Result:");
+    serial_println!("COSM-COMMANDER [CPU-01]: Feature Detection Result:");
     serial_println!(
         "  ISA: MMX:{:1} SSE:{:1} SSE2:{:1} SSE3:{:1} SSSE3:{:1} SSE4.1:{:1} SSE4.2:{:1} SSE4a:{:1}",
         f.has_mmx as u8, f.has_sse as u8, f.has_sse2 as u8, f.has_sse3 as u8, f.has_ssse3 as u8, f.has_sse4_1 as u8, f.has_sse4_2 as u8, f.has_sse4a as u8
@@ -110,12 +110,12 @@ pub fn log_features(f: &CpuFeatures) {
 pub fn enable_simd(features: &CpuFeatures) {
     if !features.can_enable_avx() {
         serial_println!(
-            "TUFF-COMMANDER [CPU-02]: SIMD enable skipped. AVX/OSXSAVE gate is not satisfied."
+            "COSM-COMMANDER [CPU-02]: SIMD enable skipped. AVX/OSXSAVE gate is not satisfied."
         );
         return;
     }
 
-    serial_println!("TUFF-COMMANDER [CPU-02]: Enabling SIMD register state...");
+    serial_println!("COSM-COMMANDER [CPU-02]: Enabling SIMD register state...");
     unsafe {
         // Enable OSXSAVE in CR4 before touching XCR0.
         let mut cr4 = Cr4::read();

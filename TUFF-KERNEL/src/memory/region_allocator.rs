@@ -34,6 +34,7 @@ pub struct RegionAllocator {
     pub stats: FrameAllocatorStats,
     pub extended_activated: bool,
     pub post_exit_reclaimed: bool,
+    pub active_cursor: usize,
 }
 
 impl RegionAllocator {
@@ -55,6 +56,7 @@ impl RegionAllocator {
             },
             extended_activated: false,
             post_exit_reclaimed: false,
+            active_cursor: 0,
         }
     }
 
@@ -373,7 +375,8 @@ impl RegionAllocator {
     }
 
     pub fn allocate_frame(&mut self) -> Option<u64> {
-        for i in 0..self.region_count {
+        let mut i = self.active_cursor;
+        while i < self.region_count {
             let region = &mut self.regions[i];
 
             if !self.extended_activated && region.start_frame >= BOUNDARY_FRAME {
@@ -394,6 +397,9 @@ impl RegionAllocator {
 
                 return Some(phys_addr);
             }
+
+            i += 1;
+            self.active_cursor = i;
         }
         None
     }

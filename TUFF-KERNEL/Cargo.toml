@@ -18,7 +18,7 @@ lz4_flex = { version = "0.11", default-features = false }
 panic = "abort"
 
 [profile.release]
-overflow-checks = false
+overflow-checks = true
 strip = true
 panic = "abort"
 lto = true
