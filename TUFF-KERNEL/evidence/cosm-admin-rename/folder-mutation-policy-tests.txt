@@ -1,0 +1,20 @@
+
+running 15 tests
+test storage::n_state::tests::auto_commit_transition_replaces_committed_and_returns_old ... ok
+test tests::test_append_only_existing ... ok
+test tests::test_denied_queue_adapter_does_not_read_transform_or_enqueue ... ok
+test tests::test_normal_policy ... ok
+test tests::test_append_only_existing_empty ... ok
+test storage::n_state::tests::auto_commit_transition_rejects_nonempty_pending_without_mutation ... ok
+test tests::test_append_only_absent ... ok
+test storage::n_state::tests::validate_rejects_pending_above_policy_max ... ok
+test tests::test_pipeline_counts_and_flow ... ok
+test storage::n_state::tests::transition_no_pending_does_not_change_state ... ok
+test storage::n_state::tests::transitions_validate_before_attempting_to_repair_corrupt_state ... ok
+test storage::n_state::tests::validate_rejects_pending_above_global_max ... ok
+test tests::test_security_gate_denial ... ok
+test tests::test_s02_deny_list_search_invisible ... ok
+test tests::test_queue_adapter ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+

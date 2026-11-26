@@ -1,0 +1,134 @@
+[
+  {
+    "old_name": "TUFF-OS",
+    "new_name": "COSM-OS",
+    "status": "SUCCESS",
+    "output": ""
+  },
+  {
+    "old_name": "TUFF-OS-BAREMETAL",
+    "new_name": "COSM-OS-BAREMETAL",
+    "status": "SUCCESS",
+    "output": ""
+  },
+  {
+    "old_name": "TUFF-OS-EXEC",
+    "new_name": "COSM-OS-EXEC",
+    "status": "SUCCESS",
+    "output": ""
+  },
+  {
+    "old_name": "TUFF-OS-Open",
+    "new_name": "COSM-OS-Open",
+    "status": "SUCCESS",
+    "output": ""
+  },
+  {
+    "old_name": "TUFF-OS-Release",
+    "new_name": "COSM-OS-Release",
+    "status": "SUCCESS",
+    "output": ""
+  },
+  {
+    "old_name": "TUFF-UEFI",
+    "new_name": "COSM-UEFI",
+    "status": "SUCCESS",
+    "output": ""
+  },
+  {
+    "old_name": "TUFF-DB",
+    "new_name": "COSM-DB",
+    "status": "SUCCESS",
+    "output": ""
+  },
+  {
+    "old_name": "TUFF-KAIRO",
+    "new_name": "COSM-KAIRO",
+    "status": "SUCCESS",
+    "output": ""
+  },
+  {
+    "old_name": "TUFF-PAL",
+    "new_name": "COSM-PAL",
+    "status": "SUCCESS",
+    "output": ""
+  },
+  {
+    "old_name": "TUFF-INSTALLER",
+    "new_name": "COSM-INSTALLER",
+    "status": "SUCCESS",
+    "output": ""
+  },
+  {
+    "old_name": "TUFF-UTL",
+    "new_name": "COSM-UTL",
+    "status": "SUCCESS",
+    "output": ""
+  },
+  {
+    "old_name": "TUFF-Docs",
+    "new_name": "COSM-Docs",
+    "status": "SUCCESS",
+    "output": ""
+  },
+  {
+    "old_name": "TUFF-Xwin",
+    "new_name": "COSM-Xwin",
+    "status": "SUCCESS",
+    "output": ""
+  },
+  {
+    "old_name": "TUFF-BRG-ECO",
+    "new_name": "COSM-BRG-ECO",
+    "status": "SUCCESS",
+    "output": ""
+  },
+  {
+    "old_name": "tuff-cse-plus",
+    "new_name": "cosm-cse-plus",
+    "status": "SUCCESS",
+    "output": ""
+  },
+  {
+    "old_name": "tuff-cse-plus-TRUE",
+    "new_name": "cosm-cse-plus-TRUE",
+    "status": "SUCCESS",
+    "output": ""
+  },
+  {
+    "old_name": "TUFF-CSE-WinFS",
+    "new_name": "COSM-CSE-WinFS",
+    "status": "SUCCESS",
+    "output": ""
+  },
+  {
+    "old_name": "TUFF-CSE-Mail",
+    "new_name": "COSM-CSE-Mail",
+    "status": "SUCCESS",
+    "output": ""
+  },
+  {
+    "old_name": "TUFF-Coder",
+    "new_name": "COSM-Coder",
+    "status": "SUCCESS",
+    "output": ""
+  },
+  {
+    "old_name": "TUFF-CVN",
+    "new_name": "COSM-CVN",
+    "status": "SUCCESS",
+    "output": ""
+  },
+  {
+    "old_name": "TUFF-ID",
+    "new_name": "COSM-ID",
+    "status": "SUCCESS",
+    "output": ""
+  },
+  {
+    "old_name": "TUFF-Relay",
+    "new_name": "COSM-Relay",
+    "status": "SUCCESS",
+    "output": ""
+  }
+]

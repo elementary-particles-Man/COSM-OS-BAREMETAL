@@ -1,0 +1,11 @@
+
+running 6 tests
+test is_due_is_true_after_deadline ... ok
+test deadline_adds_delta ... ok
+test deadline_rejects_zero_delta ... ok
+test is_due_is_true_at_deadline ... ok
+test deadline_rejects_u64_overflow ... ok
+test is_due_is_false_before_deadline ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

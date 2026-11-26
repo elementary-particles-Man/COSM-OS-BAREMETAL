@@ -1,0 +1,563 @@
+{
+  "work_id": "COSM-ADMIN-RENAME-01",
+  "task": "RN-01_GLOBAL_INVENTORY",
+  "owner": "elementary-particles-Man",
+  "total_target_repos": 22,
+  "target_map": {
+    "TUFF-OS": "COSM-OS",
+    "TUFF-OS-BAREMETAL": "COSM-OS-BAREMETAL",
+    "TUFF-OS-EXEC": "COSM-OS-EXEC",
+    "TUFF-OS-Open": "COSM-OS-Open",
+    "TUFF-OS-Release": "COSM-OS-Release",
+    "TUFF-UEFI": "COSM-UEFI",
+    "TUFF-DB": "COSM-DB",
+    "TUFF-KAIRO": "COSM-KAIRO",
+    "TUFF-PAL": "COSM-PAL",
+    "TUFF-INSTALLER": "COSM-INSTALLER",
+    "TUFF-UTL": "COSM-UTL",
+    "TUFF-Docs": "COSM-Docs",
+    "TUFF-Xwin": "COSM-Xwin",
+    "TUFF-BRG-ECO": "COSM-BRG-ECO",
+    "tuff-cse-plus": "cosm-cse-plus",
+    "tuff-cse-plus-TRUE": "cosm-cse-plus-TRUE",
+    "TUFF-CSE-WinFS": "COSM-CSE-WinFS",
+    "TUFF-CSE-Mail": "COSM-CSE-Mail",
+    "TUFF-Coder": "COSM-Coder",
+    "TUFF-CVN": "COSM-CVN",
+    "TUFF-ID": "COSM-ID",
+    "TUFF-Relay": "COSM-Relay"
+  },
+  "remote_repositories": {
+    "TUFF-OS": {
+      "new_name": "COSM-OS",
+      "id": "R_kgDOQ63GyQ",
+      "is_private": true,
+      "default_branch": "main",
+      "url": "https://github.com/elementary-particles-Man/TUFF-OS",
+      "ssh_url": "git@github.com:elementary-particles-Man/TUFF-OS.git"
+    },
+    "TUFF-OS-BAREMETAL": {
+      "new_name": "COSM-OS-BAREMETAL",
+      "id": "R_kgDOR7mlBQ",
+      "is_private": true,
+      "default_branch": "master",
+      "url": "https://github.com/elementary-particles-Man/TUFF-OS-BAREMETAL",
+      "ssh_url": "git@github.com:elementary-particles-Man/TUFF-OS-BAREMETAL.git"
+    },
+    "TUFF-OS-EXEC": {
+      "new_name": "COSM-OS-EXEC",
+      "id": "R_kgDOR7qnSw",
+      "is_private": true,
+      "default_branch": "main",
+      "url": "https://github.com/elementary-particles-Man/TUFF-OS-EXEC",
+      "ssh_url": "git@github.com:elementary-particles-Man/TUFF-OS-EXEC.git"
+    },
+    "TUFF-OS-Open": {
+      "new_name": "COSM-OS-Open",
+      "id": "R_kgDOV0Kh4Q",
+      "is_private": true,
+      "default_branch": "main",
+      "url": "https://github.com/elementary-particles-Man/TUFF-OS-Open",
+      "ssh_url": "git@github.com:elementary-particles-Man/TUFF-OS-Open.git"
+    },
+    "TUFF-OS-Release": {
+      "new_name": "COSM-OS-Release",
+      "id": "R_kgDORtbZ3g",
+      "is_private": false,
+      "default_branch": "main",
+      "url": "https://github.com/elementary-particles-Man/TUFF-OS-Release",
+      "ssh_url": "git@github.com:elementary-particles-Man/TUFF-OS-Release.git"
+    },
+    "TUFF-UEFI": {
+      "new_name": "COSM-UEFI",
+      "id": "R_kgDOR7qcIQ",
+      "is_private": true,
+      "default_branch": "main",
+      "url": "https://github.com/elementary-particles-Man/TUFF-UEFI",
+      "ssh_url": "git@github.com:elementary-particles-Man/TUFF-UEFI.git"
+    },
+    "TUFF-DB": {
+      "new_name": "COSM-DB",
+      "id": "R_kgDOR7qT8A",
+      "is_private": true,
+      "default_branch": "main",
+      "url": "https://github.com/elementary-particles-Man/TUFF-DB",
+      "ssh_url": "git@github.com:elementary-particles-Man/TUFF-DB.git"
+    },
+    "TUFF-KAIRO": {
+      "new_name": "COSM-KAIRO",
+      "id": "R_kgDOR7qU4g",
+      "is_private": true,
+      "default_branch": "main",
+      "url": "https://github.com/elementary-particles-Man/TUFF-KAIRO",
+      "ssh_url": "git@github.com:elementary-particles-Man/TUFF-KAIRO.git"
+    },
+    "TUFF-PAL": {
+      "new_name": "COSM-PAL",
+      "id": "R_kgDOR7qWFA",
+      "is_private": true,
+      "default_branch": "main",
+      "url": "https://github.com/elementary-particles-Man/TUFF-PAL",
+      "ssh_url": "git@github.com:elementary-particles-Man/TUFF-PAL.git"
+    },
+    "TUFF-INSTALLER": {
+      "new_name": "COSM-INSTALLER",
+      "id": "R_kgDOR7qbYA",
+      "is_private": true,
+      "default_branch": "main",
+      "url": "https://github.com/elementary-particles-Man/TUFF-INSTALLER",
+      "ssh_url": "git@github.com:elementary-particles-Man/TUFF-INSTALLER.git"
+    },
+    "TUFF-UTL": {
+      "new_name": "COSM-UTL",
+      "id": "R_kgDOR7qcrA",
+      "is_private": true,
+      "default_branch": "main",
+      "url": "https://github.com/elementary-particles-Man/TUFF-UTL",
+      "ssh_url": "git@github.com:elementary-particles-Man/TUFF-UTL.git"
+    },
+    "TUFF-Docs": {
+      "new_name": "COSM-Docs",
+      "id": "R_kgDOR7qdKw",
+      "is_private": true,
+      "default_branch": "main",
+      "url": "https://github.com/elementary-particles-Man/TUFF-Docs",
+      "ssh_url": "git@github.com:elementary-particles-Man/TUFF-Docs.git"
+    },
+    "TUFF-Xwin": {
+      "new_name": "COSM-Xwin",
+      "id": "R_kgDORrQbdA",
+      "is_private": false,
+      "default_branch": "main",
+      "url": "https://github.com/elementary-particles-Man/TUFF-Xwin",
+      "ssh_url": "git@github.com:elementary-particles-Man/TUFF-Xwin.git"
+    },
+    "TUFF-BRG-ECO": {
+      "new_name": "COSM-BRG-ECO",
+      "id": "R_kgDORJ8ZDQ",
+      "is_private": false,
+      "default_branch": "main",
+      "url": "https://github.com/elementary-particles-Man/TUFF-BRG-ECO",
+      "ssh_url": "git@github.com:elementary-particles-Man/TUFF-BRG-ECO.git"
+    },
+    "tuff-cse-plus": {
+      "new_name": "cosm-cse-plus",
+      "id": "R_kgDOSlcg0Q",
+      "is_private": true,
+      "default_branch": "main",
+      "url": "https://github.com/elementary-particles-Man/tuff-cse-plus",
+      "ssh_url": "git@github.com:elementary-particles-Man/tuff-cse-plus.git"
+    },
+    "tuff-cse-plus-TRUE": {
+      "new_name": "cosm-cse-plus-TRUE",
+      "id": "R_kgDOSldmdA",
+      "is_private": true,
+      "default_branch": "main",
+      "url": "https://github.com/elementary-particles-Man/tuff-cse-plus-TRUE",
+      "ssh_url": "git@github.com:elementary-particles-Man/tuff-cse-plus-TRUE.git"
+    },
+    "TUFF-CSE-WinFS": {
+      "new_name": "COSM-CSE-WinFS",
+      "id": "R_kgDOS2tPyA",
+      "is_private": false,
+      "default_branch": "main",
+      "url": "https://github.com/elementary-particles-Man/TUFF-CSE-WinFS",
+      "ssh_url": "git@github.com:elementary-particles-Man/TUFF-CSE-WinFS.git"
+    },
+    "TUFF-CSE-Mail": {
+      "new_name": "COSM-CSE-Mail",
+      "id": "R_kgDOVcB_0A",
+      "is_private": true,
+      "default_branch": "main",
+      "url": "https://github.com/elementary-particles-Man/TUFF-CSE-Mail",
+      "ssh_url": "git@github.com:elementary-particles-Man/TUFF-CSE-Mail.git"
+    },
+    "TUFF-Coder": {
+      "new_name": "COSM-Coder",
+      "id": "R_kgDOTcE8kg",
+      "is_private": true,
+      "default_branch": "main",
+      "url": "https://github.com/elementary-particles-Man/TUFF-Coder",
+      "ssh_url": "git@github.com:elementary-particles-Man/TUFF-Coder.git"
+    },
+    "TUFF-CVN": {
+      "new_name": "COSM-CVN",
+      "id": "R_kgDOTjcdOA",
+      "is_private": false,
+      "default_branch": "main",
+      "url": "https://github.com/elementary-particles-Man/TUFF-CVN",
+      "ssh_url": "git@github.com:elementary-particles-Man/TUFF-CVN.git"
+    },
+    "TUFF-ID": {
+      "new_name": "COSM-ID",
+      "id": "R_kgDOTkDaGA",
+      "is_private": false,
+      "default_branch": "main",
+      "url": "https://github.com/elementary-particles-Man/TUFF-ID",
+      "ssh_url": "git@github.com:elementary-particles-Man/TUFF-ID.git"
+    },
+    "TUFF-Relay": {
+      "new_name": "COSM-Relay",
+      "id": "R_kgDOV6CrTw",
+      "is_private": false,
+      "default_branch": "main",
+      "url": "https://github.com/elementary-particles-Man/TUFF-Relay",
+      "ssh_url": "git@github.com:elementary-particles-Man/TUFF-Relay.git"
+    }
+  },
+  "local_repositories": [
+    {
+      "path": "/mnt/thpdoc/Develop/tuff-cse-plus-TRUE",
+      "origin": "https://github.com/elementary-particles-Man/tuff-cse-plus-TRUE",
+      "branch": "feature/p3-08n-dual-primitive-feistel",
+      "head": "43a67c61b3edd137aecc5647e18679cd7660bf99",
+      "is_dirty": true,
+      "dirty_count": 20
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/WEB-HP/particle-musings",
+      "origin": "git@github.com:elementary-particles-Man/particle-musings.git",
+      "branch": "main",
+      "head": "2da68037b78207a1a194f21bb6a931ae06e27fe4",
+      "is_dirty": true,
+      "dirty_count": 1
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/WEB-HP/LSC",
+      "origin": "git@github.com:elementary-particles-Man/elementary-particles-Man.github.io.git",
+      "branch": "main",
+      "head": "b89730ac3f43fddb7ffc03764cf0c8090ee93dfa",
+      "is_dirty": false,
+      "dirty_count": 0
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/Project INFINITY",
+      "origin": "https://github.com/elementary-particles-Man/Project-INFINITY.git",
+      "branch": "main",
+      "head": "6008c16f367796449a8aa2cd2ad4ddb7c2f82952",
+      "is_dirty": true,
+      "dirty_count": 1
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/TUFF-BRG-ECO",
+      "origin": "git@github.com:elementary-particles-Man/TUFF-BRG-ECO.git",
+      "branch": "chore/add-pageindex2gpt-submodule",
+      "head": "b52b3a0fd51691ec7aec055e52906a51d0d0e7e5",
+      "is_dirty": true,
+      "dirty_count": 3
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/TUFF-BRG-ECO/PageIndex2GPT",
+      "origin": "https://github.com/elementary-particles-Man/PageIndex2GPT.git",
+      "branch": "main",
+      "head": "db15dc3f7cd4351acac48dd95fd6437b0f2f9584",
+      "is_dirty": false,
+      "dirty_count": 0
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/MagiSystem_RFC",
+      "origin": "https://github.com/elementary-particles-Man/MagiSystem_RFC.git",
+      "branch": "main",
+      "head": "022259a79801883e4b2a7533eb9222448db9148f",
+      "is_dirty": true,
+      "dirty_count": 1
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/PI-Vault",
+      "origin": "https://github.com/elementary-particles-Man/PI-Vault.git",
+      "branch": "main",
+      "head": "7d6070253e6f0ac38451aa36646736f8d54347a8",
+      "is_dirty": true,
+      "dirty_count": 1
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/ONE-AIR",
+      "origin": "git@github.com:elementary-particles-Man/ONE-AIR.git",
+      "branch": "main",
+      "head": "d63211769804391b4cc057c171be99572861452c",
+      "is_dirty": true,
+      "dirty_count": 15
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/chrome-gpt-extensions",
+      "origin": "git@github.com:elementary-particles-Man/addons.git",
+      "branch": "main",
+      "head": "64a52e08f15b31e22eb99507e1b8d4f2436ea0e1",
+      "is_dirty": true,
+      "dirty_count": 7
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/TUFF-Xwin",
+      "origin": "https://github.com/elementary-particles-Man/TUFF-Xwin.git",
+      "branch": "feature/wayland-client-broadcast-supervisor",
+      "head": "2c1b6671228b306ebc88adbc5b0c47b543e192c6",
+      "is_dirty": true,
+      "dirty_count": 12
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/tuff-cse-plus",
+      "origin": "git@github.com:elementary-particles-Man/tuff-cse-plus.git",
+      "branch": "main",
+      "head": "ba322a2f740416f4c054763f1d4b61a9a7ec6e0f",
+      "is_dirty": true,
+      "dirty_count": 40
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/tuff-cse-plus/agentmemory",
+      "origin": "https://github.com/rohitg00/agentmemory.git",
+      "branch": "main",
+      "head": "229e25820fce33e6b67e4e430448e96eb50e48c5",
+      "is_dirty": true,
+      "dirty_count": 1
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/USB-CHECKER",
+      "origin": "https://github.com/elementary-particles-Man/USB-CHECKER.git",
+      "branch": "master",
+      "head": "08aaaeca5156897e534a25067e97702a38e834f0",
+      "is_dirty": true,
+      "dirty_count": 1
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/backup/TUFF-OS-NOGPU/TUFF-OS",
+      "origin": "git@github.com:elementary-particles-Man/TUFF-OS.git",
+      "branch": "main",
+      "head": "86b935c730b79be0f8489b3d453cf389d3358a08",
+      "is_dirty": true,
+      "dirty_count": 574
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/backup/TUFF-FS.backup",
+      "origin": "https://github.com/elementary-particles-Man/TUFF-OS",
+      "branch": "main",
+      "head": "074cf989607f20e93bbc886d1599e1ee85cf5cb8",
+      "is_dirty": true,
+      "dirty_count": 2
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/TUFF-Relay",
+      "origin": "https://github.com/elementary-particles-Man/TUFF-Relay.git",
+      "branch": "main",
+      "head": "f0be7cca19511af53427f0aedb9cf15f03534aa6",
+      "is_dirty": true,
+      "dirty_count": 13
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/THP-CLEAR",
+      "origin": "git@github.com:elementary-particles-Man/THP-CLEAR.git",
+      "branch": "feature/clear-shared-hardware-acceleration",
+      "head": "ee033a6bacce22227af2e86984d90c620d4b4b3c",
+      "is_dirty": false,
+      "dirty_count": 0
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/TUFF-CVN",
+      "origin": "https://github.com/elementary-particles-Man/TUFF-CVN.git",
+      "branch": "feature/p0-cvn-12-embedded-visual-objects",
+      "head": "ed8559c3e2e0c0d50dc5036b9e8be43856432732",
+      "is_dirty": false,
+      "dirty_count": 0
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/One-CLEAR",
+      "origin": "git@github.com:elementary-particles-Man/ONE-CLEAR.git",
+      "branch": "main",
+      "head": "9f87c25aad8ccb441031f5829071cb78a96a4400",
+      "is_dirty": true,
+      "dirty_count": 1
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/.references/TUFF-OS",
+      "origin": "https://github.com/elementary-particles-Man/TUFF-OS.git",
+      "branch": "main",
+      "head": "6c9af85744b1de2aed1553f4378b9cf8d13130b8",
+      "is_dirty": false,
+      "dirty_count": 0
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/RADICAL-Enterprize",
+      "origin": "git@github.com:elementary-particles-Man/TUFF-RADICAL.git",
+      "branch": "main",
+      "head": "22ddb2843e6ac88f324b60810cf7f02003743db2",
+      "is_dirty": true,
+      "dirty_count": 6
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/tuff-cse-plus-public",
+      "origin": "https://github.com/elementary-particles-Man/tuff-cse-plus-public.git",
+      "branch": "main",
+      "head": "13a593569952f3873e5d55e89eb71c850627431c",
+      "is_dirty": true,
+      "dirty_count": 1
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/THP-TCP",
+      "origin": "git@github.com:elementary-particles-Man/THP-TCP.git",
+      "branch": "main",
+      "head": "27f62de4ddbfccda34d73798fa4c9728b6ca793a",
+      "is_dirty": true,
+      "dirty_count": 6
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/RADICAL",
+      "origin": "git@github.com:elementary-particles-Man/RADICAL.git",
+      "branch": "main",
+      "head": "8a1c1c379e0a437abd863cf5408b12a62fda9990",
+      "is_dirty": true,
+      "dirty_count": 2
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/TUFF-OS-LiveUSB",
+      "origin": "https://github.com/elementary-particles-Man/TUFF-OS-LiveUSB.git",
+      "branch": "main",
+      "head": "149f2873e22fc345da257dadf3369b5ef4afa2d7",
+      "is_dirty": true,
+      "dirty_count": 1
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/TUFF-CSE-Mail",
+      "origin": "https://github.com/elementary-particles-Man/TUFF-CSE-Mail.git",
+      "branch": "main",
+      "head": "5e2a21f97cabff3540b0f36ca47c1d727e89639f",
+      "is_dirty": true,
+      "dirty_count": 14
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/TUFF-Coder",
+      "origin": "git@github.com:elementary-particles-Man/TUFF-Coder.git",
+      "branch": "main",
+      "head": "2ba61cd1277472dd809a9ae18cbf2c461679ee1f",
+      "is_dirty": true,
+      "dirty_count": 77
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/Project AltCommander",
+      "origin": "git@github.com:elementary-particles-Man/ALTcommander.git",
+      "branch": "main",
+      "head": "67097f8b359a7fdde833bad5f4b4c8dc0be72204",
+      "is_dirty": true,
+      "dirty_count": 3
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/TUFF-ID",
+      "origin": "https://github.com/elementary-particles-Man/TUFF-ID.git",
+      "branch": "main",
+      "head": "5924f463e390aa8323bf37dc0205ddcf179d8fa2",
+      "is_dirty": false,
+      "dirty_count": 0
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/TUFF-OS",
+      "origin": "https://elementary-particles-Man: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@github.com/elementary-particles-Man/TUFF-OS.git",
+      "branch": "feature/p0n0a-m16r2x-live-runtime",
+      "head": "400fa48da735dab24e650ce11e9331256775da0d",
+      "is_dirty": true,
+      "dirty_count": 76
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/TUFF-OS/TUFF-CSE-WinFS",
+      "origin": "https://github.com/elementary-particles-Man/TUFF-CSE-WinFS.git",
+      "branch": "feature/p8c-read-only-driver-state-verification",
+      "head": "708a0c5894d46695e72120ceb068e7e8f1971120",
+      "is_dirty": false,
+      "dirty_count": 0
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/TUFF-OS/TUFF-OS-BAREMETAL",
+      "origin": "https://github.com/elementary-particles-Man/TUFF-OS-BAREMETAL.git",
+      "branch": "feature/p1-kernel-j-generation-authority",
+      "head": "4a97f1d86557556ba4088cc8b53b8d4840b67597",
+      "is_dirty": false,
+      "dirty_count": 0
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/TUFF-OS/TUFF-OS-Release",
+      "origin": "https://elementary-particles-Man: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@github.com/elementary-particles-Man/TUFF-OS-Release.git",
+      "branch": "main",
+      "head": "d6be8274a8434b82190034fe5d4d8fbd567ceb12",
+      "is_dirty": false,
+      "dirty_count": 0
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/TUFF-OS/TUFF-PAL",
+      "origin": "https://github.com/elementary-particles-Man/TUFF-PAL.git",
+      "branch": "main",
+      "head": "b6f95bb2b2a1754dd03d240b87ceceeb67cccc61",
+      "is_dirty": true,
+      "dirty_count": 135
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/\u3010COMPLETE\u3011/TUFF-Xwin",
+      "origin": "git@github.com:elementary-particles-Man/TUFF-Xwin.git",
+      "branch": "main",
+      "head": "79104a043193efd2145995c366ffb2f66b11b414",
+      "is_dirty": false,
+      "dirty_count": 0
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/goal-dynamics-evidence",
+      "origin": "https://github.com/elementary-particles-Man/goal-dynamics-evidence.git",
+      "branch": "master",
+      "head": "998b35b96bfaa2f0d7f469ad56e8ad9330f23243",
+      "is_dirty": false,
+      "dirty_count": 0
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/PDR",
+      "origin": "git@github.com:elementary-particles-Man/PDR.git",
+      "branch": "main",
+      "head": "fe3c05f00bfc7a6c63dbc2088037219567d363f8",
+      "is_dirty": true,
+      "dirty_count": 3
+    },
+    {
+      "path": "/mnt/thpdoc/Develop/cse-plus-Public",
+      "origin": "https://github.com/elementary-particles-Man/cse-plus-Public.git",
+      "branch": "main",
+      "head": "b83bdfcf28d29d9b18a6c2cda41b82bdab8c50d3",
+      "is_dirty": true,
+      "dirty_count": 1
+    },
+    {
+      "path": "/tmp/alesha-read-xv9xj2/playbook",
+      "origin": "https://github.com/alesha-pro/inference-optimization-playbook.git",
+      "branch": "main",
+      "head": "3295e9f50a7d3581b4c0dbce81239e31d0accf16",
+      "is_dirty": false,
+      "dirty_count": 0
+    },
+    {
+      "path": "/tmp/alesha-read-xv9xj2/llm.asm",
+      "origin": "https://github.com/alesha-pro/llm.asm.git",
+      "branch": "main",
+      "head": "48feccbfd57cb669440f31ff64958d95bb8b848e",
+      "is_dirty": false,
+      "dirty_count": 0
+    },
+    {
+      "path": "/tmp/tuff-cse-mail-024-remote-QrWyfC",
+      "origin": "https://github.com/elementary-particles-Man/TUFF-CSE-Mail.git",
+      "branch": "main",
+      "head": "def0553230dbd8d56efd38969fb8a284b269c07d",
+      "is_dirty": true,
+      "dirty_count": 1
+    },
+    {
+      "path": "/tmp/tuff-cse-mail-remote-final-Q7F1z3",
+      "origin": "https://github.com/elementary-particles-Man/TUFF-CSE-Mail.git",
+      "branch": "main",
+      "head": "09dbe7e403cd92cffaf095c217d7e498b2f227ee",
+      "is_dirty": true,
+      "dirty_count": 1
+    },
+    {
+      "path": "/tmp/tuff-cse-mail-remote-B4tv9F",
+      "origin": "https://github.com/elementary-particles-Man/TUFF-CSE-Mail.git",
+      "branch": "main",
+      "head": "b0a321daba7daa7b1b3a54c6d8efdaf2723647d2",
+      "is_dirty": true,
+      "dirty_count": 1
+    }
+  ],
+  "collisions": []
+}
