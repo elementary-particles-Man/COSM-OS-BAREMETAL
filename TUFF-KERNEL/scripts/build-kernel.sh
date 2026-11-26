@@ -6,7 +6,7 @@ KERNEL_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 REPO_ROOT="$(cd "${KERNEL_DIR}/../.." && pwd)"
 TARGET="${TARGET:-x86_64-unknown-none}"
 PROFILE="${BUILD_PROFILE:-debug}"
-OUT_DIR="${KERNEL_OUT_DIR:-${REPO_ROOT}/BOOT-TUFF/out}"
+OUT_DIR="${KERNEL_OUT_DIR:-${REPO_ROOT}/BOOT-COSM/out}"
 
 case "${PROFILE}" in
   debug|release) ;;
@@ -45,11 +45,11 @@ fi
 CARGO_TARGET_ROOT="${CARGO_TARGET_DIR:-${KERNEL_DIR}/target}"
 
 if [ "${PROFILE}" = "release" ]; then
-  cargo build --target "${TARGET}" --bin tuff-baremetal --features elf-entry --release
-  BUILT_ELF="${CARGO_TARGET_ROOT}/${TARGET}/release/tuff-baremetal"
+  cargo build --target "${TARGET}" --bin cosm-baremetal --features elf-entry --release
+  BUILT_ELF="${CARGO_TARGET_ROOT}/${TARGET}/release/cosm-baremetal"
 else
-  cargo build --target "${TARGET}" --bin tuff-baremetal --features elf-entry
-  BUILT_ELF="${CARGO_TARGET_ROOT}/${TARGET}/debug/tuff-baremetal"
+  cargo build --target "${TARGET}" --bin cosm-baremetal --features elf-entry
+  BUILT_ELF="${CARGO_TARGET_ROOT}/${TARGET}/debug/cosm-baremetal"
 fi
 
 if [ ! -f "${BUILT_ELF}" ]; then
@@ -58,12 +58,12 @@ if [ ! -f "${BUILT_ELF}" ]; then
 fi
 
 mkdir -p "${OUT_DIR}"
-cp "${BUILT_ELF}" "${OUT_DIR}/TUFF-BAREMETAL-rust.elf"
+cp "${BUILT_ELF}" "${OUT_DIR}/COSM-BAREMETAL-rust.elf"
 
 if command -v sha256sum >/dev/null 2>&1; then
-  sha256sum "${OUT_DIR}/TUFF-BAREMETAL-rust.elf"
+  sha256sum "${OUT_DIR}/COSM-BAREMETAL-rust.elf"
 elif command -v shasum >/dev/null 2>&1; then
-  shasum -a 256 "${OUT_DIR}/TUFF-BAREMETAL-rust.elf"
+  shasum -a 256 "${OUT_DIR}/COSM-BAREMETAL-rust.elf"
 fi
 
-echo "[OK] Built TUFF BAREMETAL kernel: ${OUT_DIR}/TUFF-BAREMETAL-rust.elf"
+echo "[OK] Built COSM BAREMETAL kernel: ${OUT_DIR}/COSM-BAREMETAL-rust.elf"

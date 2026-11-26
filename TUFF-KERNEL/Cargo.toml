@@ -1,5 +1,5 @@
 [package]
-name = "tuff-kernel"
+name = "cosm-kernel"
 version = "1.1.1"
 edition = "2021"
 
@@ -32,13 +32,13 @@ elf-entry = []
 storage-qemu-device-probe = []
 
 [[bin]]
-name = "tuff-kernel"
+name = "cosm-kernel"
 path = "src/main.rs"
 test = false
 bench = false
 
 [[bin]]
-name = "tuff-baremetal"
+name = "cosm-baremetal"
 path = "src/elf_main.rs"
 test = false
 bench = false

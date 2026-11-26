@@ -112,7 +112,7 @@ static TICKS: AtomicU64 = AtomicU64::new(0);
 static TIMER_SOURCE_INITIALIZED: AtomicBool = AtomicBool::new(false);
 
 pub fn init_canonical_timer(
-) -> Result<tuff_kernel::arch::x86_64::pit_policy::PitConfig, &'static str> {
+) -> Result<cosm_kernel::arch::x86_64::pit_policy::PitConfig, &'static str> {
     if x86_64::instructions::interrupts::are_enabled() {
         return Err("canonical timer must be initialized with interrupts disabled");
     }
@@ -121,7 +121,7 @@ pub fn init_canonical_timer(
     }
 
     TICKS.store(0, Ordering::SeqCst);
-    let config = tuff_kernel::arch::x86_64::pit::program_canonical_100hz();
+    let config = cosm_kernel::arch::x86_64::pit::program_canonical_100hz();
     TIMER_SOURCE_INITIALIZED.store(true, Ordering::Release);
     Ok(config)
 }

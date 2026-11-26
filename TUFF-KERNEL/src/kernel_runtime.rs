@@ -11,12 +11,12 @@ use core::arch::asm;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use core::task::{Context, Poll};
 use core::{future::Future, pin::Pin};
-use tuff_kernel::boot::boot_info::{
+use cosm_kernel::boot::boot_info::{
     BootInfo, BootMemoryDescriptorV1, BOOT_HANDOFF_REQUIRED_FLAGS, BOOT_MEMORY_DESCRIPTOR_V1_SIZE,
     MAX_BOOT_MEMORY_DESCRIPTORS,
 };
-use tuff_kernel::cpu;
-use tuff_kernel::memory::{frame_allocator::FRAME_ALLOCATOR, heap, paging};
+use cosm_kernel::cpu;
+use cosm_kernel::memory::{frame_allocator::FRAME_ALLOCATOR, heap, paging};
 
 extern "C" {
     static __runtime_stack_bottom: u8;
@@ -39,7 +39,7 @@ fn current_rsp() -> u64 {
 }
 
 fn fatal_halt(reason: &str) -> ! {
-    serial_println!("TUFF-KERNEL: FATAL: {}", reason);
+    serial_println!("COSM-KERNEL: FATAL: {}", reason);
     loop {
         unsafe { asm!("cli; hlt", options(nomem, nostack)) }
     }
@@ -53,7 +53,7 @@ async fn timer_sleep_probe() {
     };
     let deadline_tick = sleep.deadline_tick();
     serial_println!(
-        "TUFF-KERNEL: TIMER_SLEEP_ARMED start_tick={} deadline_tick={} delta_ticks=5",
+        "COSM-KERNEL: TIMER_SLEEP_ARMED start_tick={} deadline_tick={} delta_ticks=5",
         start_tick,
         deadline_tick
     );
@@ -63,7 +63,7 @@ async fn timer_sleep_probe() {
         fatal_halt("timer sleep resumed before its deadline");
     }
     serial_println!(
-        "TUFF-KERNEL: TIMER_SLEEP_WOKE observed_tick={} deadline_tick={} delta_ticks=5",
+        "COSM-KERNEL: TIMER_SLEEP_WOKE observed_tick={} deadline_tick={} delta_ticks=5",
         observed_tick,
         deadline_tick
     );
@@ -83,7 +83,7 @@ async fn multisleep_probe(
         Err(e) => fatal_halt(e),
     };
     serial_println!(
-        "TUFF-KERNEL: MULTISLEEP_ARMED id={} deadline_tick={} delta_ticks={} expected_sequence={}",
+        "COSM-KERNEL: MULTISLEEP_ARMED id={} deadline_tick={} delta_ticks={} expected_sequence={}",
         id,
         deadline_tick,
         delta_ticks,
@@ -102,7 +102,7 @@ async fn multisleep_probe(
         fatal_halt("multi-sleep wake count mismatch");
     }
     serial_println!(
-        "TUFF-KERNEL: MULTISLEEP_WOKE id={} observed_tick={} deadline_tick={} sequence={}",
+        "COSM-KERNEL: MULTISLEEP_WOKE id={} observed_tick={} deadline_tick={} sequence={}",
         id,
         observed_tick,
         deadline_tick,
@@ -110,7 +110,7 @@ async fn multisleep_probe(
     );
     if is_late {
         serial_println!(
-            "TUFF-KERNEL: MULTISLEEP_COMPLETE wake_count=4 order=early,same_a,same_b,late"
+            "COSM-KERNEL: MULTISLEEP_COMPLETE wake_count=4 order=early,same_a,same_b,late"
         );
     }
 }
@@ -134,11 +134,11 @@ impl Future for ExecutorFairnessSpinner {
             fatal_halt("executor fairness spinner did not self-wake");
         }
         serial_println!(
-            "TUFF-KERNEL: EXECUTOR_FAIRNESS_SPINNER_EXIT observed_tick={} polls={}",
+            "COSM-KERNEL: EXECUTOR_FAIRNESS_SPINNER_EXIT observed_tick={} polls={}",
             observed_tick,
             polls
         );
-        serial_println!("TUFF-KERNEL: EXECUTOR_FAIRNESS_COMPLETE timer_woke=1 wake_drops=0");
+        serial_println!("COSM-KERNEL: EXECUTOR_FAIRNESS_COMPLETE timer_woke=1 wake_drops=0");
         Poll::Ready(())
     }
 }
@@ -149,7 +149,7 @@ async fn executor_fairness_timer_probe(deadline_tick: u64, wake_drops: Arc<Atomi
         Err(e) => fatal_halt(e),
     };
     serial_println!(
-        "TUFF-KERNEL: EXECUTOR_FAIRNESS_TIMER_ARMED deadline_tick={} delta_ticks=15",
+        "COSM-KERNEL: EXECUTOR_FAIRNESS_TIMER_ARMED deadline_tick={} delta_ticks=15",
         deadline_tick
     );
     sleep.await;
@@ -166,7 +166,7 @@ async fn executor_fairness_timer_probe(deadline_tick: u64, wake_drops: Arc<Atomi
     }
     EXECUTOR_FAIRNESS_TIMER_WOKE.store(true, Ordering::Release);
     serial_println!(
-        "TUFF-KERNEL: EXECUTOR_FAIRNESS_TIMER_WOKE observed_tick={} deadline_tick={} spinner_polls={}",
+        "COSM-KERNEL: EXECUTOR_FAIRNESS_TIMER_WOKE observed_tick={} deadline_tick={} spinner_polls={}",
         observed_tick,
         deadline_tick,
         spinner_polls
@@ -174,7 +174,7 @@ async fn executor_fairness_timer_probe(deadline_tick: u64, wake_drops: Arc<Atomi
 }
 
 pub fn enter(boot_info: &BootInfo) -> ! {
-    serial_println!("TUFF-KERNEL: Entering canonical kernel runtime...");
+    serial_println!("COSM-KERNEL: Entering canonical kernel runtime...");
 
     if let Err(e) = boot_info.validate_abi() {
         fatal_halt(e);
@@ -231,7 +231,7 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         Ok(stats) => stats,
         Err(e) => fatal_halt(e),
     };
-    serial_println!("TUFF-MEM [FRAME-ALLOC]: Initialization successful.");
+    serial_println!("COSM-MEM [FRAME-ALLOC]: Initialization successful.");
     serial_println!(
         "=> Bootstrap capacity frames: {}",
         stats.bootstrap_frames_under_4g
@@ -271,7 +271,7 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         Err(e) => fatal_halt(e),
     };
     serial_println!(
-        "TUFF-MEM [POST-EBS-RECLAIM]: SUCCESS total={} under4g={} above4g={}",
+        "COSM-MEM [POST-EBS-RECLAIM]: SUCCESS total={} under4g={} above4g={}",
         reclaim_stats.reclaimed_frames,
         reclaim_stats.bootstrap_frames_under_4g,
         reclaim_stats.extended_frames_above_4g
@@ -310,7 +310,7 @@ pub fn enter(boot_info: &BootInfo) -> ! {
     };
     let stats_after_heap = FRAME_ALLOCATOR.lock().get_stats();
     serial_println!(
-        "TUFF-MEM [HEAP]: Heap initialized at 0x{:x} (size: {} bytes, {} MiB)",
+        "COSM-MEM [HEAP]: Heap initialized at 0x{:x} (size: {} bytes, {} MiB)",
         heap_info.start_addr,
         heap_info.size,
         heap_info.size / (1024 * 1024)
@@ -326,41 +326,41 @@ pub fn enter(boot_info: &BootInfo) -> ! {
 
     #[cfg(feature = "storage-qemu-device-probe")]
     unsafe {
-        serial_println!("TUFF-STORAGE: PROBE_ISOLATED_DEVICE_IO_BEGIN");
-        let locations = match tuff_kernel::bus::pcie::find_legacy_virtio_blocks() {
+        serial_println!("COSM-STORAGE: PROBE_ISOLATED_DEVICE_IO_BEGIN");
+        let locations = match cosm_kernel::bus::pcie::find_legacy_virtio_blocks() {
             Ok(locs) => locs,
             Err(e) => fatal_halt(e),
         };
         serial_println!(
-            "TUFF-STORAGE: DISCOVERED_DEVICES count=3 dev0=({}:{}) dev1=({}:{}) dev2=({}:{})",
+            "COSM-STORAGE: DISCOVERED_DEVICES count=3 dev0=({}:{}) dev1=({}:{}) dev2=({}:{})",
             locations[0].0, locations[0].1,
             locations[1].0, locations[1].1,
             locations[2].0, locations[2].1
         );
 
-        let mut dev0 = match tuff_kernel::storage::virtio_blk_pci::VirtioBlkPci::probe_at(locations[0].0, locations[0].1) {
+        let mut dev0 = match cosm_kernel::storage::virtio_blk_pci::VirtioBlkPci::probe_at(locations[0].0, locations[0].1) {
             Ok(d) => d,
             Err(e) => fatal_halt(e),
         };
-        let mut dev1 = match tuff_kernel::storage::virtio_blk_pci::VirtioBlkPci::probe_at(locations[1].0, locations[1].1) {
+        let mut dev1 = match cosm_kernel::storage::virtio_blk_pci::VirtioBlkPci::probe_at(locations[1].0, locations[1].1) {
             Ok(d) => d,
             Err(e) => fatal_halt(e),
         };
-        let mut dev2 = match tuff_kernel::storage::virtio_blk_pci::VirtioBlkPci::probe_at(locations[2].0, locations[2].1) {
+        let mut dev2 = match cosm_kernel::storage::virtio_blk_pci::VirtioBlkPci::probe_at(locations[2].0, locations[2].1) {
             Ok(d) => d,
             Err(e) => fatal_halt(e),
         };
 
-        let loc0 = tuff_kernel::storage::replica_3n::Replica3nLocation::with_device_id(dev0.bus, dev0.slot, dev0.device_id);
-        let loc1 = tuff_kernel::storage::replica_3n::Replica3nLocation::with_device_id(dev1.bus, dev1.slot, dev1.device_id);
-        let loc2 = tuff_kernel::storage::replica_3n::Replica3nLocation::with_device_id(dev2.bus, dev2.slot, dev2.device_id);
+        let loc0 = cosm_kernel::storage::replica_3n::Replica3nLocation::with_device_id(dev0.bus, dev0.slot, dev0.device_id);
+        let loc1 = cosm_kernel::storage::replica_3n::Replica3nLocation::with_device_id(dev1.bus, dev1.slot, dev1.device_id);
+        let loc2 = cosm_kernel::storage::replica_3n::Replica3nLocation::with_device_id(dev2.bus, dev2.slot, dev2.device_id);
 
         if loc0.is_aliased_with(&loc1) || loc0.is_aliased_with(&loc2) || loc1.is_aliased_with(&loc2) {
             fatal_halt("devices are aliased");
         }
-        serial_println!("TUFF-STORAGE: DEVICE_IDENTITY_DISTINCT_VERIFIED");
+        serial_println!("COSM-STORAGE: DEVICE_IDENTITY_DISTINCT_VERIFIED");
 
-        use tuff_kernel::storage::physical_rw_queue::BlockIoDevice;
+        use cosm_kernel::storage::physical_rw_queue::BlockIoDevice;
         let single_buf = [0xC2u8; 4096];
         let write_count = match dev0.write_blocks(2048, &single_buf) {
             Ok(c) => c,
@@ -380,34 +380,34 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         if read_count != 4096 || readback_buf != single_buf {
             fatal_halt("single-device readback compare mismatch");
         }
-        serial_println!("TUFF-STORAGE: SINGLE_DEVICE_IO_PASS dev=0 sector=2048 bytes=4096 flush=PASS compare=PASS");
+        serial_println!("COSM-STORAGE: SINGLE_DEVICE_IO_PASS dev=0 sector=2048 bytes=4096 flush=PASS compare=PASS");
 
-        let (phys_sector, sector_count) = match tuff_kernel::storage::block_device::canonical_4096_to_physical_sectors(1000, 512, dev0.sectors) {
+        let (phys_sector, sector_count) = match cosm_kernel::storage::block_device::canonical_4096_to_physical_sectors(1000, 512, dev0.sectors) {
             Ok(res) => res,
             Err(_) => fatal_halt("geometry conversion failed"),
         };
         if phys_sector != 8000 || sector_count != 8 {
             fatal_halt("geometry unexpected result");
         }
-        serial_println!("TUFF-STORAGE: GEOMETRY_CONVERTED canonical_lba=1000 phys_sector=8000 sectors=8");
+        serial_println!("COSM-STORAGE: GEOMETRY_CONVERTED canonical_lba=1000 phys_sector=8000 sectors=8");
 
         let rep_payload = [0x5Au8; 4096];
-        let mut rep_req = tuff_kernel::storage::replica_3n::Replica3nRequest::new();
+        let mut rep_req = cosm_kernel::storage::replica_3n::Replica3nRequest::new();
         match rep_req.verify(
             &rep_payload,
             (loc0, &mut dev0, phys_sector),
             (loc1, &mut dev1, phys_sector),
             (loc2, &mut dev2, phys_sector),
         ) {
-            Ok(()) => serial_println!("TUFF-STORAGE: QEMU_3N_DEVICE_IO_PASS replicas=3/3 write=PASS flush=PASS readback=PASS compare=PASS"),
+            Ok(()) => serial_println!("COSM-STORAGE: QEMU_3N_DEVICE_IO_PASS replicas=3/3 write=PASS flush=PASS readback=PASS compare=PASS"),
             Err(e) => {
-                serial_println!("TUFF-STORAGE: 3N verify failed: {:?}", e);
+                serial_println!("COSM-STORAGE: 3N verify failed: {:?}", e);
                 fatal_halt("3N verify failed");
             }
         }
 
         let mut consistent_buf = [0u8; 4096];
-        match tuff_kernel::storage::replica_3n::Replica3nRequest::read_consistent(
+        match cosm_kernel::storage::replica_3n::Replica3nRequest::read_consistent(
             &mut consistent_buf,
             (loc0, &mut dev0, phys_sector),
             (loc1, &mut dev1, phys_sector),
@@ -415,17 +415,17 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         ) {
             Ok(()) => {
                 if consistent_buf == rep_payload {
-                    serial_println!("TUFF-STORAGE: READ_CONSISTENT_PASS verified_3_of_3=true");
+                    serial_println!("COSM-STORAGE: READ_CONSISTENT_PASS verified_3_of_3=true");
                 } else {
                     fatal_halt("consistent read buffer byte mismatch");
                 }
             }
             Err(e) => {
-                serial_println!("TUFF-STORAGE: read_consistent failed: {:?}", e);
+                serial_println!("COSM-STORAGE: read_consistent failed: {:?}", e);
                 fatal_halt("read_consistent failed");
             }
         }
-        serial_println!("TUFF-STORAGE: PROBE_ISOLATED_DEVICE_IO_SUCCESS");
+        serial_println!("COSM-STORAGE: PROBE_ISOLATED_DEVICE_IO_SUCCESS");
     }
 
     let features = cpu::detect();
@@ -439,7 +439,7 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         fatal_halt("kernel runtime RSP is outside the runtime stack");
     }
 
-    serial_println!("TUFF-KERNEL: Asserting absolute control over CPU (GDT/IDT)...");
+    serial_println!("COSM-KERNEL: Asserting absolute control over CPU (GDT/IDT)...");
     let double_fault_ist = match gdt::init() {
         Ok(info) => info,
         Err(e) => fatal_halt(e),
@@ -448,7 +448,7 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         fatal_halt("double-fault IST top does not match stack top");
     }
     serial_println!(
-        "TUFF-KERNEL: DOUBLE_FAULT_IST_OWNED guard=0x{:x}-0x{:x} stack=0x{:x}-0x{:x} ist_top=0x{:x}",
+        "COSM-KERNEL: DOUBLE_FAULT_IST_OWNED guard=0x{:x}-0x{:x} stack=0x{:x}-0x{:x} ist_top=0x{:x}",
         double_fault_ist.guard_start,
         double_fault_ist.guard_end,
         double_fault_ist.stack_bottom,
@@ -475,7 +475,7 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         fatal_halt("canonical PIT configuration does not match the fixed kernel policy");
     }
     serial_println!(
-        "TUFF-KERNEL: PIT_TIMER_CANONICALIZED source=8254 channel=0 mode=2 target_hz=100 divisor=11932 irq=0 vector=32"
+        "COSM-KERNEL: PIT_TIMER_CANONICALIZED source=8254 channel=0 mode=2 target_hz=100 divisor=11932 irq=0 vector=32"
     );
 
     let mut executor = Executor::new();
@@ -483,13 +483,13 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         fatal_halt(e);
     }
 
-    serial_println!("TUFF-KERNEL: Sovereign Executive Stable. Releasing Interrupt Seals...");
+    serial_println!("COSM-KERNEL: Sovereign Executive Stable. Releasing Interrupt Seals...");
     let runtime_rsp = current_rsp();
     if runtime_rsp < runtime_stack_bottom || runtime_rsp >= runtime_stack_top {
         fatal_halt("kernel runtime RSP left the runtime stack");
     }
     serial_println!(
-        "TUFF-KERNEL: RUNTIME_STACK_PERSISTENT rsp=0x{:x} bottom=0x{:x} top=0x{:x}",
+        "COSM-KERNEL: RUNTIME_STACK_PERSISTENT rsp=0x{:x} bottom=0x{:x} top=0x{:x}",
         runtime_rsp,
         runtime_stack_bottom,
         runtime_stack_top
@@ -503,12 +503,12 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         fatal_halt("canonical PIT did not reach the required tick count");
     }
     serial_println!(
-        "TUFF-KERNEL: PIT_TICKS_CONFIRMED ticks={} minimum=3",
+        "COSM-KERNEL: PIT_TICKS_CONFIRMED ticks={} minimum=3",
         confirmed_ticks
     );
     let base_tick = interrupts::timer_ticks();
     MULTISLEEP_WAKE_SEQUENCE.store(0, Ordering::Release);
-    serial_println!("TUFF-KERNEL: MULTISLEEP_BASE base_tick={}", base_tick);
+    serial_println!("COSM-KERNEL: MULTISLEEP_BASE base_tick={}", base_tick);
     let early = match deadline_from(base_tick, 10) {
         Ok(deadline) => deadline,
         Err(e) => fatal_halt(e),
@@ -545,7 +545,7 @@ pub fn enter(boot_info: &BootInfo) -> ! {
     EXECUTOR_FAIRNESS_TIMER_WOKE.store(false, Ordering::Release);
     EXECUTOR_FAIRNESS_SPINNER_POLLS.store(0, Ordering::Release);
     serial_println!(
-        "TUFF-KERNEL: EXECUTOR_FAIRNESS_BASE base_tick={} deadline_tick={} delta_ticks=15",
+        "COSM-KERNEL: EXECUTOR_FAIRNESS_BASE base_tick={} deadline_tick={} delta_ticks=15",
         fairness_base_tick,
         fairness_deadline
     );
@@ -559,7 +559,7 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         fatal_halt(e);
     }
     serial_println!(
-        "TUFF-KERNEL: EXECUTOR_ENTERED; interrupts enabled; timer source=PIT-CH0-100HZ."
+        "COSM-KERNEL: EXECUTOR_ENTERED; interrupts enabled; timer source=PIT-CH0-100HZ."
     );
 
     executor.run();

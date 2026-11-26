@@ -6,7 +6,7 @@
 extern crate alloc;
 
 #[macro_use]
-extern crate tuff_kernel;
+extern crate cosm_kernel;
 
 mod gdt;
 mod interrupts;
@@ -16,8 +16,8 @@ mod task;
 use core::alloc::Layout;
 use core::arch::asm;
 use core::panic::PanicInfo;
-use tuff_kernel::boot::boot_info::BootInfo;
-use tuff_kernel::serial;
+use cosm_kernel::boot::boot_info::BootInfo;
+use cosm_kernel::serial;
 
 core::arch::global_asm!(
     r#"

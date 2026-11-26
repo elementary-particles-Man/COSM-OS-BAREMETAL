@@ -5,11 +5,11 @@
 extern crate alloc;
 
 #[macro_use]
-extern crate tuff_kernel;
+extern crate cosm_kernel;
 
 use uefi::prelude::*;
 
-use tuff_kernel::boot;
+use cosm_kernel::boot;
 mod gdt;
 mod interrupts;
 mod kernel_runtime;
@@ -22,7 +22,7 @@ mod virtio_blk;
 #[cfg(feature = "legacy-poc")]
 mod zram;
 
-use tuff_kernel::serial;
+use cosm_kernel::serial;
 
 #[entry]
 fn main(image_handle: Handle, system_table: SystemTable<Boot>) -> Status {
