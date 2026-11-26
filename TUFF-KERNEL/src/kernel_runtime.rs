@@ -425,6 +425,38 @@ pub fn enter(boot_info: &BootInfo) -> ! {
                 fatal_halt("read_consistent failed");
             }
         }
+
+        // Sustained I/O verification spanning across ring wraparound (> 256 requests)
+        serial_println!("COSM-STORAGE: SUSTAINED_IO_BEGIN count=300");
+        let mut sustained_buf = [0xA5u8; 4096];
+        for seq in 0..300u64 {
+            let target_lba = 10000 + (seq * 8);
+            sustained_buf[0..8].copy_from_slice(&seq.to_le_bytes());
+            if let Err(_) = dev0.write_blocks(target_lba, &sustained_buf) {
+                fatal_halt("sustained write failed");
+            }
+            if seq % 50 == 49 {
+                if let Err(_) = dev0.flush_device() {
+                    fatal_halt("sustained flush failed");
+                }
+            }
+        }
+        if let Err(_) = dev0.flush_device() {
+            fatal_halt("final sustained flush failed");
+        }
+        let mut verify_sustained = [0u8; 4096];
+        for seq in (0..300u64).step_by(30) {
+            let target_lba = 10000 + (seq * 8);
+            if let Err(_) = dev0.read_blocks(target_lba, &mut verify_sustained) {
+                fatal_halt("sustained readback failed");
+            }
+            let read_seq = u64::from_le_bytes(verify_sustained[0..8].try_into().unwrap());
+            if read_seq != seq || verify_sustained[8..4096] != [0xA5u8; 4088] {
+                fatal_halt("sustained readback byte mismatch");
+            }
+        }
+        serial_println!("COSM-STORAGE: SUSTAINED_IO_PASS count=300 ring_wraparound_verified=true");
+
         serial_println!("COSM-STORAGE: PROBE_ISOLATED_DEVICE_IO_SUCCESS");
     }
 

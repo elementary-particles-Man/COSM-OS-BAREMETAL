@@ -15,6 +15,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "843867be96c8daad0d758b57df9392b6d8d271134fce549de6ce169ff98a92af"
 
 [[package]]
+name = "cosm-kernel"
+version = "1.1.1"
+dependencies = [
+ "crossbeam-queue",
+ "lazy_static",
+ "linked_list_allocator",
+ "log",
+ "lz4_flex",
+ "pic8259",
+ "spin",
+ "uefi",
+ "x86_64",
+]
+
+[[package]]
 name = "crossbeam-queue"
 version = "0.3.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -165,21 +180,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
-]
-
-[[package]]
-name = "tuff-kernel"
-version = "1.1.1"
-dependencies = [
- "crossbeam-queue",
- "lazy_static",
- "linked_list_allocator",
- "log",
- "lz4_flex",
- "pic8259",
- "spin",
- "uefi",
- "x86_64",
 ]
 
 [[package]]
