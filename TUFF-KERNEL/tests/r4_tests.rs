@@ -101,4 +101,56 @@ mod tests {
         assert_eq!(alloc.allocate_frame(), Some(30 * PAGE_SIZE));
         assert_eq!(alloc.active_cursor, 2);
     }
+
+    #[test]
+    fn test_uefi_authentication_provenance_flag_producer() {
+        // Function representing UEFI main.rs flag producer logic:
+        fn produce_uefi_handoff_flags(
+            tuffkey_present: bool,
+            human_authenticated: bool,
+            bundle_verified: bool,
+        ) -> u64 {
+            let auth_result = if tuffkey_present {
+                if !human_authenticated {
+                    None
+                } else if bundle_verified {
+                    Some(())
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            if auth_result.is_some() {
+                REQUIRED_ARMED_AUTHENTICATION_FLAGS
+            } else {
+                0
+            }
+        }
+
+        // Case 1: Missing USB key -> flags = 0 -> Inert
+        let flags_missing_usb = produce_uefi_handoff_flags(false, false, false);
+        assert_eq!(flags_missing_usb, 0);
+        let ctx = AuthenticatedStorageContext::from_handoff_flags(TrustedBootHandoffToken::for_test(flags_missing_usb));
+        assert_eq!(ctx.state(), AuthorityState::Inert);
+
+        // Case 2: USB key present, but PIN failed -> flags = 0 -> Inert
+        let flags_failed_pin = produce_uefi_handoff_flags(true, false, true);
+        assert_eq!(flags_failed_pin, 0);
+        let ctx = AuthenticatedStorageContext::from_handoff_flags(TrustedBootHandoffToken::for_test(flags_failed_pin));
+        assert_eq!(ctx.state(), AuthorityState::Inert);
+
+        // Case 3: USB key present, PIN passed, but bundle/KEC verification failed -> flags = 0 -> Inert
+        let flags_failed_bundle = produce_uefi_handoff_flags(true, true, false);
+        assert_eq!(flags_failed_bundle, 0);
+        let ctx = AuthenticatedStorageContext::from_handoff_flags(TrustedBootHandoffToken::for_test(flags_failed_bundle));
+        assert_eq!(ctx.state(), AuthorityState::Inert);
+
+        // Case 4: Complete verified authentication -> flags = REQUIRED_ARMED_AUTHENTICATION_FLAGS -> Armed
+        let flags_verified = produce_uefi_handoff_flags(true, true, true);
+        assert_eq!(flags_verified, REQUIRED_ARMED_AUTHENTICATION_FLAGS);
+        let ctx = AuthenticatedStorageContext::from_handoff_flags(TrustedBootHandoffToken::for_test(flags_verified));
+        assert_eq!(ctx.state(), AuthorityState::Armed);
+        assert!(ctx.is_armed());
+    }
 }

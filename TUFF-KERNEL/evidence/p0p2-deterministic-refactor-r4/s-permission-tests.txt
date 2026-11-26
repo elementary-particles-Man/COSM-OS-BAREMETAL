@@ -2,8 +2,8 @@
 running 8 tests
 test test_authority_mutation ... ok
 test test_cross_secid_authorization ... ok
-test test_denied_no_mutation ... ok
 test test_effective_permission ... ok
+test test_denied_no_mutation ... ok
 test test_same_secid_authorization ... ok
 test test_sec_bitmap_set_get ... ok
 test test_sec_bitmap_size ... ok
