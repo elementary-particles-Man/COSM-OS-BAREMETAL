@@ -1,0 +1,17 @@
+
+running 12 tests
+test storage::n_state::tests::auto_commit_transition_rejects_nonempty_pending_without_mutation ... ok
+test storage::n_state::tests::transition_no_pending_does_not_change_state ... ok
+test storage::n_state::tests::auto_commit_transition_replaces_committed_and_returns_old ... ok
+test storage::n_state::tests::transitions_validate_before_attempting_to_repair_corrupt_state ... ok
+test storage::n_state::tests::validate_rejects_pending_above_global_max ... ok
+test storage::n_state::tests::validate_rejects_pending_above_policy_max ... ok
+test tests::test_j_allow_append_only_order ... ok
+test tests::test_j_downstream_failure ... ok
+test tests::test_j_guarded ... ok
+test tests::test_j_pipeline_denials ... ok
+test tests::test_j_pure_decision ... ok
+test tests::test_j_store_failure ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

@@ -1,0 +1,1 @@
+419b8cf6fd2995365c1baa0fb14a76f42dfb0f2363ca74e36172fbef675cfaf3  /tmp/BOOT-COSM/out/COSM-BAREMETAL-rust.elf

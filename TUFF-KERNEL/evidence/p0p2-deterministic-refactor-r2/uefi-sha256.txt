@@ -1,0 +1,1 @@
+625f22f892cdd3529a27c5977779552e106de058b3ce3654da0cbc991c3d6b54  /mnt/thpdoc/Develop/TUFF-OS/UEFI/target/x86_64-unknown-uefi/release/COSMboot.efi
