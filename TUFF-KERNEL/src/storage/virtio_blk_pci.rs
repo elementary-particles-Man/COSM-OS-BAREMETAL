@@ -269,10 +269,16 @@ impl VirtioBlkPci {
 
 impl BlockIoDevice for VirtioBlkPci {
     fn write_blocks(&mut self, lba: u64, buf: &[u8]) -> Result<usize, PhysicalIoError> {
+        if self.quarantined {
+            return Err(PhysicalIoError::WriteFailed);
+        }
         validate_range(512, self.sectors, lba, buf.len())
             .map_err(|_| PhysicalIoError::WriteFailed)?;
         if buf.is_empty() || buf.len() % 512 != 0 {
             return Err(PhysicalIoError::InvalidRequest);
+        }
+        if self.dma_bounce_ptr.is_null() {
+            return Err(PhysicalIoError::WriteFailed);
         }
         let total_len = buf.len();
         let mut offset = 0;
@@ -282,18 +288,13 @@ impl BlockIoDevice for VirtioBlkPci {
             let chunk_len = core::cmp::min(total_len - offset, 4096);
             let len_u32 = u32::try_from(chunk_len).map_err(|_| PhysicalIoError::InvalidRequest)?;
             unsafe {
-                if !self.dma_bounce_ptr.is_null() {
-                    core::ptr::copy_nonoverlapping(
-                        buf.as_ptr().add(offset),
-                        self.dma_bounce_ptr,
-                        chunk_len,
-                    );
-                    self.request(VIRTIO_BLK_T_OUT, current_lba, Some((self.dma_bounce_ptr, len_u32)))
-                        .map_err(|_| PhysicalIoError::WriteFailed)?;
-                } else {
-                    self.request(VIRTIO_BLK_T_OUT, current_lba, Some((buf.as_ptr().add(offset) as *mut u8, len_u32)))
-                        .map_err(|_| PhysicalIoError::WriteFailed)?;
-                }
+                core::ptr::copy_nonoverlapping(
+                    buf.as_ptr().add(offset),
+                    self.dma_bounce_ptr,
+                    chunk_len,
+                );
+                self.request(VIRTIO_BLK_T_OUT, current_lba, Some((self.dma_bounce_ptr, len_u32)))
+                    .map_err(|_| PhysicalIoError::WriteFailed)?;
             }
             offset += chunk_len;
             current_lba += (chunk_len / 512) as u64;
@@ -303,6 +304,9 @@ impl BlockIoDevice for VirtioBlkPci {
     }
 
     fn flush_device(&mut self) -> Result<(), PhysicalIoError> {
+        if self.quarantined {
+            return Err(PhysicalIoError::FlushFailed);
+        }
         unsafe {
             self.request(VIRTIO_BLK_T_FLUSH, 0, None)
                 .map_err(|_| PhysicalIoError::FlushFailed)
@@ -310,10 +314,16 @@ impl BlockIoDevice for VirtioBlkPci {
     }
 
     fn read_blocks(&mut self, lba: u64, buf: &mut [u8]) -> Result<usize, PhysicalIoError> {
+        if self.quarantined {
+            return Err(PhysicalIoError::ReadbackFailed);
+        }
         validate_range(512, self.sectors, lba, buf.len())
             .map_err(|_| PhysicalIoError::ReadbackFailed)?;
         if buf.is_empty() || buf.len() % 512 != 0 {
             return Err(PhysicalIoError::InvalidRequest);
+        }
+        if self.dma_bounce_ptr.is_null() {
+            return Err(PhysicalIoError::ReadbackFailed);
         }
         let total_len = buf.len();
         let mut offset = 0;
@@ -323,18 +333,13 @@ impl BlockIoDevice for VirtioBlkPci {
             let chunk_len = core::cmp::min(total_len - offset, 4096);
             let len_u32 = u32::try_from(chunk_len).map_err(|_| PhysicalIoError::InvalidRequest)?;
             unsafe {
-                if !self.dma_bounce_ptr.is_null() {
-                    self.request(VIRTIO_BLK_T_IN, current_lba, Some((self.dma_bounce_ptr, len_u32)))
-                        .map_err(|_| PhysicalIoError::ReadbackFailed)?;
-                    core::ptr::copy_nonoverlapping(
-                        self.dma_bounce_ptr,
-                        buf.as_mut_ptr().add(offset),
-                        chunk_len,
-                    );
-                } else {
-                    self.request(VIRTIO_BLK_T_IN, current_lba, Some((buf.as_mut_ptr().add(offset), len_u32)))
-                        .map_err(|_| PhysicalIoError::ReadbackFailed)?;
-                }
+                self.request(VIRTIO_BLK_T_IN, current_lba, Some((self.dma_bounce_ptr, len_u32)))
+                    .map_err(|_| PhysicalIoError::ReadbackFailed)?;
+                core::ptr::copy_nonoverlapping(
+                    self.dma_bounce_ptr,
+                    buf.as_mut_ptr().add(offset),
+                    chunk_len,
+                );
             }
             offset += chunk_len;
             current_lba += (chunk_len / 512) as u64;

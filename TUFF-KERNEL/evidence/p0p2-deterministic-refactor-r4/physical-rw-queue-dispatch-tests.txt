@@ -1,0 +1,15 @@
+
+running 10 tests
+test tests::c2_case_01_successful_write_flush_readback_sequence ... ok
+test tests::c2_case_02_write_failure_aborts_without_flush_or_readback ... ok
+test tests::c2_case_04_flush_failure_prevents_durable_success ... ok
+test tests::c2_case_03_partial_write_aborts_without_completion ... ok
+test tests::c2_case_05_readback_failure_prevents_completion ... ok
+test tests::c2_case_06_readback_byte_mismatch_prevents_completion ... ok
+test tests::c2_case_07_unavailable_backend_fails_closed_without_completed ... ok
+test tests::c2_case_08_invalid_empty_request_rejected_without_io ... ok
+test tests::c2_case_09_repeated_processing_of_completed_request_returns_none ... ok
+test tests::c2_case_10_multiple_requests_independent_failure_and_success ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

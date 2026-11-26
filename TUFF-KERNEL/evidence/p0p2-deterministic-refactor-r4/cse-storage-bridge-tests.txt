@@ -1,0 +1,14 @@
+
+running 9 tests
+test cse_case_01_unavailable_cse_rejects_before_queue ... ok
+test cse_case_04_binding_encoding_format ... ok
+test cse_case_02_encode_and_enqueue_success ... ok
+test cse_case_05_defect_d1_unauthenticated_enqueue_rejects_with_zero_provider_calls ... ok
+test cse_case_03_read_mismatch_skips_decode_and_keeps_output ... ok
+test cse_case_07_defect_d1_partial_auth_flags_rejects_without_provider_calls ... ok
+test cse_case_08_full_auth_flags_succeeds_both_write_and_decode ... ok
+test cse_case_09_defect_d5_from_cse_bytes_evaluates_authentication_context ... ok
+test cse_case_06_defect_d1_unauthenticated_read_decode_rejects_with_zero_device_calls ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
