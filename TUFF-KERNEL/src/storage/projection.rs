@@ -20,6 +20,7 @@ pub enum ProjectionState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProjectionError {
     Detached,
+    Inaccessible,
     AlreadyDetached,
     MissingUnderlay,
 }
@@ -33,9 +34,9 @@ struct InodeEntry {
 /// Runtime projection identity, deliberately separate from View and Binding truth.
 #[derive(Debug, Clone)]
 pub struct Projection {
-    pub view_id: ViewId,
-    pub projection_id: ProjectionId,
-    pub state: ProjectionState,
+    view_id: ViewId,
+    projection_id: ProjectionId,
+    state: ProjectionState,
     next_inode: u64,
     inodes: Vec<InodeEntry>,
 }
@@ -51,9 +52,15 @@ impl Projection {
         }
     }
 
+    pub const fn view_id(&self) -> ViewId { self.view_id }
+    pub const fn projection_id(&self) -> ProjectionId { self.projection_id }
+    pub const fn state(&self) -> ProjectionState { self.state }
+
     pub fn inode_for(&mut self, data_id: DataId) -> Result<InodeProjectionId, ProjectionError> {
-        if self.state == ProjectionState::Detached {
-            return Err(ProjectionError::Detached);
+        match self.state {
+            ProjectionState::Detached => return Err(ProjectionError::Detached),
+            ProjectionState::Inaccessible => return Err(ProjectionError::Inaccessible),
+            ProjectionState::Active => {}
         }
         if let Some(entry) = self.inodes.iter().find(|entry| entry.data_id == data_id) {
             return Ok(entry.inode);
@@ -70,6 +77,17 @@ impl Projection {
         }
         self.state = ProjectionState::Inaccessible;
         Ok(())
+    }
+
+    pub fn regrant(&mut self) -> Result<(), ProjectionError> {
+        match self.state {
+            ProjectionState::Inaccessible => {
+                self.state = ProjectionState::Active;
+                Ok(())
+            }
+            ProjectionState::Active => Ok(()),
+            ProjectionState::Detached => Err(ProjectionError::Detached),
+        }
     }
 
     pub fn resolve_underlay(&self) -> Result<(), ProjectionError> {
@@ -106,7 +124,10 @@ mod tests {
     fn authority_loss_is_inaccessible_without_underlay_fallback() {
         let mut projection = Projection::attach(ViewId(2), ProjectionId(8));
         projection.authority_lost().unwrap();
+        assert_eq!(projection.inode_for(DataId(43)), Err(ProjectionError::Inaccessible));
         assert_eq!(projection.resolve_underlay(), Err(ProjectionError::MissingUnderlay));
+        projection.regrant().unwrap();
+        assert_eq!(projection.inode_for(DataId(43)), Ok(InodeProjectionId(1)));
         assert_eq!(projection.detach(), Ok(()));
         assert_eq!(projection.authority_lost(), Err(ProjectionError::AlreadyDetached));
     }

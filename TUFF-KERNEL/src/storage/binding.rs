@@ -34,6 +34,13 @@ pub struct BindingRecord {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AuthoritativeObject {
+    pub data_id: DataId,
+    pub secid: u8,
+    pub kind: BindingObjectKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BindingError {
     EmptyName,
     DuplicateKey,
@@ -43,6 +50,12 @@ pub enum BindingError {
     DirectoryHardlink,
     MountEntryHardlink,
     Missing,
+    MissingParent,
+    ParentNotDirectory,
+    UnknownObject,
+    ConflictingObjectState,
+    LinkRequiresFile,
+    CrossViewOrDomain,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,11 +71,20 @@ pub enum ReclassificationError {
 #[derive(Debug, Default, Clone)]
 pub struct BindingTable {
     records: Vec<BindingRecord>,
+    objects: Vec<AuthoritativeObject>,
 }
 
 impl BindingTable {
     pub const fn new() -> Self {
-        Self { records: Vec::new() }
+        Self { records: Vec::new(), objects: Vec::new() }
+    }
+
+    pub fn register_object(&mut self, object: AuthoritativeObject) -> Result<(), BindingError> {
+        if let Some(existing) = self.objects.iter().find(|candidate| candidate.data_id == object.data_id) {
+            return if *existing == object { Ok(()) } else { Err(BindingError::ConflictingObjectState) };
+        }
+        self.objects.push(object);
+        Ok(())
     }
 
     pub fn bind(
@@ -70,9 +92,15 @@ impl BindingTable {
         domain: BindingDomain,
         key: BindingKey,
         target_data_id: DataId,
-        target_secid: u8,
-        target_kind: BindingObjectKind,
     ) -> Result<(), BindingError> {
+        let object = self
+            .objects
+            .iter()
+            .find(|object| object.data_id == target_data_id)
+            .copied()
+            .ok_or(BindingError::UnknownObject)?;
+        let target_secid = object.secid;
+        let target_kind = object.kind;
         if key.local_name.is_empty() {
             return Err(BindingError::EmptyName);
         }
@@ -81,6 +109,16 @@ impl BindingTable {
         }
         if self.records.iter().any(|record| record.key == key) {
             return Err(BindingError::DuplicateKey);
+        }
+        if key.parent_directory_data_id != DataId(0) {
+            let parent = self
+                .records
+                .iter()
+                .find(|record| record.target_data_id == key.parent_directory_data_id)
+                .ok_or(BindingError::MissingParent)?;
+            if parent.target_kind != BindingObjectKind::Directory {
+                return Err(BindingError::ParentNotDirectory);
+            }
         }
         let mut same_target = self
             .records
@@ -124,6 +162,39 @@ impl BindingTable {
 
     pub fn records(&self) -> &[BindingRecord] {
         &self.records
+    }
+
+    pub fn visible_records<F>(&self, view_id: u64, mut authorized: F) -> Vec<BindingRecord>
+    where
+        F: FnMut(&BindingRecord) -> bool,
+    {
+        self.records
+            .iter()
+            .filter(|record| record.key.view_id == view_id && authorized(record))
+            .cloned()
+            .collect()
+    }
+
+    pub fn link(
+        &mut self,
+        domain: BindingDomain,
+        key: BindingKey,
+        target_data_id: DataId,
+    ) -> Result<(), BindingError> {
+        let existing = self
+            .records
+            .iter()
+            .find(|record| record.target_data_id == target_data_id)
+            .ok_or(BindingError::UnknownObject)?;
+        if existing.target_kind != BindingObjectKind::File {
+            return Err(BindingError::LinkRequiresFile);
+        }
+        if existing.key.view_id != key.view_id
+            || existing.key.binding_domain_id != key.binding_domain_id
+        {
+            return Err(BindingError::CrossViewOrDomain);
+        }
+        self.bind(domain, key, target_data_id)
     }
 
     pub fn visible_count(&self, view_id: u64, target: DataId) -> usize {
@@ -170,7 +241,7 @@ impl BindingTable {
             let mut new_key = old.key.clone();
             new_key.binding_domain_id = destination.id;
             if self.records.iter().enumerate().any(|(other, record)| {
-                other != *index && record.key == new_key && record.target_data_id != target
+                other != *index && record.key == new_key
             }) {
                 return Err(ReclassificationError::DestinationCollision);
             }
@@ -243,7 +314,7 @@ mod tests {
         BindingKey {
             view_id: 1,
             binding_domain_id: 7,
-            parent_directory_data_id: DataId(10),
+            parent_directory_data_id: DataId(0),
             local_name: String::from(name),
         }
     }
@@ -252,8 +323,9 @@ mod tests {
     fn authoritative_binding_resolves_and_fic_rebuilds() {
         let mut table = BindingTable::new();
         let domain = BindingDomain { id: 7, secid: 3 };
+        table.register_object(AuthoritativeObject { data_id: DataId(20), secid: 3, kind: BindingObjectKind::File }).unwrap();
         table
-            .bind(domain, key("alpha"), DataId(20), 3, BindingObjectKind::File)
+            .bind(domain, key("alpha"), DataId(20))
             .unwrap();
         assert_eq!(table.resolve(&key("alpha")), Ok(DataId(20)));
         assert_eq!(table.visible_count(1, DataId(20)), 1);
@@ -261,7 +333,7 @@ mod tests {
         let fic_key = FicKey {
             view_id: 1,
             binding_domain_id: 7,
-            parent_directory_data_id: DataId(10),
+            parent_directory_data_id: DataId(0),
         };
         assert_eq!(fic.lookup(&fic_key, "alpha"), Some(DataId(20)));
     }
@@ -270,17 +342,19 @@ mod tests {
     fn security_homogeneity_and_directory_hardlinks_are_rejected() {
         let mut table = BindingTable::new();
         let domain = BindingDomain { id: 7, secid: 3 };
+        table.register_object(AuthoritativeObject { data_id: DataId(20), secid: 3, kind: BindingObjectKind::File }).unwrap();
         assert_eq!(
-            table.bind(domain, key("bad"), DataId(20), 4, BindingObjectKind::File),
+            table.bind(BindingDomain { id: 7, secid: 4 }, key("bad"), DataId(20)),
             Err(BindingError::DomainSecurityMismatch)
         );
+        table.register_object(AuthoritativeObject { data_id: DataId(21), secid: 3, kind: BindingObjectKind::Directory }).unwrap();
         table
-            .bind(domain, key("dir"), DataId(21), 3, BindingObjectKind::Directory)
+            .bind(domain, key("dir"), DataId(21))
             .unwrap();
         let mut second = key("dir2");
-        second.parent_directory_data_id = DataId(11);
+        second.parent_directory_data_id = DataId(0);
         assert_eq!(
-            table.bind(domain, second, DataId(21), 3, BindingObjectKind::Directory),
+            table.bind(domain, second, DataId(21)),
             Err(BindingError::DirectoryHardlink)
         );
     }
@@ -290,13 +364,14 @@ mod tests {
         let mut table = BindingTable::new();
         let source = BindingDomain { id: 7, secid: 3 };
         let destination = BindingDomain { id: 8, secid: 4 };
+        table.register_object(AuthoritativeObject { data_id: DataId(30), secid: 3, kind: BindingObjectKind::File }).unwrap();
         table
-            .bind(source, key("one"), DataId(30), 3, BindingObjectKind::File)
+            .bind(source, key("one"), DataId(30))
             .unwrap();
         let mut second = key("two");
-        second.parent_directory_data_id = DataId(11);
+        second.parent_directory_data_id = DataId(0);
         table
-            .bind(source, second, DataId(30), 3, BindingObjectKind::File)
+            .bind(source, second, DataId(30))
             .unwrap();
         assert_eq!(
             table.reclassify(DataId(30), 3, destination, true, true),
@@ -307,5 +382,20 @@ mod tests {
                 && record.target_secid == 4
                 && record.key.binding_domain_id == 8
         }));
+    }
+
+    #[test]
+    fn visibility_filters_before_enumeration_and_links_stay_in_view_domain() {
+        let mut table = BindingTable::new();
+        let domain = BindingDomain { id: 7, secid: 3 };
+        table.register_object(AuthoritativeObject { data_id: DataId(40), secid: 3, kind: BindingObjectKind::File }).unwrap();
+        table.bind(domain, key("visible"), DataId(40)).unwrap();
+        let mut hidden = key("hidden");
+        hidden.local_name = String::from("hidden");
+        assert_eq!(table.visible_records(1, |_| false).len(), 0);
+        assert_eq!(table.visible_records(1, |_| true).len(), 1);
+        let mut linked = key("linked");
+        linked.view_id = 2;
+        assert_eq!(table.link(domain, linked, DataId(40)), Err(BindingError::CrossViewOrDomain));
     }
 }
