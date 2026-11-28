@@ -27,6 +27,7 @@ pub mod physical_rw_queue;
 pub mod projection;
 pub mod publication;
 pub mod publication_lock;
+pub mod reclassification;
 pub mod raw_recovery;
 pub mod replica_3n;
 pub mod sjn_pipeline;

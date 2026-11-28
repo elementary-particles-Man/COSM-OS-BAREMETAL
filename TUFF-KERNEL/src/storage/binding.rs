@@ -45,6 +45,15 @@ pub enum BindingError {
     Missing,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReclassificationError {
+    SourceDenied,
+    DestinationDenied,
+    MissingTarget,
+    MixedSourceSecurity,
+    DestinationCollision,
+}
+
 /// Namespace truth. It is intentionally independent of FIC and runtime projections.
 #[derive(Debug, Default, Clone)]
 pub struct BindingTable {
@@ -122,6 +131,55 @@ impl BindingTable {
             .iter()
             .filter(|record| record.key.view_id == view_id && record.target_data_id == target)
             .count()
+    }
+
+    /// Atomically migrates every explicit binding of one object. The preflight
+    /// phase guarantees that a collision or authority failure leaves the table
+    /// unchanged; physical revoke barriers remain outside this logical layer.
+    pub fn reclassify(
+        &mut self,
+        target: DataId,
+        source_secid: u8,
+        destination: BindingDomain,
+        source_allowed: bool,
+        destination_allowed: bool,
+    ) -> Result<usize, ReclassificationError> {
+        if !source_allowed {
+            return Err(ReclassificationError::SourceDenied);
+        }
+        if !destination_allowed {
+            return Err(ReclassificationError::DestinationDenied);
+        }
+        let indices: Vec<usize> = self
+            .records
+            .iter()
+            .enumerate()
+            .filter_map(|(index, record)| (record.target_data_id == target).then_some(index))
+            .collect();
+        if indices.is_empty() {
+            return Err(ReclassificationError::MissingTarget);
+        }
+        if indices
+            .iter()
+            .any(|index| self.records[*index].target_secid != source_secid)
+        {
+            return Err(ReclassificationError::MixedSourceSecurity);
+        }
+        for index in &indices {
+            let old = &self.records[*index];
+            let mut new_key = old.key.clone();
+            new_key.binding_domain_id = destination.id;
+            if self.records.iter().enumerate().any(|(other, record)| {
+                other != *index && record.key == new_key && record.target_data_id != target
+            }) {
+                return Err(ReclassificationError::DestinationCollision);
+            }
+        }
+        for index in &indices {
+            self.records[*index].key.binding_domain_id = destination.id;
+            self.records[*index].target_secid = destination.secid;
+        }
+        Ok(indices.len())
     }
 }
 
@@ -225,5 +283,29 @@ mod tests {
             table.bind(domain, second, DataId(21), 3, BindingObjectKind::Directory),
             Err(BindingError::DirectoryHardlink)
         );
+    }
+
+    #[test]
+    fn reclassification_moves_all_bindings_or_none() {
+        let mut table = BindingTable::new();
+        let source = BindingDomain { id: 7, secid: 3 };
+        let destination = BindingDomain { id: 8, secid: 4 };
+        table
+            .bind(source, key("one"), DataId(30), 3, BindingObjectKind::File)
+            .unwrap();
+        let mut second = key("two");
+        second.parent_directory_data_id = DataId(11);
+        table
+            .bind(source, second, DataId(30), 3, BindingObjectKind::File)
+            .unwrap();
+        assert_eq!(
+            table.reclassify(DataId(30), 3, destination, true, true),
+            Ok(2)
+        );
+        assert!(table.records().iter().all(|record| {
+            record.target_data_id == DataId(30)
+                && record.target_secid == 4
+                && record.key.binding_domain_id == 8
+        }));
     }
 }
