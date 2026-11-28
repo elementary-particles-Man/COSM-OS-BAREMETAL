@@ -1,4 +1,5 @@
 pub mod capability;
+pub mod compute;
 pub mod contract;
 pub mod dma;
 pub mod legacy_poc;
