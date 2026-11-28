@@ -1,4 +1,5 @@
 pub mod block_device;
+pub mod binding;
 pub mod commit_evidence;
 pub mod cse_storage_bridge;
 pub mod data_id_allocator;
