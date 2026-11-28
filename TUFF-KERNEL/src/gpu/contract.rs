@@ -6,6 +6,9 @@ pub enum GpgpuAbiVersion {
 }
 
 pub const GPGPU_ABI_VERSION: u32 = GpgpuAbiVersion::V1 as u32;
+/// Canonical shared implementation for hosted Vulkan and product adapters.
+pub const COSM_GPGPU_CANONICAL_REPOSITORY: &str = "https://github.com/elementary-particles-Man/COSM-GPGPU";
+pub const COSM_GPGPU_CONTRACT_VERSION: u32 = 1;
 pub const GPGPU_FALLBACK_REASON_NONE: u32 = 0;
 pub const GPGPU_STATUS_OK: u32 = 0;
 pub const GPGPU_STATUS_REJECTED: u32 = 1;
