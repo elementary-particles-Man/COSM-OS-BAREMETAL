@@ -24,6 +24,7 @@ pub mod open_handle;
 #[cfg(feature = "p3p5_fault_probe")]
 pub mod p3p5_fault_probe;
 pub mod physical_rw_queue;
+pub mod projection;
 pub mod publication;
 pub mod publication_lock;
 pub mod raw_recovery;

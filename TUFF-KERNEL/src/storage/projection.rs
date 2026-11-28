@@ -1,0 +1,113 @@
+use super::genesis_identity::DataId;
+use alloc::vec::Vec;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ViewId(pub u64);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProjectionId(pub u64);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InodeProjectionId(pub u64);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProjectionState {
+    Active,
+    Inaccessible,
+    Detached,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProjectionError {
+    Detached,
+    AlreadyDetached,
+    MissingUnderlay,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct InodeEntry {
+    data_id: DataId,
+    inode: InodeProjectionId,
+}
+
+/// Runtime projection identity, deliberately separate from View and Binding truth.
+#[derive(Debug, Clone)]
+pub struct Projection {
+    pub view_id: ViewId,
+    pub projection_id: ProjectionId,
+    pub state: ProjectionState,
+    next_inode: u64,
+    inodes: Vec<InodeEntry>,
+}
+
+impl Projection {
+    pub const fn attach(view_id: ViewId, projection_id: ProjectionId) -> Self {
+        Self {
+            view_id,
+            projection_id,
+            state: ProjectionState::Active,
+            next_inode: 1,
+            inodes: Vec::new(),
+        }
+    }
+
+    pub fn inode_for(&mut self, data_id: DataId) -> Result<InodeProjectionId, ProjectionError> {
+        if self.state == ProjectionState::Detached {
+            return Err(ProjectionError::Detached);
+        }
+        if let Some(entry) = self.inodes.iter().find(|entry| entry.data_id == data_id) {
+            return Ok(entry.inode);
+        }
+        let inode = InodeProjectionId(self.next_inode);
+        self.next_inode = self.next_inode.checked_add(1).ok_or(ProjectionError::Detached)?;
+        self.inodes.push(InodeEntry { data_id, inode });
+        Ok(inode)
+    }
+
+    pub fn authority_lost(&mut self) -> Result<(), ProjectionError> {
+        if self.state == ProjectionState::Detached {
+            return Err(ProjectionError::AlreadyDetached);
+        }
+        self.state = ProjectionState::Inaccessible;
+        Ok(())
+    }
+
+    pub fn resolve_underlay(&self) -> Result<(), ProjectionError> {
+        match self.state {
+            ProjectionState::Active => Ok(()),
+            ProjectionState::Inaccessible => Err(ProjectionError::MissingUnderlay),
+            ProjectionState::Detached => Err(ProjectionError::Detached),
+        }
+    }
+
+    pub fn detach(&mut self) -> Result<(), ProjectionError> {
+        if self.state == ProjectionState::Detached {
+            return Err(ProjectionError::AlreadyDetached);
+        }
+        self.state = ProjectionState::Detached;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inode_identity_is_stable_only_inside_projection_lifetime() {
+        let mut projection = Projection::attach(ViewId(1), ProjectionId(7));
+        assert_eq!(projection.inode_for(DataId(42)), Ok(InodeProjectionId(1)));
+        assert_eq!(projection.inode_for(DataId(42)), Ok(InodeProjectionId(1)));
+        projection.detach().unwrap();
+        assert_eq!(projection.inode_for(DataId(42)), Err(ProjectionError::Detached));
+    }
+
+    #[test]
+    fn authority_loss_is_inaccessible_without_underlay_fallback() {
+        let mut projection = Projection::attach(ViewId(2), ProjectionId(8));
+        projection.authority_lost().unwrap();
+        assert_eq!(projection.resolve_underlay(), Err(ProjectionError::MissingUnderlay));
+        assert_eq!(projection.detach(), Ok(()));
+        assert_eq!(projection.authority_lost(), Err(ProjectionError::AlreadyDetached));
+    }
+}
