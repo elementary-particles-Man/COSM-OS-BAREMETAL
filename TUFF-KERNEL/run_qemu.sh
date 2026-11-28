@@ -25,6 +25,8 @@ elif [[ "$STORAGE_PROBE" == "4096-verify" ]]; then
     BUILD_FEATURES+=(--features storage-qemu-3n-4096-verify-probe)
 elif [[ "$STORAGE_PROBE" == "queue-4096" ]]; then
     BUILD_FEATURES+=(--features storage-qemu-3n-queue-probe)
+elif [[ "$STORAGE_PROBE" == "virtio-wrap" ]]; then
+    BUILD_FEATURES+=(--features storage-qemu-virtio-wrap-probe)
 elif [[ "$STORAGE_PROBE" == "ssdg" ]]; then
     BUILD_FEATURES+=(--features storage-qemu-ssdg-probe)
 elif [[ "$STORAGE_PROBE" == "r07-frontier-witness" ]]; then
@@ -199,6 +201,14 @@ elif [[ "$STORAGE_PROBE" == "queue-4096" ]]; then
             continue
         fi
         QEMU_STORAGE+=(-drive "id=storagequeue${index},if=none,format=raw,file=$image" -device "virtio-blk-pci,drive=storagequeue${index},disable-legacy=off")
+    done
+elif [[ "$STORAGE_PROBE" == "virtio-wrap" ]]; then
+    for index in 0 1 2; do
+        image="$MEDIA_DIR/storage-virtio-wrap-${index}.raw"
+        if [[ ! -f "$image" ]]; then
+            truncate -s 512M "$image"
+        fi
+        QEMU_STORAGE+=(-drive "id=storagewrap${index},if=none,format=raw,file=$image" -device "virtio-blk-pci,drive=storagewrap${index},disable-legacy=off")
     done
 elif [[ "$STORAGE_PROBE" == "4096" || "$STORAGE_PROBE" == "4096-verify" ]]; then
     for index in 0 1 2; do

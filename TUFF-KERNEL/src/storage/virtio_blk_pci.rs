@@ -228,7 +228,19 @@ impl VirtioBlkPci {
         let used = self.queue_ptr.add(layout.used_offset as usize) as *mut u16;
         let avail_slot = self.next_avail % self.queue_size;
         write_volatile(avail.add(2 + avail_slot as usize), 0);
+        if self.next_avail == u16::MAX {
+            serial_println!(
+                "TUFF-STORAGE: VIRTIO_AVAIL_WRAP_PRE device={} counter=65535",
+                self.device_id
+            );
+        }
         self.next_avail = self.next_avail.wrapping_add(1);
+        if self.next_avail == 0 {
+            serial_println!(
+                "TUFF-STORAGE: VIRTIO_AVAIL_WRAP_POST device={} counter=0",
+                self.device_id
+            );
+        }
         write_volatile(avail.add(1), self.next_avail);
         fence(Ordering::SeqCst);
         out16(self.io_base + 0x10, 0);
@@ -263,7 +275,19 @@ impl VirtioBlkPci {
         let used_id = read_volatile(elem_ptr as *const u32);
         let completed_len = read_volatile(elem_ptr.add(4) as *const u32);
 
+        if self.last_used == u16::MAX {
+            serial_println!(
+                "TUFF-STORAGE: VIRTIO_USED_WRAP_PRE device={} counter=65535",
+                self.device_id
+            );
+        }
         self.last_used = self.last_used.wrapping_add(1);
+        if self.last_used == 0 {
+            serial_println!(
+                "TUFF-STORAGE: VIRTIO_USED_WRAP_POST device={} counter=0",
+                self.device_id
+            );
+        }
         if used_id != 0 {
             self.reset_and_quarantine();
             return Err("VirtIO used descriptor id mismatch");

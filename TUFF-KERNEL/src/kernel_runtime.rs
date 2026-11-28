@@ -9,6 +9,7 @@ use core::arch::asm;
     feature = "storage-qemu-p3-p5-human-commit-probe",
     feature = "storage-qemu-p3-p5-sjn-human-branch-b-probe",
     feature = "storage-qemu-r06-same-3n"
+    , feature = "storage-qemu-virtio-wrap-probe"
 ))]
 use sha2::Digest;
 use tuff_kernel::boot::boot_info::BootInfo;
@@ -18,6 +19,7 @@ use tuff_kernel::boot::boot_info::BootInfo;
     feature = "storage-qemu-3n-4096-probe",
     feature = "storage-qemu-3n-4096-verify-probe",
     feature = "storage-qemu-3n-queue-probe",
+    feature = "storage-qemu-virtio-wrap-probe",
     feature = "storage-qemu-ssdg-probe",
     feature = "storage-qemu-r07-frontier-witness",
     feature = "storage-qemu-r07-recover-witness",
@@ -150,6 +152,7 @@ use tuff_kernel::storage::metadata_store::{ReplicaDevices, ThreeReplicaMetadataS
 #[cfg(any(
     feature = "storage-qemu-probe",
     feature = "storage-qemu-3n-queue-probe",
+    feature = "storage-qemu-virtio-wrap-probe",
     feature = "storage-qemu-ssdg-probe",
     feature = "storage-qemu-p3-p5-integrated-probe"
 ))]
@@ -171,6 +174,7 @@ use tuff_kernel::storage::raw_recovery::select_committed_current_3n;
     feature = "storage-qemu-3n-verify-probe",
     feature = "storage-qemu-3n-4096-verify-probe",
     feature = "storage-qemu-3n-queue-probe",
+    feature = "storage-qemu-virtio-wrap-probe",
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-r07-parent-checkpoint",
@@ -185,6 +189,7 @@ use tuff_kernel::storage::replica_3n::Replica3nLocation;
     feature = "storage-qemu-3n-4096-probe",
     feature = "storage-qemu-3n-4096-verify-probe",
     feature = "storage-qemu-3n-queue-probe",
+    feature = "storage-qemu-virtio-wrap-probe",
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-p3-p5-sjn-human-probe",
@@ -210,6 +215,7 @@ use tuff_kernel::storage::tod::{FmcLocator, TodDirectory};
     feature = "storage-qemu-3n-4096-probe",
     feature = "storage-qemu-3n-4096-verify-probe",
     feature = "storage-qemu-3n-queue-probe",
+    feature = "storage-qemu-virtio-wrap-probe",
     feature = "storage-qemu-p3-p5-integrated-probe",
     feature = "storage-qemu-p3-p5-recover-probe",
     feature = "storage-qemu-p3-p5-sjn-human-probe",
@@ -1306,6 +1312,36 @@ pub fn enter(boot_info: &BootInfo) -> ! {
         } else {
             serial_println!("TUFF-STORAGE: QUEUE ReplicaUnavailable");
         }
+    }
+
+    #[cfg(feature = "storage-qemu-virtio-wrap-probe")]
+    unsafe {
+        const REQUESTS: u64 = 65_540;
+        serial_println!("TUFF-STORAGE: WRAP_START requests={} lba_base=32", REQUESTS);
+        let locations = pcie::find_legacy_virtio_blocks().unwrap_or_else(|reason| fatal_halt(reason));
+        let mut first = VirtioBlkPci::probe_at(locations[0].0, locations[0].1)
+            .unwrap_or_else(|reason| fatal_halt(reason));
+        let mut second = VirtioBlkPci::probe_at(locations[1].0, locations[1].1)
+            .unwrap_or_else(|reason| fatal_halt(reason));
+        let mut third = VirtioBlkPci::probe_at(locations[2].0, locations[2].1)
+            .unwrap_or_else(|reason| fatal_halt(reason));
+        for sequence in 0..REQUESTS {
+            let mut payload = [0u8; 4096];
+            for (index, byte) in payload.iter_mut().enumerate() {
+                *byte = (sequence as u8)
+                    .wrapping_add((index as u8).rotate_left(1))
+                    .wrapping_add((sequence >> 8) as u8);
+            }
+            let lba = 32 + sequence * 8;
+            let mut request = Replica3nRequest::new();
+            request
+                .verify(&payload, (&mut first, lba), (&mut second, lba), (&mut third, lba))
+                .unwrap_or_else(|error| fatal_halt(error.reason));
+            if sequence == 0 || sequence == 65_535 || sequence == 65_536 || sequence + 1 == REQUESTS {
+                serial_println!("TUFF-STORAGE: WRAP_PROGRESS sequence={} lba={}", sequence, lba);
+            }
+        }
+        serial_println!("TUFF-STORAGE: WRAP_COMPLETE requests={} replicas=3", REQUESTS);
     }
 
     #[cfg(feature = "storage-qemu-p3-p5-recover-probe")]
