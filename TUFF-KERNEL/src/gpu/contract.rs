@@ -9,6 +9,8 @@ pub const GPGPU_ABI_VERSION: u32 = GpgpuAbiVersion::V1 as u32;
 pub const GPGPU_FALLBACK_REASON_NONE: u32 = 0;
 pub const GPGPU_STATUS_OK: u32 = 0;
 pub const GPGPU_STATUS_REJECTED: u32 = 1;
+/// Request was accepted for asynchronous execution; no computation is complete yet.
+pub const GPGPU_STATUS_PENDING: u32 = 2;
 
 impl GpgpuAbiVersion {
     pub const fn current() -> u32 {
