@@ -20,6 +20,7 @@ pub mod map_chunk;
 pub mod metadata_cow;
 pub mod metadata_store;
 pub mod n_control;
+pub mod open_handle;
 #[cfg(feature = "p3p5_fault_probe")]
 pub mod p3p5_fault_probe;
 pub mod physical_rw_queue;
