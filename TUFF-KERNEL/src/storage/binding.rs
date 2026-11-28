@@ -56,6 +56,7 @@ pub enum BindingError {
     ConflictingObjectState,
     LinkRequiresFile,
     CrossViewOrDomain,
+    DirectoryCycle,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,6 +112,9 @@ impl BindingTable {
             return Err(BindingError::DuplicateKey);
         }
         if key.parent_directory_data_id != DataId(0) {
+            if key.parent_directory_data_id == target_data_id {
+                return Err(BindingError::DirectoryCycle);
+            }
             let parent = self
                 .records
                 .iter()
@@ -118,6 +122,20 @@ impl BindingTable {
                 .ok_or(BindingError::MissingParent)?;
             if parent.target_kind != BindingObjectKind::Directory {
                 return Err(BindingError::ParentNotDirectory);
+            }
+            if target_kind == BindingObjectKind::Directory {
+                let mut cursor = key.parent_directory_data_id;
+                let mut seen = Vec::new();
+                while cursor != DataId(0) {
+                    if cursor == target_data_id || seen.contains(&cursor) {
+                        return Err(BindingError::DirectoryCycle);
+                    }
+                    seen.push(cursor);
+                    cursor = self.records.iter()
+                        .find(|record| record.target_data_id == cursor && record.target_kind == BindingObjectKind::Directory)
+                        .map(|record| record.key.parent_directory_data_id)
+                        .unwrap_or(DataId(0));
+                }
             }
         }
         let mut same_target = self
@@ -202,6 +220,12 @@ impl BindingTable {
             .iter()
             .filter(|record| record.key.view_id == view_id && record.target_data_id == target)
             .count()
+    }
+
+    pub fn visible_link_count<F>(&self, view_id: u64, target: DataId, mut authorized: F) -> usize
+    where F: FnMut(&BindingRecord) -> bool {
+        self.records.iter().filter(|record| record.key.view_id == view_id
+            && record.target_data_id == target && authorized(record)).count()
     }
 
     /// Atomically migrates every explicit binding of one object. The preflight

@@ -23,6 +23,7 @@ pub enum ProjectionError {
     Inaccessible,
     AlreadyDetached,
     MissingUnderlay,
+    IdExhausted,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,7 +43,7 @@ pub struct Projection {
 }
 
 impl Projection {
-    pub const fn attach(view_id: ViewId, projection_id: ProjectionId) -> Self {
+    pub(crate) const fn attach(view_id: ViewId, projection_id: ProjectionId) -> Self {
         Self {
             view_id,
             projection_id,
@@ -104,6 +105,19 @@ impl Projection {
         }
         self.state = ProjectionState::Detached;
         Ok(())
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct ProjectionRegistry { next_id: u64 }
+
+impl ProjectionRegistry {
+    pub const fn new() -> Self { Self { next_id: 1 } }
+
+    pub fn attach(&mut self, view_id: ViewId) -> Result<Projection, ProjectionError> {
+        let id = ProjectionId(self.next_id);
+        self.next_id = self.next_id.checked_add(1).ok_or(ProjectionError::IdExhausted)?;
+        Ok(Projection::attach(view_id, id))
     }
 }
 

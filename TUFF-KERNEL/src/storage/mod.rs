@@ -32,6 +32,8 @@ pub mod raw_recovery;
 pub mod replica_3n;
 pub mod sjn_pipeline;
 pub mod ssdg;
+pub mod symlink;
+pub mod tag;
 pub mod tod;
 pub mod tod_recovery;
 #[cfg(any(
