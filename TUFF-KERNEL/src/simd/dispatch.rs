@@ -1,4 +1,5 @@
 use crate::cpu::features::CpuFeatures;
+use core::sync::atomic::{AtomicU8, Ordering};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KernelAccelLevel {
@@ -9,13 +10,22 @@ pub enum KernelAccelLevel {
     Avx2,
 }
 
+#[derive(Clone, Copy)]
 pub struct SimdDispatch {
     level: KernelAccelLevel,
 }
 
-static mut DISPATCH: SimdDispatch = SimdDispatch {
-    level: KernelAccelLevel::Scalar,
-};
+static DISPATCH_LEVEL: AtomicU8 = AtomicU8::new(0);
+
+const fn level_code(level: KernelAccelLevel) -> u8 {
+    match level { KernelAccelLevel::Scalar => 0, KernelAccelLevel::Sse2 => 1,
+        KernelAccelLevel::Sse4_2 => 2, KernelAccelLevel::Avx => 3, KernelAccelLevel::Avx2 => 4 }
+}
+
+const fn decode_level(code: u8) -> KernelAccelLevel {
+    match code { 1 => KernelAccelLevel::Sse2, 2 => KernelAccelLevel::Sse4_2,
+        3 => KernelAccelLevel::Avx, 4 => KernelAccelLevel::Avx2, _ => KernelAccelLevel::Scalar }
+}
 
 impl SimdDispatch {
     pub fn init(features: &CpuFeatures) {
@@ -41,17 +51,15 @@ impl SimdDispatch {
             KernelAccelLevel::Scalar
         };
 
-        unsafe {
-            DISPATCH = SimdDispatch { level };
-        }
+        DISPATCH_LEVEL.store(level_code(level), Ordering::Release);
         serial_println!(
             "TUFF-COMMANDER [SIMD-01]: Dispatch level selected: {:?}",
             level
         );
     }
 
-    pub fn get() -> &'static SimdDispatch {
-        unsafe { &DISPATCH }
+    pub fn get() -> SimdDispatch {
+        SimdDispatch { level: decode_level(DISPATCH_LEVEL.load(Ordering::Acquire)) }
     }
 
     /// Fill memory with zero.

@@ -40,6 +40,11 @@ impl CpuFeatures {
 pub fn detect() -> CpuFeatures {
     let mut features = CpuFeatures::default();
 
+    let basic_max = unsafe { __cpuid(0).eax };
+    if basic_max < 1 {
+        return features;
+    }
+
     // Leaf 1: Basic features (EDX for MMX/SSE, ECX for SSE3-SSE4.2/AVX/AES)
     let res1 = unsafe { __cpuid(1) };
     features.has_mmx = (res1.edx & (1 << 23)) != 0;
@@ -57,17 +62,22 @@ pub fn detect() -> CpuFeatures {
     features.has_rdrand = (res1.ecx & (1 << 30)) != 0;
 
     // Leaf 7, Subleaf 0: Extended features (EBX for BMI1/BMI2/AVX2, ECX for SHA)
-    let res7 = unsafe { __cpuid_count(7, 0) };
-    features.has_bmi1 = (res7.ebx & (1 << 3)) != 0;
-    features.has_avx2 = (res7.ebx & (1 << 5)) != 0;
-    features.has_bmi2 = (res7.ebx & (1 << 8)) != 0;
-    features.has_avx512f = (res7.ebx & (1 << 16)) != 0;
-    features.has_sha = (res7.ebx & (1 << 29)) != 0;
+    if basic_max >= 7 {
+        let res7 = unsafe { __cpuid_count(7, 0) };
+        features.has_bmi1 = (res7.ebx & (1 << 3)) != 0;
+        features.has_avx2 = (res7.ebx & (1 << 5)) != 0;
+        features.has_bmi2 = (res7.ebx & (1 << 8)) != 0;
+        features.has_avx512f = (res7.ebx & (1 << 16)) != 0;
+        features.has_sha = (res7.ebx & (1 << 29)) != 0;
+    }
 
     // Extended Leaf 0x80000001: AMD-specific features (SSE4a) and AMD-V
-    let res81 = unsafe { __cpuid(0x80000001) };
-    features.has_sse4a = (res81.ecx & (1 << 6)) != 0;
-    features.has_amdv = (res81.ecx & (1 << 2)) != 0;
+    let extended_max = unsafe { __cpuid(0x8000_0000).eax };
+    if extended_max >= 0x8000_0001 {
+        let res81 = unsafe { __cpuid(0x8000_0001) };
+        features.has_sse4a = (res81.ecx & (1 << 6)) != 0;
+        features.has_amdv = (res81.ecx & (1 << 2)) != 0;
+    }
 
     features
 }
