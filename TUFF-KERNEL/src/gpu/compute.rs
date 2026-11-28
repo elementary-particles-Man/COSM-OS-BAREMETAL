@@ -12,6 +12,30 @@ pub enum ComputePath { Vulkan, SimdAvx, Scalar }
 pub enum ComputeError { ZeroLength, Overflow, OutOfResidentMemory, InvalidHandle }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorkloadPlacement { GpuResident, CpuMandatory, FallbackOnly }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WorkloadContract {
+    pub placement: WorkloadPlacement,
+    pub min_batch_bytes: usize,
+    pub resident: bool,
+}
+
+/// Common workload policy used by the kernel boundary and hosted backends.
+/// Authority, boot, recovery and publication decisions remain CPU-mandatory.
+pub const fn workload_contract(workload: crate::gpu::contract::GpuWorkloadClass) -> WorkloadContract {
+    use crate::gpu::contract::GpuWorkloadClass::*;
+    match workload {
+        MaintenanceHashing => WorkloadContract { placement: WorkloadPlacement::GpuResident, min_batch_bytes: 64 * 1024, resident: true },
+        AuditScan => WorkloadContract { placement: WorkloadPlacement::GpuResident, min_batch_bytes: 16 * 1024, resident: true },
+        PacketPreclassification => WorkloadContract { placement: WorkloadPlacement::GpuResident, min_batch_bytes: 32 * 1024, resident: true },
+        BulkPrefilter | BulkMemoryScan | BulkHashing => WorkloadContract { placement: WorkloadPlacement::GpuResident, min_batch_bytes: 64 * 1024, resident: true },
+        Graphics | SceneHashing | SurfaceRegistryScan | SelectionAudit | FramePreflight => WorkloadContract { placement: WorkloadPlacement::GpuResident, min_batch_bytes: 4 * 1024, resident: true },
+        UserAuthScan | StorageAuditN | StorageAudit => WorkloadContract { placement: WorkloadPlacement::CpuMandatory, min_batch_bytes: usize::MAX, resident: false },
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ResidentBuffer { handle: u32, offset: usize, len: usize }
 
 impl ResidentBuffer {
@@ -95,5 +119,13 @@ mod tests {
         let mut values = [0, u32::MAX, 41];
         increment_u32_scalar(&mut values);
         assert_eq!(values, [1, 0, 42]);
+    }
+
+    #[test]
+    fn workload_contract_keeps_authority_operations_cpu_mandatory() {
+        let contract = workload_contract(crate::gpu::contract::GpuWorkloadClass::UserAuthScan);
+        assert_eq!(contract.placement, WorkloadPlacement::CpuMandatory);
+        assert!(!contract.resident);
+        assert_eq!(workload_contract(crate::gpu::contract::GpuWorkloadClass::AuditScan).placement, WorkloadPlacement::GpuResident);
     }
 }
