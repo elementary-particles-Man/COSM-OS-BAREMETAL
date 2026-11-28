@@ -73,11 +73,24 @@ pub enum ReclassificationError {
 pub struct BindingTable {
     records: Vec<BindingRecord>,
     objects: Vec<AuthoritativeObject>,
+    domains: Vec<BindingDomain>,
 }
 
 impl BindingTable {
     pub const fn new() -> Self {
-        Self { records: Vec::new(), objects: Vec::new() }
+        Self { records: Vec::new(), objects: Vec::new(), domains: Vec::new() }
+    }
+
+    pub fn register_domain(&mut self, domain: BindingDomain) -> Result<(), BindingError> {
+        if let Some(existing) = self.domains.iter().find(|candidate| candidate.id == domain.id) {
+            return if *existing == domain { Ok(()) } else { Err(BindingError::DomainSecurityMismatch) };
+        }
+        self.domains.push(domain);
+        Ok(())
+    }
+
+    pub fn authoritative_domain(&self, id: u64) -> Option<BindingDomain> {
+        self.domains.iter().find(|domain| domain.id == id).copied()
     }
 
     pub fn register_object(&mut self, object: AuthoritativeObject) -> Result<(), BindingError> {
@@ -94,6 +107,7 @@ impl BindingTable {
         key: BindingKey,
         target_data_id: DataId,
     ) -> Result<(), BindingError> {
+        let domain = self.domains.iter().find(|candidate| candidate.id == domain.id).copied().unwrap_or(domain);
         let object = self
             .objects
             .iter()
@@ -273,6 +287,9 @@ impl BindingTable {
         for index in &indices {
             self.records[*index].key.binding_domain_id = destination.id;
             self.records[*index].target_secid = destination.secid;
+        }
+        if let Some(object) = self.objects.iter_mut().find(|object| object.data_id == target) {
+            object.secid = destination.secid;
         }
         Ok(indices.len())
     }

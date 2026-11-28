@@ -33,7 +33,7 @@ struct InodeEntry {
 }
 
 /// Runtime projection identity, deliberately separate from View and Binding truth.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct Projection {
     view_id: ViewId,
     projection_id: ProjectionId,
