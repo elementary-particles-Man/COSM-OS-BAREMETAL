@@ -1,4 +1,4 @@
-use super::block_device::{validate_range, BlockIoDevice, PhysicalIoError};
+use super::block_device::{validate_range, BlockDevice, PhysicalIoError};
 use crate::bus::pcie;
 use core::ptr::{read_volatile, write_volatile};
 use core::sync::atomic::{fence, Ordering};
@@ -301,8 +301,8 @@ impl VirtioBlkPci {
     }
 }
 
-impl BlockIoDevice for VirtioBlkPci {
-    fn write_blocks(&mut self, lba: u64, buf: &[u8]) -> Result<usize, PhysicalIoError> {
+impl VirtioBlkPci {
+    fn io_write_blocks(&mut self, lba: u64, buf: &[u8]) -> Result<usize, PhysicalIoError> {
         if self.quarantined {
             return Err(PhysicalIoError::WriteFailed);
         }
@@ -337,7 +337,7 @@ impl BlockIoDevice for VirtioBlkPci {
         Ok(total_len)
     }
 
-    fn flush_device(&mut self) -> Result<(), PhysicalIoError> {
+    fn io_flush_device(&mut self) -> Result<(), PhysicalIoError> {
         if self.quarantined {
             return Err(PhysicalIoError::FlushFailed);
         }
@@ -347,7 +347,7 @@ impl BlockIoDevice for VirtioBlkPci {
         }
     }
 
-    fn read_blocks(&mut self, lba: u64, buf: &mut [u8]) -> Result<usize, PhysicalIoError> {
+    fn io_read_blocks(&mut self, lba: u64, buf: &mut [u8]) -> Result<usize, PhysicalIoError> {
         if self.quarantined {
             return Err(PhysicalIoError::ReadbackFailed);
         }
@@ -380,6 +380,24 @@ impl BlockIoDevice for VirtioBlkPci {
         }
 
         Ok(total_len)
+    }
+}
+
+impl BlockDevice for VirtioBlkPci {
+    fn block_size(&self) -> u64 { 512 }
+
+    fn block_count(&self) -> u64 { self.sectors }
+
+    fn read_blocks(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), &'static str> {
+        self.io_read_blocks(lba, buffer).map(|_| ()).map_err(|_| "VirtIO read failed")
+    }
+
+    fn write_blocks(&mut self, lba: u64, buffer: &[u8]) -> Result<(), &'static str> {
+        self.io_write_blocks(lba, buffer).map(|_| ()).map_err(|_| "VirtIO write failed")
+    }
+
+    fn flush(&mut self) -> Result<(), &'static str> {
+        self.io_flush_device().map_err(|_| "VirtIO flush failed")
     }
 }
 

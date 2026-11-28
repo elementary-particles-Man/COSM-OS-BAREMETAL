@@ -1,3 +1,17 @@
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PhysicalIoError {
+    InvalidRequest,
+    WriteFailed,
+    ReadbackFailed,
+    FlushFailed,
+}
+
+pub trait BlockIoDevice {
+    fn write_blocks(&mut self, lba: u64, buf: &[u8]) -> Result<usize, PhysicalIoError>;
+    fn flush_device(&mut self) -> Result<(), PhysicalIoError>;
+    fn read_blocks(&mut self, lba: u64, buf: &mut [u8]) -> Result<usize, PhysicalIoError>;
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum BlockDeviceRole {
     BootArtifactSource,
