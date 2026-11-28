@@ -95,14 +95,19 @@ impl HandleTable {
     }
     pub fn duplicate(&mut self, id: u64) -> Result<u64, HandleError> {
         let source = self.handles.iter().find(|handle| handle.handle_id == id).ok_or(HandleError::Stale)?;
+        if source.is_stale() { return Err(HandleError::Stale); }
         let target = source.target_data_id;
         let mode = source.original_mode;
         let generation = source.authority_generation;
         self.open(target, mode, generation)
     }
     pub fn revoke_target(&mut self, target: DataId, generation: u64) -> Result<(), HandleError> {
+        if self.handles.iter().any(|handle| handle.target_data_id == target
+            && generation < handle.authority_generation) {
+            return Err(HandleError::GenerationRegression);
+        }
         for handle in self.handles.iter_mut().filter(|handle| handle.target_data_id == target) {
-            handle.revoke(generation)?;
+            let _ = handle.revoke(generation);
         }
         Ok(())
     }
@@ -129,5 +134,18 @@ mod tests {
         assert!(handle.is_stale());
         assert_eq!(handle.revalidate(4, Some(OpenMode::ReadWrite)), Err(HandleError::Stale));
         assert_eq!(handle.revoke(2), Err(HandleError::GenerationRegression));
+    }
+
+    #[test]
+    fn stale_handle_cannot_be_duplicated_and_revoke_is_atomic() {
+        let mut table = HandleTable::new();
+        let first = table.open(DataId(7), OpenMode::ReadWrite, 5).unwrap();
+        let second = table.duplicate(first).unwrap();
+        assert_eq!(table.revoke_target(DataId(7), 4), Err(HandleError::GenerationRegression));
+        assert!(!table.get(first).unwrap().is_stale());
+        assert!(!table.get(second).unwrap().is_stale());
+        table.revoke_target(DataId(7), 6).unwrap();
+        assert_eq!(table.duplicate(first), Err(HandleError::Stale));
+        assert_eq!(table.duplicate(second), Err(HandleError::Stale));
     }
 }

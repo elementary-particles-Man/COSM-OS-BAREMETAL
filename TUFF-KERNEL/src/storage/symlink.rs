@@ -20,13 +20,7 @@ impl Symlink {
     where
         F: FnOnce(&str) -> Option<DataId>,
     {
-        if !attached {
-            return Err(SymlinkError::NotAttached);
-        }
-        if self.target_path.is_empty() {
-            return Err(SymlinkError::TraversalEscape);
-        }
-        visible(&self.target_path).ok_or(SymlinkError::NotVisible)
+        self.resolve_from_depth(attached, 0, visible)
     }
 
     pub fn resolve_from_depth<F>(&self, attached: bool, current_depth: usize, visible: F) -> Result<DataId, SymlinkError>
@@ -34,9 +28,18 @@ impl Symlink {
         F: FnOnce(&str) -> Option<DataId>,
     {
         if !attached { return Err(SymlinkError::NotAttached); }
-        let parents = self.target_path.split('/').take_while(|part| *part == "..").count();
-        if parents > current_depth { return Err(SymlinkError::TraversalEscape); }
         if self.target_path.is_empty() { return Err(SymlinkError::Dangling); }
+        let mut depth = current_depth;
+        for part in self.target_path.split('/') {
+            match part {
+                "" | "." => {}
+                ".." => {
+                    if depth == 0 { return Err(SymlinkError::TraversalEscape); }
+                    depth -= 1;
+                }
+                _ => depth = depth.saturating_add(1),
+            }
+        }
         visible(&self.target_path).ok_or(SymlinkError::NotVisible)
     }
 }
@@ -49,7 +52,9 @@ mod tests {
     fn symlink_has_own_identity_and_never_auto_attaches() {
         let link = Symlink { data_id: DataId(9), target_path: String::from("../target") };
         assert_eq!(link.resolve(false, |_| Some(DataId(10))), Err(SymlinkError::NotAttached));
-        assert_eq!(link.resolve(true, |_| None), Err(SymlinkError::NotVisible));
-        assert_eq!(link.resolve(true, |path| (path == "../target").then_some(DataId(10))), Ok(DataId(10)));
+        assert_eq!(link.resolve(true, |_| None), Err(SymlinkError::TraversalEscape));
+        assert_eq!(link.resolve_from_depth(true, 1, |path| (path == "../target").then_some(DataId(10))), Ok(DataId(10)));
+        let escape = Symlink { data_id: DataId(11), target_path: String::from("a/../../target") };
+        assert_eq!(escape.resolve(true, |_| Some(DataId(12))), Err(SymlinkError::TraversalEscape));
     }
 }

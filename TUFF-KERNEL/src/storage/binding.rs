@@ -66,6 +66,7 @@ pub enum ReclassificationError {
     MissingTarget,
     MixedSourceSecurity,
     DestinationCollision,
+    DestinationDomainAuthority,
 }
 
 /// Namespace truth. It is intentionally independent of FIC and runtime projections.
@@ -107,7 +108,12 @@ impl BindingTable {
         key: BindingKey,
         target_data_id: DataId,
     ) -> Result<(), BindingError> {
-        let domain = self.domains.iter().find(|candidate| candidate.id == domain.id).copied().unwrap_or(domain);
+        let domain = if self.domains.is_empty() {
+            domain
+        } else {
+            self.domains.iter().find(|candidate| candidate.id == domain.id).copied()
+                .ok_or(BindingError::DomainSecurityMismatch)?
+        };
         let object = self
             .objects
             .iter()
@@ -258,6 +264,18 @@ impl BindingTable {
         }
         if !destination_allowed {
             return Err(ReclassificationError::DestinationDenied);
+        }
+        if let Some(authoritative) = self.domains.iter().find(|domain| domain.id == destination.id) {
+            if authoritative.secid != destination.secid {
+                return Err(ReclassificationError::DestinationDomainAuthority);
+            }
+        } else if !self.domains.is_empty() {
+            return Err(ReclassificationError::DestinationDomainAuthority);
+        }
+        if let Some(object) = self.objects.iter().find(|object| object.data_id == target) {
+            if object.secid != source_secid {
+                return Err(ReclassificationError::MixedSourceSecurity);
+            }
         }
         let indices: Vec<usize> = self
             .records
@@ -438,5 +456,34 @@ mod tests {
         let mut linked = key("linked");
         linked.view_id = 2;
         assert_eq!(table.link(domain, linked, DataId(40)), Err(BindingError::CrossViewOrDomain));
+    }
+
+    #[test]
+    fn registered_domain_is_authoritative_and_reclassification_updates_catalog() {
+        let mut table = BindingTable::new();
+        let source = BindingDomain { id: 7, secid: 3 };
+        let destination = BindingDomain { id: 8, secid: 4 };
+        table.register_domain(source).unwrap();
+        table.register_domain(destination).unwrap();
+        table.register_object(AuthoritativeObject { data_id: DataId(50), secid: 3, kind: BindingObjectKind::File }).unwrap();
+        let mut first = key("first"); first.binding_domain_id = 7;
+        table.bind(source, first, DataId(50)).unwrap();
+        assert_eq!(table.reclassify(DataId(50), 3, destination, true, true), Ok(1));
+        let mut second = key("second"); second.binding_domain_id = 8;
+        table.bind(destination, second, DataId(50)).unwrap();
+        assert_eq!(table.bind(BindingDomain { id: 9, secid: 4 }, key("bad"), DataId(50)), Err(BindingError::DomainSecurityMismatch));
+    }
+
+    #[test]
+    fn destination_domain_metadata_conflict_is_atomic() {
+        let mut table = BindingTable::new();
+        table.register_domain(BindingDomain { id: 7, secid: 3 }).unwrap();
+        table.register_domain(BindingDomain { id: 8, secid: 4 }).unwrap();
+        table.register_object(AuthoritativeObject { data_id: DataId(60), secid: 3, kind: BindingObjectKind::File }).unwrap();
+        let mut key = key("x"); key.binding_domain_id = 7;
+        table.bind(BindingDomain { id: 7, secid: 3 }, key, DataId(60)).unwrap();
+        let before = table.records().to_vec();
+        assert_eq!(table.reclassify(DataId(60), 3, BindingDomain { id: 8, secid: 9 }, true, true), Err(ReclassificationError::DestinationDomainAuthority));
+        assert_eq!(table.records(), before.as_slice());
     }
 }
