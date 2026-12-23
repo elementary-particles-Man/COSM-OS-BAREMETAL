@@ -13,7 +13,9 @@ rustnt-abi = { workspace = true }
 rustnt-pal = { workspace = true }
 rustnt-mm = { workspace = true }
 rustnt-ke = { workspace = true }
+rustnt-io = { workspace = true }
 rustnt-cm = { workspace = true }
 rustnt-loader = { workspace = true }
+rustnt-xwin-bridge = { workspace = true }
 rustnt-core = { workspace = true }
 rustnt-ntdll = { workspace = true }

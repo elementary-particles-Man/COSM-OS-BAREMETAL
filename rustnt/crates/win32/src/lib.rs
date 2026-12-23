@@ -1,6 +1,11 @@
 #![no_std]
 extern crate alloc;
 
+pub mod file_io;
+pub mod gui;
+pub use file_io::*;
+pub use gui::*;
+
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;

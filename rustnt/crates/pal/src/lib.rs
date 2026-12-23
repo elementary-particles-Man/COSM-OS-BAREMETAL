@@ -1,6 +1,9 @@
 #![no_std]
 extern crate alloc;
 
+pub mod cosm_adapter;
+pub use cosm_adapter::*;
+
 use alloc::collections::btree_map::BTreeMap;
 use alloc::collections::btree_set::BTreeSet;
 use alloc::vec::Vec;

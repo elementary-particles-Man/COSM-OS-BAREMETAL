@@ -164,11 +164,13 @@ dependencies = [
  "rustnt-abi",
  "rustnt-cm",
  "rustnt-core",
+ "rustnt-io",
  "rustnt-ke",
  "rustnt-loader",
  "rustnt-mm",
  "rustnt-ntdll",
  "rustnt-pal",
+ "rustnt-xwin-bridge",
 ]
 
 [[package]]
