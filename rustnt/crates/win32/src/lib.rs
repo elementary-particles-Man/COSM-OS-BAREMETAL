@@ -3,8 +3,10 @@ extern crate alloc;
 
 pub mod file_io;
 pub mod gui;
+pub mod winrust_shell;
 pub use file_io::*;
 pub use gui::*;
+pub use winrust_shell::*;
 
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::{String, ToString};
