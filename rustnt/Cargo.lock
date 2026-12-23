@@ -82,6 +82,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustnt-ntdll"
+version = "0.1.0"
+dependencies = [
+ "rustnt-abi",
+ "rustnt-cm",
+ "rustnt-core",
+ "rustnt-io",
+ "rustnt-ke",
+ "rustnt-loader",
+ "rustnt-mm",
+ "rustnt-ob",
+ "rustnt-pal",
+ "rustnt-ps",
+ "rustnt-se",
+]
+
+[[package]]
 name = "rustnt-ob"
 version = "0.1.0"
 dependencies = [
@@ -138,6 +155,20 @@ dependencies = [
  "rustnt-pal",
  "rustnt-ps",
  "rustnt-se",
+]
+
+[[package]]
+name = "rustnt-win32"
+version = "0.1.0"
+dependencies = [
+ "rustnt-abi",
+ "rustnt-cm",
+ "rustnt-core",
+ "rustnt-ke",
+ "rustnt-loader",
+ "rustnt-mm",
+ "rustnt-ntdll",
+ "rustnt-pal",
 ]
 
 [[package]]

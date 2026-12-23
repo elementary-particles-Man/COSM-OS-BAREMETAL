@@ -16,6 +16,8 @@ members = [
     "crates/recovery",
     "crates/xwin_bridge",
     "crates/core",
+    "crates/ntdll",
+    "crates/win32",
 ]
 
 [workspace.package]
@@ -39,3 +41,5 @@ rustnt-syscall = { path = "crates/syscall" }
 rustnt-recovery = { path = "crates/recovery" }
 rustnt-xwin-bridge = { path = "crates/xwin_bridge" }
 rustnt-core = { path = "crates/core" }
+rustnt-ntdll = { path = "crates/ntdll" }
+rustnt-win32 = { path = "crates/win32" }

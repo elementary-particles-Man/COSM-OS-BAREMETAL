@@ -1,0 +1,19 @@
+[package]
+name = "rustnt-win32"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = []
+std = []
+
+[dependencies]
+rustnt-abi = { workspace = true }
+rustnt-pal = { workspace = true }
+rustnt-mm = { workspace = true }
+rustnt-ke = { workspace = true }
+rustnt-cm = { workspace = true }
+rustnt-loader = { workspace = true }
+rustnt-core = { workspace = true }
+rustnt-ntdll = { workspace = true }

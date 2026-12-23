@@ -9,6 +9,9 @@ use rustnt_abi::{
 use rustnt_mm::{AddressSpace, BackingKind};
 use rustnt_pal::{Pal, VmProtection};
 
+pub mod pe_exec;
+pub use pe_exec::*;
+
 pub const IMAGE_DOS_SIGNATURE: u16 = 0x5A4D;
 pub const IMAGE_NT_SIGNATURE: u32 = 0x0000_4550;
 pub const IMAGE_FILE_MACHINE_AMD64: u16 = 0x8664;

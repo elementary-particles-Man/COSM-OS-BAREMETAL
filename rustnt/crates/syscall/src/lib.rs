@@ -4,14 +4,14 @@ extern crate alloc;
 use alloc::vec;
 
 use rustnt_abi::{
-    BuildProfile, Handle, NtStatus, SyscallId, X64SyscallFrame, STATUS_ACCESS_DENIED,
+    BuildProfile, NtStatus, SyscallId, X64SyscallFrame, STATUS_ACCESS_DENIED,
     STATUS_INVALID_HANDLE, STATUS_INVALID_SYSTEM_SERVICE, STATUS_NOT_IMPLEMENTED, STATUS_SUCCESS,
 };
 use rustnt_cm::Registry;
 use rustnt_io::IoManager;
 use rustnt_ke::{Dispatcher, ThreadId, WaitObjId, WaitType};
 use rustnt_mm::BackingKind;
-use rustnt_ob::{HandleTable, ObjectKind, ObjectManager};
+use rustnt_ob::{ObjectKind, ObjectManager};
 use rustnt_pal::{Pal, RequestKey, SubjectRef, UserRange, VmProtection};
 use rustnt_ps::{ProcessManager, ProcessRecord};
 
@@ -60,10 +60,6 @@ pub struct SyscallResult {
     pub information: u64,
 }
 
-fn handle_table() -> HandleTable {
-    HandleTable::default()
-}
-
 fn ok(status: NtStatus, information: u64) -> SyscallResult {
     SyscallResult {
         status,
@@ -97,23 +93,25 @@ pub fn dispatch_syscall(
     let result = match id {
         SyscallId::Unknown(_) => err(STATUS_INVALID_SYSTEM_SERVICE),
         SyscallId::Close => {
-            let mut ht = handle_table();
-            match ht.close(ob, args.a0 as Handle) {
-                Ok(true) => ok(STATUS_SUCCESS, 0),
-                Ok(false) => err(STATUS_INVALID_HANDLE),
+            let Some(proc) = ps.process_mut(ctx.pid) else {
+                return err(STATUS_INVALID_HANDLE);
+            };
+            match proc.handles.close(ob, args.a0) {
+                Ok(_) => ok(STATUS_SUCCESS, 0),
                 Err(s) => err(s),
             }
         }
         SyscallId::DuplicateObject => {
-            let ht = handle_table();
-            match ht.lookup(args.a0 as Handle) {
+            let Some(proc) = ps.process_mut(ctx.pid) else {
+                return err(STATUS_INVALID_HANDLE);
+            };
+            match proc.handles.lookup(args.a0) {
                 Ok(entry) => {
                     let req = args.a1 as u32;
                     if (req & !entry.granted) != 0 {
                         err(STATUS_ACCESS_DENIED)
                     } else {
-                        let mut ht2 = handle_table();
-                        match ht2.insert(ob, entry.object, req, 0) {
+                        match proc.handles.insert(ob, entry.object, req, 0) {
                             Ok(h) => ok(STATUS_SUCCESS, h),
                             Err(s) => err(s),
                         }
@@ -163,20 +161,20 @@ pub fn dispatch_syscall(
             }
         }
         SyscallId::CreateEvent => {
-            let event_id = ke.create_event(args.a1 != 0, args.a2 != 0);
+            let Some(proc) = ps.process_mut(ctx.pid) else {
+                return err(STATUS_INVALID_HANDLE);
+            };
+            let event_id = ke.create_event(args.a0 != 0, args.a1 != 0);
             match ob.create_object(
                 ObjectKind::Event,
                 None,
                 Some(event_id),
                 ctx.subject.exec_epoch,
             ) {
-                Ok(obj) => {
-                    let mut ht = handle_table();
-                    match ht.insert(ob, obj, 0x001F0000, 0) {
-                        Ok(h) => ok(STATUS_SUCCESS, h),
-                        Err(s) => err(s),
-                    }
-                }
+                Ok(obj) => match proc.handles.insert(ob, obj, 0x001F0000, 0) {
+                    Ok(h) => ok(STATUS_SUCCESS, h),
+                    Err(s) => err(s),
+                },
                 Err(s) => err(s),
             }
         }
