@@ -1,0 +1,12 @@
+[package]
+name = "rustnt-pal"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rustnt-abi = { workspace = true }
+
+[features]
+default = []
+std = []

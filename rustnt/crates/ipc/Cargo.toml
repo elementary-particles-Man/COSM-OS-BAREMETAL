@@ -1,0 +1,15 @@
+[package]
+name = "rustnt-ipc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = []
+std = []
+
+[dependencies]
+rustnt-abi = { workspace = true }
+rustnt-pal = { workspace = true }
+rustnt-ob = { workspace = true }
+rustnt-se = { workspace = true }

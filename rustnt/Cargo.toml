@@ -1,0 +1,41 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/abi",
+    "crates/pal",
+    "crates/ob",
+    "crates/se",
+    "crates/mm",
+    "crates/ke",
+    "crates/ps",
+    "crates/io",
+    "crates/cm",
+    "crates/ipc",
+    "crates/loader",
+    "crates/syscall",
+    "crates/recovery",
+    "crates/xwin_bridge",
+    "crates/core",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+rustnt-abi = { path = "crates/abi" }
+rustnt-pal = { path = "crates/pal" }
+rustnt-ob = { path = "crates/ob" }
+rustnt-se = { path = "crates/se" }
+rustnt-mm = { path = "crates/mm" }
+rustnt-ke = { path = "crates/ke" }
+rustnt-ps = { path = "crates/ps" }
+rustnt-io = { path = "crates/io" }
+rustnt-cm = { path = "crates/cm" }
+rustnt-ipc = { path = "crates/ipc" }
+rustnt-loader = { path = "crates/loader" }
+rustnt-syscall = { path = "crates/syscall" }
+rustnt-recovery = { path = "crates/recovery" }
+rustnt-xwin-bridge = { path = "crates/xwin_bridge" }
+rustnt-core = { path = "crates/core" }

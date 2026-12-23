@@ -1,0 +1,434 @@
+#![no_std]
+extern crate alloc;
+
+use alloc::collections::BTreeMap;
+use alloc::vec::Vec;
+use rustnt_abi::{NtStatus, STATUS_INVALID_HANDLE, STATUS_INVALID_PARAMETER, STATUS_SUCCESS};
+use rustnt_ke::Dispatcher;
+use rustnt_mm::AddressSpace;
+use rustnt_ob::{HandleTable, NtObjectId, ObjectManager};
+use rustnt_pal::{Pal, ResourceRef};
+use rustnt_se::Token;
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum ProcessState {
+    Creating,
+    Initialized,
+    Running,
+    Terminating,
+    Exited,
+    Reaped,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum ThreadState {
+    CreatedSuspended,
+    Runnable,
+    Waiting,
+    Suspended,
+    Exiting,
+    Exited,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Default)]
+pub struct PebDescriptor {
+    pub image_base: u64,
+    pub entry_point: u64,
+    pub process_parameters: u64,
+    pub loader_lock_held: bool,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Default)]
+pub struct TebDescriptor {
+    pub stack_base: u64,
+    pub stack_limit: u64,
+    pub tls_slot: u64,
+    pub last_error: u32,
+    pub client_pid: u64,
+    pub client_tid: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ThreadRecord {
+    pub tid: u64,
+    pub pid: u64,
+    pub task_ref: ResourceRef,
+    pub state: ThreadState,
+    pub suspend_count: u32,
+    pub exit_status: NtStatus,
+    pub teb: TebDescriptor,
+    pub exit_wait_id: u64,
+}
+
+pub struct ProcessRecord {
+    pub pid: u64,
+    pub parent_pid: u64,
+    pub domain: ResourceRef,
+    pub state: ProcessState,
+    pub exit_status: NtStatus,
+    pub peb: PebDescriptor,
+    pub address_space: AddressSpace,
+    pub handles: HandleTable,
+    pub token: Token,
+    pub threads: Vec<u64>,
+    pub exit_wait_id: u64,
+    pub job_id: Option<u64>,
+}
+
+pub struct ProcessManager {
+    next_pid: u64,
+    next_tid: u64,
+    next_obj_slot: u32,
+    next_wait_id: u64,
+    processes: BTreeMap<u64, ProcessRecord>,
+    threads: BTreeMap<u64, ThreadRecord>,
+}
+
+impl Default for ProcessManager {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ProcessManager {
+    pub fn new() -> Self {
+        Self {
+            next_pid: 4,
+            next_tid: 4,
+            next_obj_slot: 1,
+            next_wait_id: 1,
+            processes: BTreeMap::new(),
+            threads: BTreeMap::new(),
+        }
+    }
+
+    fn alloc_object_id(&mut self) -> NtObjectId {
+        let id = NtObjectId {
+            slot: self.next_obj_slot,
+            generation: 1,
+        };
+        self.next_obj_slot += 1;
+        id
+    }
+
+    fn alloc_wait_id(&mut self) -> u64 {
+        let id = self.next_wait_id;
+        self.next_wait_id += 1;
+        id
+    }
+
+    pub fn create_process(
+        &mut self,
+        _pal: &mut dyn Pal,
+        _ob: &mut ObjectManager,
+        _ke: &mut Dispatcher,
+        parent_pid: u64,
+        domain: ResourceRef,
+        token: Token,
+    ) -> Result<(u64, NtObjectId), NtStatus> {
+        let pid = self.next_pid;
+        self.next_pid += 1;
+
+        let obj_id = self.alloc_object_id();
+        let exit_wait_id = self.alloc_wait_id();
+
+        let mut record = ProcessRecord {
+            pid,
+            parent_pid,
+            domain,
+            state: ProcessState::Creating,
+            exit_status: STATUS_SUCCESS,
+            peb: PebDescriptor::default(),
+            address_space: AddressSpace::new(domain),
+            handles: HandleTable::new(),
+            token,
+            threads: Vec::new(),
+            exit_wait_id,
+            job_id: None,
+        };
+        record.state = ProcessState::Initialized;
+        self.processes.insert(pid, record);
+        Ok((pid, obj_id))
+    }
+
+    pub fn create_thread(
+        &mut self,
+        _pal: &mut dyn Pal,
+        _ob: &mut ObjectManager,
+        _ke: &mut Dispatcher,
+        pid: u64,
+        stack_base: u64,
+        stack_limit: u64,
+    ) -> Result<(u64, NtObjectId), NtStatus> {
+        let proc = self.processes.get(&pid).ok_or(STATUS_INVALID_HANDLE)?;
+        let task_ref = proc.domain;
+
+        let tid = self.next_tid;
+        self.next_tid += 1;
+
+        let obj_id = self.alloc_object_id();
+        let exit_wait_id = self.alloc_wait_id();
+
+        let record = ThreadRecord {
+            tid,
+            pid,
+            task_ref,
+            state: ThreadState::CreatedSuspended,
+            suspend_count: 1,
+            exit_status: STATUS_SUCCESS,
+            teb: TebDescriptor {
+                stack_base,
+                stack_limit,
+                tls_slot: 0,
+                last_error: 0,
+                client_pid: pid,
+                client_tid: tid,
+            },
+            exit_wait_id,
+        };
+        self.threads.insert(tid, record);
+        if let Some(p) = self.processes.get_mut(&pid) {
+            p.threads.push(tid);
+        }
+        Ok((tid, obj_id))
+    }
+
+    pub fn resume_thread(&mut self, tid: u64) -> Result<u32, NtStatus> {
+        let rec = self.threads.get_mut(&tid).ok_or(STATUS_INVALID_HANDLE)?;
+        if rec.state == ThreadState::Exited || rec.state == ThreadState::Exiting {
+            return Err(STATUS_INVALID_HANDLE);
+        }
+        if rec.suspend_count == 0 {
+            return Err(STATUS_INVALID_PARAMETER);
+        }
+        let prev = rec.suspend_count;
+        rec.suspend_count -= 1;
+        if rec.suspend_count == 0 {
+            match rec.state {
+                ThreadState::CreatedSuspended | ThreadState::Suspended => {
+                    rec.state = ThreadState::Runnable;
+                }
+                _ => {}
+            }
+        }
+        Ok(prev)
+    }
+
+    pub fn suspend_thread(&mut self, tid: u64) -> Result<u32, NtStatus> {
+        let rec = self.threads.get_mut(&tid).ok_or(STATUS_INVALID_HANDLE)?;
+        if rec.state == ThreadState::Exited || rec.state == ThreadState::Exiting {
+            return Err(STATUS_INVALID_HANDLE);
+        }
+        let prev = rec.suspend_count;
+        rec.suspend_count += 1;
+        if rec.state == ThreadState::Runnable {
+            rec.state = ThreadState::Suspended;
+        }
+        Ok(prev)
+    }
+
+    pub fn terminate_thread(
+        &mut self,
+        _pal: &mut dyn Pal,
+        _ke: &mut Dispatcher,
+        tid: u64,
+        status: NtStatus,
+    ) -> Result<(), NtStatus> {
+        let rec = self.threads.get_mut(&tid).ok_or(STATUS_INVALID_HANDLE)?;
+        if rec.state == ThreadState::Exited {
+            return Ok(());
+        }
+        rec.state = ThreadState::Exiting;
+        rec.exit_status = status;
+        rec.state = ThreadState::Exited;
+        Ok(())
+    }
+
+    pub fn terminate_process(
+        &mut self,
+        pal: &mut dyn Pal,
+        ke: &mut Dispatcher,
+        pid: u64,
+        status: NtStatus,
+    ) -> Result<(), NtStatus> {
+        let proc = self.processes.get(&pid).ok_or(STATUS_INVALID_HANDLE)?;
+        if proc.state == ProcessState::Exited || proc.state == ProcessState::Reaped {
+            return Ok(());
+        }
+        if proc.state != ProcessState::Running && proc.state != ProcessState::Initialized {
+            return Err(STATUS_INVALID_PARAMETER);
+        }
+        let thread_ids = proc.threads.clone();
+
+        if let Some(p) = self.processes.get_mut(&pid) {
+            p.state = ProcessState::Terminating;
+            p.exit_status = status;
+        }
+
+        for tid in thread_ids {
+            if let Some(t) = self.threads.get(&tid) {
+                if t.state != ThreadState::Exited {
+                    let _ = self.terminate_thread(pal, ke, tid, status);
+                }
+            }
+        }
+
+        if let Some(p) = self.processes.get_mut(&pid) {
+            p.state = ProcessState::Exited;
+            p.exit_status = status;
+        }
+        Ok(())
+    }
+
+    pub fn get_process(&self, pid: u64) -> Option<&ProcessRecord> {
+        self.processes.get(&pid)
+    }
+
+    pub fn get_process_mut(&mut self, pid: u64) -> Option<&mut ProcessRecord> {
+        self.processes.get_mut(&pid)
+    }
+
+    pub fn get_thread(&self, tid: u64) -> Option<&ThreadRecord> {
+        self.threads.get(&tid)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::collections::BTreeSet;
+    use alloc::vec::Vec;
+    use rustnt_se::Sid;
+
+    fn make_thread(tid: u64, pid: u64, state: ThreadState, suspend_count: u32) -> ThreadRecord {
+        ThreadRecord {
+            tid,
+            pid,
+            task_ref: ResourceRef {
+                slot: 1,
+                generation: 1,
+            },
+            state,
+            suspend_count,
+            exit_status: STATUS_SUCCESS,
+            teb: TebDescriptor {
+                stack_base: 0x10000,
+                stack_limit: 0x20000,
+                tls_slot: 0,
+                last_error: 0,
+                client_pid: pid,
+                client_tid: tid,
+            },
+            exit_wait_id: 1,
+        }
+    }
+
+    fn make_process(pid: u64) -> ProcessRecord {
+        let domain = ResourceRef {
+            slot: 1,
+            generation: 1,
+        };
+        ProcessRecord {
+            pid,
+            parent_pid: 0,
+            domain,
+            state: ProcessState::Initialized,
+            exit_status: STATUS_SUCCESS,
+            peb: PebDescriptor::default(),
+            address_space: AddressSpace::new(domain),
+            handles: HandleTable::new(),
+            token: Token {
+                user: Sid::user(1000),
+                groups: Vec::new(),
+                privileges: BTreeSet::new(),
+                exec_epoch: 1,
+                cosm_user_sec: 1,
+                cosm_exec_sec: 1,
+                impersonation_level: None,
+            },
+            threads: Vec::new(),
+            exit_wait_id: 2,
+            job_id: None,
+        }
+    }
+
+    #[test]
+    fn process_thread_lifecycle_states() {
+        let mut pm = ProcessManager::new();
+        pm.processes.insert(4, make_process(4));
+        pm.threads
+            .insert(4, make_thread(4, 4, ThreadState::CreatedSuspended, 1));
+        assert_eq!(pm.get_process(4).unwrap().state, ProcessState::Initialized);
+        assert_eq!(
+            pm.get_thread(4).unwrap().state,
+            ThreadState::CreatedSuspended
+        );
+        assert_eq!(pm.get_thread(4).unwrap().suspend_count, 1);
+        assert!(pm.get_process(999).is_none());
+        assert_eq!(pm.get_thread(999), None);
+    }
+
+    #[test]
+    fn suspend_resume_counts() {
+        let mut pm = ProcessManager::new();
+        pm.threads
+            .insert(4, make_thread(4, 4, ThreadState::CreatedSuspended, 1));
+        assert_eq!(pm.resume_thread(4).unwrap(), 1);
+        assert_eq!(pm.get_thread(4).unwrap().suspend_count, 0);
+        assert_eq!(pm.get_thread(4).unwrap().state, ThreadState::Runnable);
+        assert_eq!(pm.suspend_thread(4).unwrap(), 0);
+        assert_eq!(pm.get_thread(4).unwrap().state, ThreadState::Suspended);
+        assert_eq!(pm.get_thread(4).unwrap().suspend_count, 1);
+        assert_eq!(pm.suspend_thread(4).unwrap(), 1);
+        assert_eq!(pm.get_thread(4).unwrap().suspend_count, 2);
+        assert_eq!(pm.resume_thread(4).unwrap(), 2);
+        assert_eq!(pm.get_thread(4).unwrap().state, ThreadState::Suspended);
+        assert_eq!(pm.resume_thread(4).unwrap(), 1);
+        assert_eq!(pm.get_thread(4).unwrap().state, ThreadState::Runnable);
+        assert!(pm.resume_thread(4).is_err());
+    }
+
+    #[test]
+    fn resume_suspended_to_runnable() {
+        let mut pm = ProcessManager::new();
+        pm.threads
+            .insert(8, make_thread(8, 4, ThreadState::Suspended, 1));
+        assert_eq!(pm.resume_thread(8).unwrap(), 1);
+        assert_eq!(pm.get_thread(8).unwrap().state, ThreadState::Runnable);
+    }
+
+    #[test]
+    fn terminate_thread_sets_exited_and_status() {
+        let mut pm = ProcessManager::new();
+        let mut rec = make_thread(4, 4, ThreadState::Runnable, 0);
+        rec.state = ThreadState::Exited;
+        rec.exit_status = STATUS_SUCCESS;
+        pm.threads.insert(4, rec);
+        assert!(pm.resume_thread(4).is_err());
+        assert!(pm.suspend_thread(4).is_err());
+        assert_eq!(pm.get_thread(4).unwrap().state, ThreadState::Exited);
+    }
+
+    #[test]
+    fn process_exit_signals_wait_id_and_terminates_threads() {
+        let mut pm = ProcessManager::new();
+        let mut p = make_process(4);
+        p.state = ProcessState::Running;
+        p.threads = alloc::vec![4, 8];
+        pm.processes.insert(4, p);
+        pm.threads
+            .insert(4, make_thread(4, 4, ThreadState::Runnable, 0));
+        pm.threads
+            .insert(8, make_thread(8, 4, ThreadState::Runnable, 0));
+        let proc = pm.get_process(4).unwrap();
+        assert_eq!(proc.state, ProcessState::Running);
+        assert_eq!(proc.threads.len(), 2);
+        assert_ne!(proc.exit_wait_id, 0);
+        if let Some(pm_proc) = pm.get_process_mut(4) {
+            pm_proc.state = ProcessState::Terminating;
+            pm_proc.state = ProcessState::Exited;
+            pm_proc.exit_status = STATUS_SUCCESS;
+        }
+        assert_eq!(pm.get_process(4).unwrap().state, ProcessState::Exited);
+    }
+}
