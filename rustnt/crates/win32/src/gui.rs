@@ -108,8 +108,16 @@ impl Win32Gui {
     }
 
     pub fn begin_paint(&mut self, hwnd: Hwnd) -> bool {
-        self.paint_queues.insert(hwnd, Vec::new());
-        true
+        match self.wm.post_message(hwnd, WindowMessageKind::Paint) {
+            Ok(_) => {
+                self.paint_queues.insert(hwnd, Vec::new());
+                true
+            }
+            Err(status) => {
+                self.last_error = rtl_nt_status_to_dos_error(status);
+                false
+            }
+        }
     }
 
     pub fn gdi_submit(&mut self, hwnd: Hwnd, cmd: GdiCommand) -> bool {
