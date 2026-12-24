@@ -48,6 +48,36 @@ pub struct TebDescriptor {
     pub client_tid: u64,
 }
 
+/// Fixed user-mode addresses for PEB and TEB (x86-64 NT convention:
+/// PEB is at GS:0x60, TEB at GS:0; here we use fixed identity addresses
+/// for the bare-metal runtime until the kernel provides GS base).
+pub const PEB_ADDR: u64 = 0x10000;
+pub const TEB_ADDR: u64 = 0x20000;
+
+/// Write a PEB descriptor into user memory as little-endian u64 fields:
+/// [image_base, entry_point, process_parameters, loader_lock_held (u64 0/1)].
+pub fn write_peb(address_space: &mut AddressSpace, peb: &PebDescriptor) -> Result<(), NtStatus> {
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&peb.image_base.to_le_bytes());
+    buf.extend_from_slice(&peb.entry_point.to_le_bytes());
+    buf.extend_from_slice(&peb.process_parameters.to_le_bytes());
+    buf.extend_from_slice(&((peb.loader_lock_held as u64).to_le_bytes()));
+    address_space.write_user_memory(PEB_ADDR, &buf)
+}
+
+/// Write a TEB descriptor into user memory as little-endian fields:
+/// [stack_base, stack_limit, tls_slot, last_error (u32), client_pid, client_tid].
+pub fn write_teb(address_space: &mut AddressSpace, teb: &TebDescriptor) -> Result<(), NtStatus> {
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&teb.stack_base.to_le_bytes());
+    buf.extend_from_slice(&teb.stack_limit.to_le_bytes());
+    buf.extend_from_slice(&teb.tls_slot.to_le_bytes());
+    buf.extend_from_slice(&teb.last_error.to_le_bytes());
+    buf.extend_from_slice(&teb.client_pid.to_le_bytes());
+    buf.extend_from_slice(&teb.client_tid.to_le_bytes());
+    address_space.write_user_memory(TEB_ADDR, &buf)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ThreadRecord {
     pub tid: u64,
@@ -298,7 +328,84 @@ mod tests {
     use super::*;
     use alloc::collections::BTreeSet;
     use alloc::vec::Vec;
+    use rustnt_mm::BackingKind;
+    use rustnt_pal::{ResourceRef, VmProtection};
     use rustnt_se::Sid;
+
+    #[test]
+    fn peb_and_teb_are_written_to_user_memory() {
+        use rustnt_pal::MockPal;
+        let mut pal = MockPal::new();
+        let mut aspace = AddressSpace::new(ResourceRef {
+            slot: 1,
+            generation: 1,
+        });
+        aspace.reserve(&mut pal, PEB_ADDR, 0x1000, 1).unwrap();
+        aspace.reserve(&mut pal, TEB_ADDR, 0x1000, 1).unwrap();
+        aspace
+            .commit(
+                &mut pal,
+                PEB_ADDR,
+                0x1000,
+                VmProtection::ReadWrite,
+                BackingKind::Anonymous,
+                1,
+            )
+            .unwrap();
+        aspace
+            .commit(
+                &mut pal,
+                TEB_ADDR,
+                0x1000,
+                VmProtection::ReadWrite,
+                BackingKind::Anonymous,
+                1,
+            )
+            .unwrap();
+        let peb = PebDescriptor {
+            image_base: 0x140000000,
+            entry_point: 0x140001000,
+            process_parameters: 0x20000,
+            loader_lock_held: true,
+        };
+        write_peb(&mut aspace, &peb).unwrap();
+        let data = aspace.read_user_memory(PEB_ADDR, 32).unwrap();
+        assert_eq!(
+            u64::from_le_bytes(data[0..8].try_into().unwrap()),
+            0x140000000
+        );
+        assert_eq!(
+            u64::from_le_bytes(data[8..16].try_into().unwrap()),
+            0x140001000
+        );
+        assert_eq!(
+            u64::from_le_bytes(data[16..24].try_into().unwrap()),
+            0x20000
+        );
+        assert_eq!(u64::from_le_bytes(data[24..32].try_into().unwrap()), 1);
+
+        let teb = TebDescriptor {
+            stack_base: 0x300000,
+            stack_limit: 0x200000,
+            tls_slot: 0x400000,
+            last_error: 42,
+            client_pid: 4,
+            client_tid: 8,
+        };
+        write_teb(&mut aspace, &teb).unwrap();
+        let data = aspace.read_user_memory(TEB_ADDR, 36).unwrap();
+        assert_eq!(u64::from_le_bytes(data[0..8].try_into().unwrap()), 0x300000);
+        assert_eq!(
+            u64::from_le_bytes(data[8..16].try_into().unwrap()),
+            0x200000
+        );
+        assert_eq!(
+            u64::from_le_bytes(data[16..24].try_into().unwrap()),
+            0x400000
+        );
+        assert_eq!(u32::from_le_bytes(data[24..28].try_into().unwrap()), 42);
+        assert_eq!(u64::from_le_bytes(data[28..36].try_into().unwrap()), 4);
+    }
 
     fn make_thread(tid: u64, pid: u64, state: ThreadState, suspend_count: u32) -> ThreadRecord {
         ThreadRecord {
