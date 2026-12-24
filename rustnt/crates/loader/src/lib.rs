@@ -215,6 +215,7 @@ fn align_up_page(value: u64) -> u64 {
     (value + 0xFFF) & !0xFFF
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn map_pe_image(
     pal: &mut dyn Pal,
     addr_space: &mut AddressSpace,

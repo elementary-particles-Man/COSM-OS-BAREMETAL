@@ -5,9 +5,9 @@ use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use rustnt_abi::{NtStatus, STATUS_INVALID_HANDLE, STATUS_INVALID_PARAMETER, STATUS_SUCCESS};
 use rustnt_ke::Dispatcher;
-use rustnt_mm::AddressSpace;
+use rustnt_mm::{AddressSpace, BackingKind};
 use rustnt_ob::{HandleTable, NtObjectId, ObjectManager};
-use rustnt_pal::{Pal, ResourceRef};
+use rustnt_pal::{Pal, ResourceRef, VmProtection};
 use rustnt_se::Token;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -51,8 +51,28 @@ pub struct TebDescriptor {
 /// Fixed user-mode addresses for PEB and TEB (x86-64 NT convention:
 /// PEB is at GS:0x60, TEB at GS:0; here we use fixed identity addresses
 /// for the bare-metal runtime until the kernel provides GS base).
-pub const PEB_ADDR: u64 = 0x10000;
-pub const TEB_ADDR: u64 = 0x20000;
+pub const PEB_ADDR: u64 = 0x100000;
+pub const TEB_ADDR: u64 = 0x200000;
+/// Fixed address of the TLS slot table (zeroed on thread creation).
+pub const TLS_SLOT_ADDR: u64 = 0x300000;
+
+/// Reserve and commit a single page in `address_space` for use as a
+/// fixed-address structure (PEB, TEB, TLS slots).
+fn reserve_and_commit(
+    address_space: &mut AddressSpace,
+    pal: &mut dyn Pal,
+    addr: u64,
+) -> Result<(), NtStatus> {
+    address_space.reserve(pal, addr, 0x1000, 1)?;
+    address_space.commit(
+        pal,
+        addr,
+        0x1000,
+        VmProtection::ReadWrite,
+        BackingKind::Anonymous,
+        1,
+    )
+}
 
 /// Write a PEB descriptor into user memory as little-endian u64 fields:
 /// [image_base, entry_point, process_parameters, loader_lock_held (u64 0/1)].
@@ -149,7 +169,7 @@ impl ProcessManager {
 
     pub fn create_process(
         &mut self,
-        _pal: &mut dyn Pal,
+        pal: &mut dyn Pal,
         _ob: &mut ObjectManager,
         _ke: &mut Dispatcher,
         parent_pid: u64,
@@ -176,6 +196,9 @@ impl ProcessManager {
             exit_wait_id,
             job_id: None,
         };
+        // Reserve/commit the PEB page and write the initial PEB descriptor.
+        reserve_and_commit(&mut record.address_space, pal, PEB_ADDR)?;
+        write_peb(&mut record.address_space, &record.peb)?;
         record.state = ProcessState::Initialized;
         self.processes.insert(pid, record);
         Ok((pid, obj_id))
@@ -183,7 +206,7 @@ impl ProcessManager {
 
     pub fn create_thread(
         &mut self,
-        _pal: &mut dyn Pal,
+        pal: &mut dyn Pal,
         _ob: &mut ObjectManager,
         _ke: &mut Dispatcher,
         pid: u64,
@@ -199,6 +222,19 @@ impl ProcessManager {
         let obj_id = self.alloc_object_id();
         let exit_wait_id = self.alloc_wait_id();
 
+        let teb = TebDescriptor {
+            stack_base,
+            stack_limit,
+            tls_slot: TLS_SLOT_ADDR,
+            last_error: 0,
+            client_pid: pid,
+            client_tid: tid,
+        };
+        // Reserve/commit the TEB page and the TLS slot page, then write the TEB.
+        let proc = self.processes.get_mut(&pid).ok_or(STATUS_INVALID_HANDLE)?;
+        reserve_and_commit(&mut proc.address_space, pal, TEB_ADDR)?;
+        reserve_and_commit(&mut proc.address_space, pal, TLS_SLOT_ADDR)?;
+        write_teb(&mut proc.address_space, &teb)?;
         let record = ThreadRecord {
             tid,
             pid,
@@ -206,14 +242,7 @@ impl ProcessManager {
             state: ThreadState::CreatedSuspended,
             suspend_count: 1,
             exit_status: STATUS_SUCCESS,
-            teb: TebDescriptor {
-                stack_base,
-                stack_limit,
-                tls_slot: 0,
-                last_error: 0,
-                client_pid: pid,
-                client_tid: tid,
-            },
+            teb,
             exit_wait_id,
         };
         self.threads.insert(tid, record);
@@ -457,6 +486,70 @@ mod tests {
             exit_wait_id: 2,
             job_id: None,
         }
+    }
+
+    #[test]
+    fn create_process_and_thread_write_peb_and_teb() {
+        use rustnt_ke::Dispatcher;
+        use rustnt_ob::ObjectManager;
+        use rustnt_pal::MockPal;
+        let mut pm = ProcessManager::new();
+        let mut pal = MockPal::new();
+        let mut ob = ObjectManager::new();
+        let mut ke = Dispatcher::new();
+        let token = Token {
+            user: Sid::user(1000),
+            groups: alloc::vec![],
+            privileges: BTreeSet::new(),
+            exec_epoch: 1,
+            cosm_user_sec: 100,
+            cosm_exec_sec: 50,
+            impersonation_level: None,
+        };
+        let (pid, _) = pm
+            .create_process(
+                &mut pal,
+                &mut ob,
+                &mut ke,
+                0,
+                ResourceRef {
+                    slot: 1,
+                    generation: 1,
+                },
+                token,
+            )
+            .unwrap();
+        // PEB page was reserved/committed and the default PEB written (all zero).
+        let proc = pm.get_process(pid).unwrap();
+        assert_eq!(
+            proc.address_space.read_user_memory(PEB_ADDR, 32).unwrap(),
+            alloc::vec![0u8; 32]
+        );
+        let (tid, _) = pm
+            .create_thread(&mut pal, &mut ob, &mut ke, pid, 0x400000, 0x350000)
+            .unwrap();
+        let thread = pm.get_thread(tid).unwrap();
+        assert_eq!(thread.teb.tls_slot, TLS_SLOT_ADDR);
+        let proc = pm.get_process(pid).unwrap();
+        let data = proc.address_space.read_user_memory(TEB_ADDR, 36).unwrap();
+        assert_eq!(u64::from_le_bytes(data[0..8].try_into().unwrap()), 0x400000);
+        assert_eq!(
+            u64::from_le_bytes(data[8..16].try_into().unwrap()),
+            0x350000
+        );
+        assert_eq!(
+            u64::from_le_bytes(data[16..24].try_into().unwrap()),
+            TLS_SLOT_ADDR
+        );
+        assert_eq!(u32::from_le_bytes(data[24..28].try_into().unwrap()), 0);
+        assert_eq!(u64::from_le_bytes(data[28..36].try_into().unwrap()), pid);
+        // TLS slot page is committed and zeroed.
+        assert_eq!(
+            proc.address_space
+                .read_user_memory(TLS_SLOT_ADDR, 16)
+                .unwrap(),
+            alloc::vec![0u8; 16]
+        );
     }
 
     #[test]

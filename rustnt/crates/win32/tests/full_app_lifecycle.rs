@@ -189,6 +189,7 @@ fn e2e_wx_pe_rejected_and_rolled_back() {
     let image = parse_pe32_plus(&bytes).unwrap();
     let pid = ctx.pid;
     let proc = ctx.exec.ps.get_process_mut(pid).unwrap();
+    let baseline_vads = proc.address_space.vad_count();
     let err = map_pe_image(
         &mut pal,
         &mut proc.address_space,
@@ -201,7 +202,7 @@ fn e2e_wx_pe_rejected_and_rolled_back() {
     )
     .unwrap_err();
     assert_eq!(err, STATUS_ACCESS_DENIED);
-    assert_eq!(proc.address_space.vad_count(), 0);
+    assert_eq!(proc.address_space.vad_count(), baseline_vads);
 }
 
 #[test]
