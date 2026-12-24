@@ -48,6 +48,12 @@ pub struct TebDescriptor {
     pub client_tid: u64,
 }
 
+/// TLS callback reason codes (NT convention).
+pub const TLS_CALLBACK_PROCESS_ATTACH: u32 = 1;
+pub const TLS_CALLBACK_THREAD_ATTACH: u32 = 2;
+pub const TLS_CALLBACK_THREAD_DETACH: u32 = 3;
+pub const TLS_CALLBACK_PROCESS_DETACH: u32 = 4;
+
 /// Fixed user-mode addresses for PEB and TEB (x86-64 NT convention:
 /// PEB is at GS:0x60, TEB at GS:0; here we use fixed identity addresses
 /// for the bare-metal runtime until the kernel provides GS base).
@@ -168,6 +174,7 @@ pub struct ProcessRecord {
     pub threads: Vec<u64>,
     pub exit_wait_id: u64,
     pub job_id: Option<u64>,
+    pub tls_callbacks: Vec<u64>,
 }
 
 pub struct ProcessManager {
@@ -240,6 +247,7 @@ impl ProcessManager {
             threads: Vec::new(),
             exit_wait_id,
             job_id: None,
+            tls_callbacks: Vec::new(),
         };
         // Reserve/commit the PEB page and write the initial PEB descriptor.
         reserve_and_commit(&mut record.address_space, pal, PEB_ADDR)?;
@@ -411,6 +419,16 @@ impl ProcessManager {
             .write_user_memory(TLS_SLOT_ADDR + slot_index * 8, &value.to_le_bytes())
     }
 
+    /// Record TLS callback addresses parsed from the image TLS directory.
+    /// The callbacks themselves are not executed here; dispatch is
+    /// performed by the bare-metal entry path (pe_runner) with a
+    /// controlled fixture.
+    pub fn set_tls_callbacks(&mut self, pid: u64, callbacks: Vec<u64>) -> Result<(), NtStatus> {
+        let proc = self.processes.get_mut(&pid).ok_or(STATUS_INVALID_HANDLE)?;
+        proc.tls_callbacks = callbacks;
+        Ok(())
+    }
+
     pub fn get_process(&self, pid: u64) -> Option<&ProcessRecord> {
         self.processes.get(&pid)
     }
@@ -557,6 +575,7 @@ mod tests {
             threads: Vec::new(),
             exit_wait_id: 2,
             job_id: None,
+            tls_callbacks: Vec::new(),
         }
     }
 
@@ -774,6 +793,47 @@ mod tests {
             .read_user_memory(TLS_SLOT_ADDR, 5)
             .unwrap();
         assert_eq!(data, alloc::vec![0xAA, 0xBB, 0xCC, 0, 0]);
+    }
+
+    #[test]
+    fn set_tls_callbacks_records_addresses() {
+        use rustnt_ke::Dispatcher;
+        use rustnt_ob::ObjectManager;
+        use rustnt_pal::MockPal;
+        let mut pm = ProcessManager::new();
+        let mut pal = MockPal::new();
+        let mut ob = ObjectManager::new();
+        let mut ke = Dispatcher::new();
+        let token = Token {
+            user: Sid::user(1000),
+            groups: alloc::vec![],
+            privileges: BTreeSet::new(),
+            exec_epoch: 1,
+            cosm_user_sec: 100,
+            cosm_exec_sec: 50,
+            impersonation_level: None,
+        };
+        let (pid, _) = pm
+            .create_process(
+                &mut pal,
+                &mut ob,
+                &mut ke,
+                0,
+                ResourceRef {
+                    slot: 1,
+                    generation: 1,
+                },
+                token,
+            )
+            .unwrap();
+        pm.set_tls_callbacks(pid, alloc::vec![0x140002000, 0x140002010])
+            .unwrap();
+        assert_eq!(
+            pm.get_process(pid).unwrap().tls_callbacks,
+            alloc::vec![0x140002000, 0x140002010]
+        );
+        assert_eq!(TLS_CALLBACK_PROCESS_ATTACH, 1);
+        assert!(pm.set_tls_callbacks(999, alloc::vec![]).is_err());
     }
 
     #[test]
