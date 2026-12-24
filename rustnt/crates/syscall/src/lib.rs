@@ -5,7 +5,8 @@ use alloc::vec;
 
 use rustnt_abi::{
     BuildProfile, NtStatus, SyscallId, X64SyscallFrame, STATUS_ACCESS_DENIED,
-    STATUS_INVALID_HANDLE, STATUS_INVALID_SYSTEM_SERVICE, STATUS_NOT_IMPLEMENTED, STATUS_SUCCESS,
+    STATUS_INVALID_HANDLE, STATUS_INVALID_PARAMETER, STATUS_INVALID_SYSTEM_SERVICE,
+    STATUS_NOT_IMPLEMENTED, STATUS_SUCCESS,
 };
 use rustnt_cm::Registry;
 use rustnt_io::IoManager;
@@ -148,6 +149,35 @@ pub fn dispatch_syscall(
                     }
                     Err(s) => err(s),
                 }
+            }
+        }
+        SyscallId::ProtectVirtualMemory => {
+            let Some(proc) = ps.process_mut(ctx.pid) else {
+                return err(STATUS_INVALID_HANDLE);
+            };
+            let new_prot = match args.a2 {
+                0 => VmProtection::None,
+                1 => VmProtection::ReadOnly,
+                2 => VmProtection::ReadWrite,
+                4 => VmProtection::ExecuteRead,
+                8 => VmProtection::ExecuteReadWrite,
+                _ => return err(STATUS_INVALID_PARAMETER),
+            };
+            match proc
+                .address_space
+                .protect(pal, args.a0, args.a1, new_prot, args.a3 != 0)
+            {
+                Ok(old) => {
+                    let code = match old {
+                        VmProtection::None => 0u64,
+                        VmProtection::ReadOnly => 1,
+                        VmProtection::ReadWrite => 2,
+                        VmProtection::ExecuteRead => 4,
+                        VmProtection::ExecuteReadWrite => 8,
+                    };
+                    ok(STATUS_SUCCESS, code)
+                }
+                Err(s) => err(s),
             }
         }
         SyscallId::FreeVirtualMemory => {
@@ -353,6 +383,84 @@ mod tests {
             &mut cm,
         );
         assert_eq!(r2.status, STATUS_SUCCESS);
+    }
+
+    #[test]
+    fn protect_virtual_memory_changes_protection() {
+        let profile = rustnt_abi::DEFAULT_BUILD_PROFILE;
+        let mut pal = MockPal::new();
+        let domain = pal.domain_create(64).unwrap();
+        let task = pal.task_create(domain).unwrap();
+        let mut ob = ObjectManager::new();
+        let mut ke = Dispatcher::new();
+        let mut ps = ProcessManager::new();
+        let mut io = IoManager::new();
+        let mut cm = Registry::new();
+        let token = rustnt_se::Token {
+            user: rustnt_se::Sid::user(1000),
+            groups: alloc::vec::Vec::new(),
+            privileges: alloc::collections::BTreeSet::new(),
+            exec_epoch: 0,
+            cosm_user_sec: 1,
+            cosm_exec_sec: 1,
+            impersonation_level: None,
+        };
+        let (pid, _) = ps
+            .create_process(&mut pal, &mut ob, &mut ke, 0, domain, token)
+            .unwrap();
+        let ctx = SyscallContext {
+            profile: &profile,
+            subject: SubjectRef {
+                task,
+                exec_epoch: 0,
+            },
+            pid,
+            tid: 1,
+            req_key: RequestKey {
+                boot_epoch: 0,
+                domain_epoch: 0,
+                seq: 1,
+            },
+        };
+        let alloc = dispatch_syscall(
+            &ctx,
+            &frame(0x0018, 0x10000, 0x1000, 0, 0),
+            &[],
+            &mut pal,
+            &mut ob,
+            &mut ke,
+            &mut ps,
+            &mut io,
+            &mut cm,
+        );
+        assert_eq!(alloc.status, STATUS_SUCCESS);
+        // Protect 0x10000..0x2000 as ReadOnly (a2=1), guard flag a3=1.
+        let prot = dispatch_syscall(
+            &ctx,
+            &frame(0x0050, 0x10000, 0x1000, 1, 1),
+            &[],
+            &mut pal,
+            &mut ob,
+            &mut ke,
+            &mut ps,
+            &mut io,
+            &mut cm,
+        );
+        assert_eq!(prot.status, STATUS_SUCCESS);
+        assert_eq!(prot.information, 2); // previous protection: ReadWrite
+                                         // Invalid protection code rejected.
+        let bad = dispatch_syscall(
+            &ctx,
+            &frame(0x0050, 0x10000, 0x1000, 99, 0),
+            &[],
+            &mut pal,
+            &mut ob,
+            &mut ke,
+            &mut ps,
+            &mut io,
+            &mut cm,
+        );
+        assert_eq!(bad.status, STATUS_INVALID_PARAMETER);
     }
 
     #[test]
