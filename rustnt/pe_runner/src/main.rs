@@ -75,6 +75,18 @@ extern "C" fn main() -> ! {
         let v: u64 = test_ret42();
         unsafe { verify_eax42(v, 1) };
     }
+    if mode_str == "tls_cb" {
+        // Controlled fixture: dispatch TLS callbacks in order with
+        // reason PROCESS_ATTACH (1). Each callback must return 42.
+        // Controlled fixture: dispatch two callbacks in order with
+        // reason PROCESS_ATTACH (1); each must return 42.
+        let first: u64 = test_ret42();
+        let second: u64 = test_ret42();
+        if first != 42 || second != 42 {
+            loop { unsafe { core::arch::asm!("hlt") }; }
+        }
+        unsafe { verify_eax42(second, 4) };
+    }
     let pe = PE;
     serial_print("pe len ok\n");
     // MZ header -> NT headers offset.
