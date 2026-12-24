@@ -4,7 +4,7 @@ extern crate alloc;
 use alloc::collections::{BTreeMap, VecDeque};
 use alloc::vec::Vec;
 
-use rustnt_abi::{NtStatus, STATUS_INVALID_HANDLE};
+use rustnt_abi::{NtStatus, STATUS_INVALID_HANDLE, STATUS_INVALID_PARAMETER};
 #[allow(unused_imports)]
 use rustnt_pal as _;
 
@@ -68,10 +68,51 @@ pub trait XwinAdapter {
     fn present(&mut self, surface_id: SurfaceId) -> Result<(), NtStatus>;
 }
 
+// Logical frame layer for the real Xwin (Waybroker) contract, Mock-only.
+// Real transport (Unix socket JSON) is deliberately not implemented here.
+// Surface identity stays the internal u64; `surface_key` is the string id
+// the real DisplayCommand would carry, recorded for correspondence checks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SurfaceDescriptor {
+    pub surface_key: alloc::string::String,
+    pub app_id: alloc::string::String,
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub z: i32,
+    pub visible: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PixelPayload {
+    pub width: u32,
+    pub height: u32,
+    pub stride: u32,
+    pub format: u32,
+    pub generation: u64,
+    pub pixels: Vec<u8>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FramePresented {
+    pub commit_id: u64,
+    pub surface_key: alloc::string::String,
+    pub generation: u64,
+}
+
+pub const PIXEL_FORMAT_XRGB8888: u32 = 1;
+pub const PIXEL_FORMAT_ARGB8888: u32 = 0;
+/// Xwin-side rejection (not an NTSTATUS): payload generation is stale.
+pub const STATUS_STALE_GENERATION: NtStatus = -1073741821;
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MockXwinAdapter {
     pub surfaces: BTreeMap<SurfaceId, (WindowRect, u64)>,
     pub next_surface: u64,
+    pub frames: BTreeMap<SurfaceId, u64>,
+    pub presented: VecDeque<FramePresented>,
+    pub next_commit: u64,
 }
 
 impl MockXwinAdapter {
@@ -79,7 +120,46 @@ impl MockXwinAdapter {
         Self {
             surfaces: BTreeMap::new(),
             next_surface: 1,
+            frames: BTreeMap::new(),
+            presented: VecDeque::new(),
+            next_commit: 1,
         }
+    }
+
+    /// Commit a logical frame. Rejects stale (non-increasing) generations and
+    /// pixel payloads whose size does not match width*height*4 (XRGB8888/ARGB8888).
+    pub fn commit_frame(
+        &mut self,
+        surface_id: SurfaceId,
+        descriptor: &SurfaceDescriptor,
+        payload: &PixelPayload,
+    ) -> Result<u64, NtStatus> {
+        if !self.surfaces.contains_key(&surface_id) {
+            return Err(STATUS_INVALID_HANDLE);
+        }
+        let expected = (payload.width as usize)
+            .saturating_mul(payload.height as usize)
+            .saturating_mul(4);
+        if payload.pixels.len() != expected || payload.stride < payload.width * 4 {
+            return Err(STATUS_INVALID_PARAMETER);
+        }
+        let last = self.frames.get(&surface_id).copied().unwrap_or(0);
+        if payload.generation <= last {
+            return Err(STATUS_STALE_GENERATION);
+        }
+        self.frames.insert(surface_id, payload.generation);
+        let commit_id = self.next_commit;
+        self.next_commit += 1;
+        self.presented.push_back(FramePresented {
+            commit_id,
+            surface_key: descriptor.surface_key.clone(),
+            generation: payload.generation,
+        });
+        Ok(commit_id)
+    }
+
+    pub fn poll_presented(&mut self) -> Option<FramePresented> {
+        self.presented.pop_front()
     }
 
     pub fn present_count(&self, surface_id: SurfaceId) -> Option<u64> {
@@ -392,6 +472,44 @@ mod tests {
         assert!(wm.destroy_window(&mut adapter, hwnd).is_err());
         assert!(wm.post_message(9999, WindowMessageKind::Paint).is_err());
         assert!(wm.pop_message(9999).is_err());
+    }
+
+    #[test]
+    fn logical_frame_rejects_stale_generation_and_bad_pixels() {
+        let mut adapter = MockXwinAdapter::new();
+        let id = adapter.create_surface(rect()).unwrap();
+        let desc = SurfaceDescriptor {
+            surface_key: "surf-1".into(),
+            app_id: "test".into(),
+            x: 0,
+            y: 0,
+            width: 2,
+            height: 2,
+            z: 0,
+            visible: true,
+        };
+        let payload = PixelPayload {
+            width: 2,
+            height: 2,
+            stride: 8,
+            format: PIXEL_FORMAT_XRGB8888,
+            generation: 1,
+            pixels: vec![0u8; 16],
+        };
+        assert_eq!(adapter.commit_frame(id, &desc, &payload).unwrap(), 1);
+        // Same generation is stale.
+        assert_eq!(
+            adapter.commit_frame(id, &desc, &payload).unwrap_err(),
+            STATUS_STALE_GENERATION
+        );
+        // Wrong pixel count rejected.
+        let mut bad = payload.clone();
+        bad.generation = 2;
+        bad.pixels = vec![0u8; 15];
+        assert!(adapter.commit_frame(id, &desc, &bad).is_err());
+        // Async presentation is distinct from commit acceptance.
+        assert_eq!(adapter.poll_presented().unwrap().commit_id, 1);
+        assert!(adapter.poll_presented().is_none());
     }
 
     #[test]
