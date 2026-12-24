@@ -1,0 +1,13 @@
+[package]
+name = "pe_runner"
+version = "0.1.0"
+edition = "2021"
+
+[profile.release]
+panic = "abort"
+opt-level = 1
+
+[workspace]
+
+[build-dependencies]
+cc = "1"
