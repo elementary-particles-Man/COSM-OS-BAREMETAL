@@ -5,8 +5,8 @@ use alloc::collections::btree_map::BTreeMap;
 use alloc::vec::Vec;
 
 use rustnt_abi::{
-    NtStatus, STATUS_ACCESS_VIOLATION, STATUS_CONFLICTING_ADDRESSES, STATUS_INVALID_PARAMETER,
-    STATUS_MEMORY_NOT_ALLOCATED, USER_ADDR_MAX,
+    NtStatus, STATUS_ACCESS_DENIED, STATUS_ACCESS_VIOLATION, STATUS_CONFLICTING_ADDRESSES,
+    STATUS_INVALID_PARAMETER, STATUS_MEMORY_NOT_ALLOCATED, USER_ADDR_MAX,
 };
 use rustnt_pal::{Pal, ResourceRef, UserRange, VmProtection};
 
@@ -95,6 +95,7 @@ fn find_containing(vads: &BTreeMap<u64, VadEntry>, addr: u64) -> Option<(&u64, &
 pub struct AddressSpace {
     domain: ResourceRef,
     vads: BTreeMap<u64, VadEntry>,
+    user_memory: BTreeMap<u64, u8>,
 }
 
 impl AddressSpace {
@@ -102,7 +103,62 @@ impl AddressSpace {
         Self {
             domain,
             vads: BTreeMap::new(),
+            user_memory: BTreeMap::new(),
         }
+    }
+
+    fn check_user_access(&self, addr: u64, length: u64, write: bool) -> Result<(), NtStatus> {
+        if length == 0 {
+            return Err(STATUS_INVALID_PARAMETER);
+        }
+        let end = addr.checked_add(length).ok_or(STATUS_INVALID_PARAMETER)?;
+        if addr > USER_ADDR_MAX || end > USER_ADDR_MAX {
+            return Err(STATUS_ACCESS_VIOLATION);
+        }
+        let Some((_, entry)) = find_entry(&self.vads, addr, length) else {
+            return Err(STATUS_MEMORY_NOT_ALLOCATED);
+        };
+        if entry.state != VadState::Committed {
+            return Err(STATUS_MEMORY_NOT_ALLOCATED);
+        }
+        let readable = matches!(
+            entry.protection,
+            VmProtection::ReadOnly
+                | VmProtection::ReadWrite
+                | VmProtection::ExecuteRead
+                | VmProtection::ExecuteReadWrite
+        );
+        let writable = matches!(
+            entry.protection,
+            VmProtection::ReadWrite | VmProtection::ExecuteReadWrite
+        );
+        if write && !writable {
+            return Err(STATUS_ACCESS_DENIED);
+        }
+        if !write && !readable {
+            return Err(STATUS_ACCESS_DENIED);
+        }
+        Ok(())
+    }
+
+    pub fn write_user_memory(&mut self, addr: u64, data: &[u8]) -> Result<(), NtStatus> {
+        self.check_user_access(addr, data.len() as u64, true)?;
+        for (i, byte) in data.iter().enumerate() {
+            self.user_memory.insert(addr + i as u64, *byte);
+        }
+        Ok(())
+    }
+
+    pub fn read_user_memory(&self, addr: u64, length: u64) -> Result<Vec<u8>, NtStatus> {
+        self.check_user_access(addr, length, false)?;
+        Ok((0..length)
+            .map(|offset| *self.user_memory.get(&(addr + offset)).unwrap_or(&0))
+            .collect())
+    }
+
+    pub fn read_user_u64(&self, addr: u64) -> Result<u64, NtStatus> {
+        let bytes = self.read_user_memory(addr, 8)?;
+        Ok(u64::from_le_bytes(bytes.try_into().unwrap()))
     }
 
     pub fn domain(&self) -> ResourceRef {

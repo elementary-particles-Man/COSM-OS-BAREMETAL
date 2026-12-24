@@ -2,9 +2,10 @@
 extern crate alloc;
 
 use alloc::vec;
+use alloc::vec::Vec;
 
 use rustnt_abi::{
-    BuildProfile, NtStatus, SyscallId, X64SyscallFrame, STATUS_ACCESS_DENIED,
+    BuildProfile, Handle, NtStatus, SyscallId, X64SyscallFrame, STATUS_ACCESS_DENIED,
     STATUS_INVALID_HANDLE, STATUS_INVALID_PARAMETER, STATUS_INVALID_SYSTEM_SERVICE,
     STATUS_NOT_IMPLEMENTED, STATUS_SUCCESS,
 };
@@ -205,6 +206,62 @@ pub fn dispatch_syscall(
                     Ok(h) => ok(STATUS_SUCCESS, h),
                     Err(s) => err(s),
                 },
+                Err(s) => err(s),
+            }
+        }
+        SyscallId::WaitForMultipleObjects => {
+            if args.a0 == 0 {
+                return err(STATUS_INVALID_PARAMETER);
+            }
+            let Some(proc) = ps.process_mut(ctx.pid) else {
+                return err(STATUS_INVALID_HANDLE);
+            };
+            let mut wait_ids: Vec<WaitObjId> = Vec::new();
+            for i in 0..args.a0 {
+                let addr = match args.a1.checked_add(i * 8) {
+                    Some(a) => a,
+                    None => return err(STATUS_INVALID_PARAMETER),
+                };
+                let handle = match proc.address_space.read_user_u64(addr) {
+                    Ok(h) => h,
+                    Err(s) => return err(s),
+                };
+                let entry = match proc.handles.lookup(handle as Handle) {
+                    Ok(e) => e,
+                    Err(s) => return err(s),
+                };
+                let header = match ob.get(entry.object) {
+                    Some(h) => h,
+                    None => return err(STATUS_INVALID_HANDLE),
+                };
+                if !matches!(
+                    header.kind,
+                    ObjectKind::Event
+                        | ObjectKind::Semaphore
+                        | ObjectKind::Mutant
+                        | ObjectKind::Timer
+                ) {
+                    return err(STATUS_INVALID_PARAMETER);
+                }
+                let Some(wait_id) = header.data_id else {
+                    return err(STATUS_INVALID_HANDLE);
+                };
+                wait_ids.push(wait_id);
+            }
+            match ke.wait(
+                pal,
+                ctx.subject.task,
+                ctx.tid as ThreadId,
+                wait_ids,
+                if args.a2 != 0 {
+                    WaitType::WaitAll
+                } else {
+                    WaitType::WaitAny
+                },
+                args.a3 != 0,
+                None,
+            ) {
+                Ok(s) => ok(s, 0),
                 Err(s) => err(s),
             }
         }
@@ -461,6 +518,88 @@ mod tests {
             &mut cm,
         );
         assert_eq!(bad.status, STATUS_INVALID_PARAMETER);
+    }
+
+    #[test]
+    fn wait_for_multiple_objects_reads_handle_array_from_user_memory() {
+        let profile = rustnt_abi::DEFAULT_BUILD_PROFILE;
+        let mut pal = MockPal::new();
+        let domain = pal.domain_create(64).unwrap();
+        let task = pal.task_create(domain).unwrap();
+        let mut ob = ObjectManager::new();
+        let mut ke = Dispatcher::new();
+        let mut ps = ProcessManager::new();
+        let mut io = IoManager::new();
+        let mut cm = Registry::new();
+        let token = rustnt_se::Token {
+            user: rustnt_se::Sid::user(1000),
+            groups: alloc::vec::Vec::new(),
+            privileges: alloc::collections::BTreeSet::new(),
+            exec_epoch: 0,
+            cosm_user_sec: 1,
+            cosm_exec_sec: 1,
+            impersonation_level: None,
+        };
+        let (pid, _) = ps
+            .create_process(&mut pal, &mut ob, &mut ke, 0, domain, token)
+            .unwrap();
+        let ctx = SyscallContext {
+            profile: &profile,
+            subject: SubjectRef {
+                task,
+                exec_epoch: 0,
+            },
+            pid,
+            tid: 1,
+            req_key: RequestKey {
+                boot_epoch: 0,
+                domain_epoch: 0,
+                seq: 1,
+            },
+        };
+        // Allocate a user page, then create a signaled event.
+        let alloc = dispatch_syscall(
+            &ctx,
+            &frame(0x0018, 0x10000, 0x1000, 0, 0),
+            &[],
+            &mut pal,
+            &mut ob,
+            &mut ke,
+            &mut ps,
+            &mut io,
+            &mut cm,
+        );
+        assert_eq!(alloc.status, STATUS_SUCCESS);
+        let event = dispatch_syscall(
+            &ctx,
+            &frame(0x0048, 0, 1, 0, 0),
+            &[],
+            &mut pal,
+            &mut ob,
+            &mut ke,
+            &mut ps,
+            &mut io,
+            &mut cm,
+        );
+        assert_eq!(event.status, STATUS_SUCCESS);
+        // Write the handle array into user memory via the AddressSpace API.
+        ps.process_mut(pid)
+            .unwrap()
+            .address_space
+            .write_user_memory(0x10000, &event.information.to_le_bytes())
+            .unwrap();
+        let wait = dispatch_syscall(
+            &ctx,
+            &frame(0x005B, 1, 0x10000, 1, 0),
+            &[],
+            &mut pal,
+            &mut ob,
+            &mut ke,
+            &mut ps,
+            &mut io,
+            &mut cm,
+        );
+        assert_eq!(wait.status, STATUS_SUCCESS);
     }
 
     #[test]
