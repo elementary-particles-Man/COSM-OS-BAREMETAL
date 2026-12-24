@@ -1,9 +1,13 @@
 use alloc::collections::BTreeMap;
+use alloc::format;
+use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
+use rustnt_abi::STATUS_INVALID_HANDLE;
 use rustnt_ntdll::rtl_nt_status_to_dos_error;
 use rustnt_xwin_bridge::{
-    Hwnd, WindowManager, WindowMessage, WindowMessageKind, WindowRect, XwinAdapter,
+    Hwnd, MockXwinAdapter, PixelPayload, SurfaceDescriptor, WindowManager, WindowMessage,
+    WindowMessageKind, WindowRect, XwinAdapter,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,6 +30,7 @@ pub enum GdiCommand {
 pub struct Win32Gui {
     pub wm: WindowManager,
     pub paint_queues: BTreeMap<Hwnd, Vec<GdiCommand>>,
+    pub paint_generations: BTreeMap<Hwnd, u64>,
     pub last_error: u32,
 }
 
@@ -43,6 +48,7 @@ impl Win32Gui {
         Self {
             wm: WindowManager::new(),
             paint_queues: BTreeMap::new(),
+            paint_generations: BTreeMap::new(),
             last_error: 0,
         }
     }
@@ -68,6 +74,7 @@ impl Win32Gui {
         match self.wm.destroy_window(adapter, hwnd) {
             Ok(()) => {
                 self.paint_queues.remove(&hwnd);
+                self.paint_generations.remove(&hwnd);
                 true
             }
             Err(status) => {
@@ -147,6 +154,59 @@ impl Win32Gui {
         }
     }
 
+    /// Commit the queued paint commands as one logical frame through the
+    /// mock Xwin adapter, then consume the asynchronous presentation event.
+    /// Returns the commit_id on success. The paint queue is only cleared
+    /// after the frame is committed and presented.
+    pub fn end_paint_frame(&mut self, adapter: &mut MockXwinAdapter, hwnd: Hwnd) -> Option<u64> {
+        let entry = self.wm.windows.get(&hwnd)?;
+        if !entry.alive {
+            self.last_error = rtl_nt_status_to_dos_error(STATUS_INVALID_HANDLE);
+            return None;
+        }
+        let rect = entry.rect;
+        let generation = self
+            .paint_generations
+            .get(&hwnd)
+            .copied()
+            .unwrap_or(0)
+            .saturating_add(1);
+        let descriptor = SurfaceDescriptor {
+            surface_key: format!("hwnd:{}", hwnd),
+            app_id: "rustnt-win32".into(),
+            x: rect.x,
+            y: rect.y,
+            width: rect.width,
+            height: rect.height,
+            z: 0,
+            visible: true,
+        };
+        let pixels = vec![0u8; (rect.width as usize) * (rect.height as usize) * 4];
+        let payload = PixelPayload {
+            width: rect.width,
+            height: rect.height,
+            stride: rect.width * 4,
+            format: 1,
+            generation,
+            pixels,
+        };
+        match adapter.commit_frame(entry.surface_id, &descriptor, &payload) {
+            Ok(commit_id) => {
+                let presented = adapter.poll_presented();
+                if presented.is_none() || presented.unwrap().commit_id != commit_id {
+                    return None;
+                }
+                self.paint_generations.insert(hwnd, generation);
+                self.paint_queues.remove(&hwnd);
+                Some(commit_id)
+            }
+            Err(status) => {
+                self.last_error = rtl_nt_status_to_dos_error(status);
+                None
+            }
+        }
+    }
+
     pub fn get_last_error(&self) -> u32 {
         self.last_error
     }
@@ -202,6 +262,29 @@ mod tests {
         assert!(!gui.paint_queues.contains_key(&hwnd));
         assert!(gui.destroy_window(&mut adapter, hwnd));
         assert_eq!(gui.get_last_error(), 0);
+    }
+
+    #[test]
+    fn win32_gui_end_paint_frame_commits_and_releases() {
+        let mut gui = Win32Gui::new();
+        let mut adapter = MockXwinAdapter::new();
+        let rect = WindowRect {
+            x: 0,
+            y: 0,
+            width: 4,
+            height: 4,
+        };
+        let hwnd = gui.create_window(&mut adapter, rect).expect("create");
+        assert!(gui.begin_paint(hwnd));
+        assert!(gui.gdi_submit(hwnd, GdiCommand::Clear(0)));
+        assert_eq!(gui.end_paint_frame(&mut adapter, hwnd), Some(1));
+        assert!(!gui.paint_queues.contains_key(&hwnd));
+        assert_eq!(gui.paint_generations.get(&hwnd), Some(&1));
+        assert!(gui.begin_paint(hwnd));
+        assert_eq!(gui.end_paint_frame(&mut adapter, hwnd), Some(2));
+        assert!(gui.destroy_window(&mut adapter, hwnd));
+        assert!(!gui.paint_generations.contains_key(&hwnd));
+        assert!(gui.end_paint_frame(&mut adapter, hwnd).is_none());
     }
 
     #[test]

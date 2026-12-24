@@ -181,7 +181,10 @@ impl XwinAdapter for MockXwinAdapter {
 
     fn destroy_surface(&mut self, surface_id: SurfaceId) -> Result<(), NtStatus> {
         match self.surfaces.remove(&surface_id) {
-            Some(_) => Ok(()),
+            Some(_) => {
+                self.frames.remove(&surface_id);
+                Ok(())
+            }
             None => Err(STATUS_INVALID_HANDLE),
         }
     }
