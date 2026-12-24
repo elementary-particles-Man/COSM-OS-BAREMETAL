@@ -365,6 +365,33 @@ impl ProcessManager {
         Ok(())
     }
 
+    /// Reflect a loaded image into the process PEB and update the record.
+    /// Called after `map_pe_image` with the mapped base and entry point.
+    pub fn set_image(
+        &mut self,
+        pid: u64,
+        pal: &mut dyn Pal,
+        image_base: u64,
+        entry_point: u64,
+    ) -> Result<PebDescriptor, NtStatus> {
+        let proc = self.processes.get_mut(&pid).ok_or(STATUS_INVALID_HANDLE)?;
+        let peb = init_peb_image(&mut proc.address_space, pal, image_base, entry_point)?;
+        proc.peb = peb;
+        Ok(peb)
+    }
+
+    /// Write a u64 TLS slot value at `TLS_SLOT_ADDR + slot_index * 8`.
+    pub fn write_tls_slot(
+        &mut self,
+        pid: u64,
+        slot_index: u64,
+        value: u64,
+    ) -> Result<(), NtStatus> {
+        let proc = self.processes.get_mut(&pid).ok_or(STATUS_INVALID_HANDLE)?;
+        proc.address_space
+            .write_user_memory(TLS_SLOT_ADDR + slot_index * 8, &value.to_le_bytes())
+    }
+
     pub fn get_process(&self, pid: u64) -> Option<&ProcessRecord> {
         self.processes.get(&pid)
     }
@@ -623,6 +650,68 @@ mod tests {
         assert_eq!(
             u64::from_le_bytes(data[8..16].try_into().unwrap()),
             0x140001000
+        );
+    }
+
+    #[test]
+    fn set_image_and_write_tls_slot() {
+        use rustnt_ke::Dispatcher;
+        use rustnt_ob::ObjectManager;
+        use rustnt_pal::MockPal;
+        let mut pm = ProcessManager::new();
+        let mut pal = MockPal::new();
+        let mut ob = ObjectManager::new();
+        let mut ke = Dispatcher::new();
+        let token = Token {
+            user: Sid::user(1000),
+            groups: alloc::vec![],
+            privileges: BTreeSet::new(),
+            exec_epoch: 1,
+            cosm_user_sec: 100,
+            cosm_exec_sec: 50,
+            impersonation_level: None,
+        };
+        let (pid, _) = pm
+            .create_process(
+                &mut pal,
+                &mut ob,
+                &mut ke,
+                0,
+                ResourceRef {
+                    slot: 1,
+                    generation: 1,
+                },
+                token,
+            )
+            .unwrap();
+        let peb = pm
+            .set_image(pid, &mut pal, 0x140000000, 0x140001000)
+            .unwrap();
+        assert_eq!(peb.image_base, 0x140000000);
+        assert_eq!(pm.get_process(pid).unwrap().peb.entry_point, 0x140001000);
+        pm.create_thread(&mut pal, &mut ob, &mut ke, pid, 0x400000, 0x350000)
+            .unwrap();
+        pm.write_tls_slot(pid, 1, 0xDEADBEEF).unwrap();
+        let proc = pm.get_process(pid).unwrap();
+        assert_eq!(
+            u64::from_le_bytes(
+                proc.address_space
+                    .read_user_memory(TLS_SLOT_ADDR + 8, 8)
+                    .unwrap()
+                    .try_into()
+                    .unwrap()
+            ),
+            0xDEADBEEF
+        );
+        assert_eq!(
+            u64::from_le_bytes(
+                proc.address_space
+                    .read_user_memory(TLS_SLOT_ADDR, 8)
+                    .unwrap()
+                    .try_into()
+                    .unwrap()
+            ),
+            0
         );
     }
 
