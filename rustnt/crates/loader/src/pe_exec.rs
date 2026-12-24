@@ -487,6 +487,29 @@ pub fn parse_tls_directory(
     })
 }
 
+/// Extract the TLS raw data bytes between `start_raw_data` and
+/// `end_raw_data` (virtual addresses) from the image buffer. The
+/// caller copies them to the TLS slot area and then zero-fills
+/// `info.size_of_zero_fill` bytes.
+pub fn extract_tls_raw_data(
+    image_buf: &[u8],
+    info: &TlsInfo,
+    image_base: u64,
+) -> Result<Vec<u8>, NtStatus> {
+    let start_rva = info
+        .start_raw_data
+        .checked_sub(image_base)
+        .ok_or(STATUS_INVALID_IMAGE_FORMAT)? as usize;
+    let end_rva = info
+        .end_raw_data
+        .checked_sub(image_base)
+        .ok_or(STATUS_INVALID_IMAGE_FORMAT)? as usize;
+    if start_rva > end_rva || end_rva > image_buf.len() {
+        return Err(STATUS_INVALID_IMAGE_FORMAT);
+    }
+    Ok(image_buf[start_rva..end_rva].to_vec())
+}
+
 pub fn bind_iat(
     image_buf: &mut [u8],
     module: &ImportModule,
@@ -668,6 +691,25 @@ mod tests {
             vec![image_base + 0x2000, image_base + 0x2010]
         );
         assert_eq!(info.size_of_zero_fill, 16);
+    }
+
+    #[test]
+    fn tls_extract_raw_data_and_zero_fill() {
+        let mut buf = vec![0u8; 0x2000];
+        let tls_rva = 0x1000u32;
+        let image_base = 0x140000000u64;
+        write_u64(&mut buf, 0x1000, image_base + 0x1800);
+        write_u64(&mut buf, 0x1008, image_base + 0x1810);
+        write_u64(&mut buf, 0x1010, 0);
+        write_u32(&mut buf, 0x1020, 8);
+        buf[0x1800] = 0xAA;
+        buf[0x1808] = 0xBB;
+        let info = parse_tls_directory(&buf, tls_rva, image_base).unwrap();
+        let raw = extract_tls_raw_data(&buf, &info, image_base).unwrap();
+        assert_eq!(raw.len(), 16);
+        assert_eq!(raw[0], 0xAA);
+        assert_eq!(raw[8], 0xBB);
+        assert_eq!(info.size_of_zero_fill, 8);
     }
 
     #[test]

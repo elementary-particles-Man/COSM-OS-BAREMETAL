@@ -356,8 +356,17 @@ mod tests {
         assert_eq!(image.sections.len(), 1);
         let mut pal = MockPal::new();
         let mut aspace = make_addr_space(&mut pal, 2);
-        let (base, entry) =
-            map_pe_image(&mut pal, &mut aspace, &image, &bytes, 0x140000000, 42, 1, false).unwrap();
+        let (base, entry) = map_pe_image(
+            &mut pal,
+            &mut aspace,
+            &image,
+            &bytes,
+            0x140000000,
+            42,
+            1,
+            false,
+        )
+        .unwrap();
         assert_eq!(base, 0x140000000);
         assert_eq!(entry, 0x140001000);
     }
@@ -400,7 +409,16 @@ mod tests {
         let image = parse_pe32_plus(&bytes).unwrap();
         let mut pal = MockPal::new();
         let mut aspace = make_addr_space(&mut pal, 2);
-        let result = map_pe_image(&mut pal, &mut aspace, &image, &bytes, 0x140000000, 42, 1, false);
+        let result = map_pe_image(
+            &mut pal,
+            &mut aspace,
+            &image,
+            &bytes,
+            0x140000000,
+            42,
+            1,
+            false,
+        );
         assert_eq!(result.unwrap_err(), STATUS_ACCESS_DENIED);
         assert_eq!(aspace.vad_count(), 0);
     }

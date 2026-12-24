@@ -111,6 +111,25 @@ pub fn init_peb_image(
     Ok(peb)
 }
 
+/// Write TLS raw data at TLS_SLOT_ADDR and zero-fill `zero_fill`
+/// bytes immediately after it.
+pub fn write_tls_raw(
+    address_space: &mut AddressSpace,
+    raw: &[u8],
+    zero_fill: u32,
+) -> Result<(), NtStatus> {
+    if !raw.is_empty() {
+        address_space.write_user_memory(TLS_SLOT_ADDR, raw)?;
+    }
+    if zero_fill > 0 {
+        address_space.write_user_memory(
+            TLS_SLOT_ADDR + raw.len() as u64,
+            &alloc::vec![0u8; zero_fill as usize],
+        )?;
+    }
+    Ok(())
+}
+
 /// Write a TEB descriptor into user memory as little-endian fields:
 /// [stack_base, stack_limit, tls_slot, last_error (u32), client_pid, client_tid].
 pub fn write_teb(address_space: &mut AddressSpace, teb: &TebDescriptor) -> Result<(), NtStatus> {
@@ -713,6 +732,48 @@ mod tests {
             ),
             0
         );
+    }
+
+    #[test]
+    fn write_tls_raw_copies_and_zero_fills() {
+        use rustnt_ke::Dispatcher;
+        use rustnt_ob::ObjectManager;
+        use rustnt_pal::MockPal;
+        let mut pm = ProcessManager::new();
+        let mut pal = MockPal::new();
+        let mut ob = ObjectManager::new();
+        let mut ke = Dispatcher::new();
+        let token = Token {
+            user: Sid::user(1000),
+            groups: alloc::vec![],
+            privileges: BTreeSet::new(),
+            exec_epoch: 1,
+            cosm_user_sec: 100,
+            cosm_exec_sec: 50,
+            impersonation_level: None,
+        };
+        let (pid, _) = pm
+            .create_process(
+                &mut pal,
+                &mut ob,
+                &mut ke,
+                0,
+                ResourceRef {
+                    slot: 1,
+                    generation: 1,
+                },
+                token,
+            )
+            .unwrap();
+        pm.create_thread(&mut pal, &mut ob, &mut ke, pid, 0x400000, 0x350000)
+            .unwrap();
+        let proc = pm.get_process_mut(pid).unwrap();
+        write_tls_raw(&mut proc.address_space, &[0xAA, 0xBB, 0xCC], 2).unwrap();
+        let data = proc
+            .address_space
+            .read_user_memory(TLS_SLOT_ADDR, 5)
+            .unwrap();
+        assert_eq!(data, alloc::vec![0xAA, 0xBB, 0xCC, 0, 0]);
     }
 
     #[test]
