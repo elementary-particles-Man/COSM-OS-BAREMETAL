@@ -27,4 +27,13 @@ fn real_mingw_pe_parse_map_and_read_entry_bytes() {
     // Entry bytes must be readable from user memory: mov eax, 42; ret
     let opcode = aspace.read_user_memory(entry, 4).expect("read entry");
     assert_eq!(opcode, vec![0xB8, 42, 0x00, 0x00]);
+    // The loaded image location must be reflected into the PEB.
+    let peb = rustnt_ps::init_peb_image(&mut aspace, &mut pal, base, entry).expect("init peb");
+    assert_eq!(peb.image_base, 0x140000000);
+    assert_eq!(peb.entry_point, 0x140001000);
+    let data = aspace
+        .read_user_memory(rustnt_ps::PEB_ADDR, 32)
+        .expect("read peb");
+    assert_eq!(u64::from_le_bytes(data[0..8].try_into().unwrap()), 0x140000000);
+    assert_eq!(u64::from_le_bytes(data[8..16].try_into().unwrap()), 0x140001000);
 }

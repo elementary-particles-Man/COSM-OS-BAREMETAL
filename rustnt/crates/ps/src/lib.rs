@@ -85,6 +85,32 @@ pub fn write_peb(address_space: &mut AddressSpace, peb: &PebDescriptor) -> Resul
     address_space.write_user_memory(PEB_ADDR, &buf)
 }
 
+/// Initialize the PEB for a loaded image: ensure the PEB page is
+/// reserved/committed, preserve any existing process_parameters and
+/// loader_lock_held values, set image_base and entry_point, and write
+/// the descriptor back. Returns the updated descriptor.
+pub fn init_peb_image(
+    address_space: &mut AddressSpace,
+    pal: &mut dyn Pal,
+    image_base: u64,
+    entry_point: u64,
+) -> Result<PebDescriptor, NtStatus> {
+    if address_space.query(PEB_ADDR).is_none() {
+        reserve_and_commit(address_space, pal, PEB_ADDR)?;
+    }
+    let mut peb = PebDescriptor::default();
+    if let Ok(data) = address_space.read_user_memory(PEB_ADDR, 32) {
+        if data.len() >= 32 {
+            peb.process_parameters = u64::from_le_bytes(data[16..24].try_into().unwrap());
+            peb.loader_lock_held = u64::from_le_bytes(data[24..32].try_into().unwrap()) != 0;
+        }
+    }
+    peb.image_base = image_base;
+    peb.entry_point = entry_point;
+    write_peb(address_space, &peb)?;
+    Ok(peb)
+}
+
 /// Write a TEB descriptor into user memory as little-endian fields:
 /// [stack_base, stack_limit, tls_slot, last_error (u32), client_pid, client_tid].
 pub fn write_teb(address_space: &mut AddressSpace, teb: &TebDescriptor) -> Result<(), NtStatus> {
@@ -549,6 +575,54 @@ mod tests {
                 .read_user_memory(TLS_SLOT_ADDR, 16)
                 .unwrap(),
             alloc::vec![0u8; 16]
+        );
+    }
+
+    #[test]
+    fn init_peb_image_sets_image_base_and_entry_point() {
+        use rustnt_ke::Dispatcher;
+        use rustnt_ob::ObjectManager;
+        use rustnt_pal::MockPal;
+        let mut pm = ProcessManager::new();
+        let mut pal = MockPal::new();
+        let mut ob = ObjectManager::new();
+        let mut ke = Dispatcher::new();
+        let token = Token {
+            user: Sid::user(1000),
+            groups: alloc::vec![],
+            privileges: BTreeSet::new(),
+            exec_epoch: 1,
+            cosm_user_sec: 100,
+            cosm_exec_sec: 50,
+            impersonation_level: None,
+        };
+        let (pid, _) = pm
+            .create_process(
+                &mut pal,
+                &mut ob,
+                &mut ke,
+                0,
+                ResourceRef {
+                    slot: 1,
+                    generation: 1,
+                },
+                token,
+            )
+            .unwrap();
+        // Simulate a PE load: update the PEB with the mapped image location.
+        let proc = pm.get_process_mut(pid).unwrap();
+        let peb =
+            init_peb_image(&mut proc.address_space, &mut pal, 0x140000000, 0x140001000).unwrap();
+        assert_eq!(peb.image_base, 0x140000000);
+        assert_eq!(peb.entry_point, 0x140001000);
+        let data = proc.address_space.read_user_memory(PEB_ADDR, 32).unwrap();
+        assert_eq!(
+            u64::from_le_bytes(data[0..8].try_into().unwrap()),
+            0x140000000
+        );
+        assert_eq!(
+            u64::from_le_bytes(data[8..16].try_into().unwrap()),
+            0x140001000
         );
     }
 
