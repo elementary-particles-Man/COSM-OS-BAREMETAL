@@ -15,7 +15,7 @@ use rustnt_cm::RegValue;
 use rustnt_core::RustNtExecutive;
 use rustnt_ke::{WaitObjId, WaitType};
 use rustnt_mm::{SectionId, SectionKind, SectionManager, SectionMapRequest};
-use rustnt_pal::{Pal, ResourceRef, SubjectRef, UserRange};
+use rustnt_pal::{ObjectOpenMode, Pal, ResourceRef, SubjectRef, UserRange};
 
 pub struct RtlUnicodeString {
     pub text: String,
@@ -182,6 +182,28 @@ pub fn nt_create_event(
         return Err(res.status);
     }
     Ok(res.information)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn nt_create_file(
+    exec: &mut RustNtExecutive,
+    pal: &mut dyn Pal,
+    data_id: u64,
+    namespace_hash: u64,
+    subject: SubjectRef,
+    handle: Handle,
+    mode: ObjectOpenMode,
+    share_mode: u32,
+) -> Result<u64, NtStatus> {
+    exec.io.open_file(
+        pal,
+        data_id,
+        namespace_hash,
+        subject,
+        handle,
+        mode,
+        share_mode,
+    )
 }
 
 pub fn nt_terminate_process(
@@ -405,6 +427,25 @@ mod tests {
         assert!(RtlUnicodeString::from_utf16(&[0xD800]).is_err());
         assert!(RtlUnicodeString::from_utf16(&[0xDC00]).is_err());
         assert!(RtlUnicodeString::from_utf16(&[0xD800, 65]).is_err());
+    }
+
+    #[test]
+    fn nt_create_file_opens_via_io_manager() {
+        let mut exec = make_exec();
+        let mut pal = MockPal::new();
+        let subject = make_subject();
+        let id = nt_create_file(
+            &mut exec,
+            &mut pal,
+            42,
+            1,
+            subject,
+            0,
+            ObjectOpenMode::ReadWrite,
+            0,
+        )
+        .unwrap();
+        assert_eq!(id, 42);
     }
 
     #[test]
