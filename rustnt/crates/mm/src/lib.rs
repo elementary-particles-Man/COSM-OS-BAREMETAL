@@ -156,6 +156,25 @@ impl AddressSpace {
             .collect())
     }
 
+    /// Loader-privileged image load: writes bytes into a committed range
+    /// regardless of the protection bits, mirroring how an image is placed
+    /// before protections are enforced. Still requires a committed VAD.
+    pub fn load_image_bytes(&mut self, addr: u64, data: &[u8]) -> Result<(), NtStatus> {
+        if data.is_empty() {
+            return Ok(());
+        }
+        let Some((_, entry)) = find_entry(&self.vads, addr, data.len() as u64) else {
+            return Err(STATUS_MEMORY_NOT_ALLOCATED);
+        };
+        if entry.state != VadState::Committed {
+            return Err(STATUS_MEMORY_NOT_ALLOCATED);
+        }
+        for (i, byte) in data.iter().enumerate() {
+            self.user_memory.insert(addr + i as u64, *byte);
+        }
+        Ok(())
+    }
+
     pub fn read_user_u64(&self, addr: u64) -> Result<u64, NtStatus> {
         let bytes = self.read_user_memory(addr, 8)?;
         Ok(u64::from_le_bytes(bytes.try_into().unwrap()))

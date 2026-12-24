@@ -381,7 +381,7 @@ fn t16_pe_parse_and_map() {
     let domain = pal.domain_create(64).unwrap();
     let mut addr_space = rustnt_core::mm::AddressSpace::new(domain);
     let (base, size) =
-        map_pe_image(&mut pal, &mut addr_space, &img, 0x140000000, 1, 1, false).unwrap();
+        map_pe_image(&mut pal, &mut addr_space, &img, &bytes, 0x140000000, 1, 1, false).unwrap();
     assert!(base != 0);
     assert!(size > 0);
 }

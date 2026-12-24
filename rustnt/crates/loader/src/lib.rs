@@ -219,6 +219,7 @@ pub fn map_pe_image(
     pal: &mut dyn Pal,
     addr_space: &mut AddressSpace,
     image: &PeImage,
+    image_bytes: &[u8],
     preferred_base: u64,
     data_id: u64,
     authority_epoch: u64,
@@ -245,6 +246,8 @@ pub fn map_pe_image(
                 BackingKind::Image { data_id, offset: 0 },
                 authority_epoch,
             )?;
+            let header_bytes = &image_bytes[..(header_len as usize).min(image_bytes.len())];
+            addr_space.load_image_bytes(mapped_base, header_bytes)?;
         }
         for section in &image.sections {
             let protection = section_protection(section.characteristics, allow_wx)?;
@@ -275,6 +278,12 @@ pub fn map_pe_image(
                 },
                 authority_epoch,
             )?;
+            let raw_start = section.pointer_to_raw_data as usize;
+            let raw_len = section.size_of_raw_data as usize;
+            if raw_len > 0 && raw_start < image_bytes.len() {
+                let raw_end = (raw_start + raw_len).min(image_bytes.len());
+                addr_space.load_image_bytes(va, &image_bytes[raw_start..raw_end])?;
+            }
         }
         Ok(())
     })();
@@ -347,7 +356,7 @@ mod tests {
         let mut pal = MockPal::new();
         let mut aspace = make_addr_space(&mut pal, 2);
         let (base, entry) =
-            map_pe_image(&mut pal, &mut aspace, &image, 0x140000000, 42, 1, false).unwrap();
+            map_pe_image(&mut pal, &mut aspace, &image, &bytes, 0x140000000, 42, 1, false).unwrap();
         assert_eq!(base, 0x140000000);
         assert_eq!(entry, 0x140001000);
     }
@@ -390,7 +399,7 @@ mod tests {
         let image = parse_pe32_plus(&bytes).unwrap();
         let mut pal = MockPal::new();
         let mut aspace = make_addr_space(&mut pal, 2);
-        let result = map_pe_image(&mut pal, &mut aspace, &image, 0x140000000, 42, 1, false);
+        let result = map_pe_image(&mut pal, &mut aspace, &image, &bytes, 0x140000000, 42, 1, false);
         assert_eq!(result.unwrap_err(), STATUS_ACCESS_DENIED);
         assert_eq!(aspace.vad_count(), 0);
     }
