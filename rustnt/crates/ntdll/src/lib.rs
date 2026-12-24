@@ -15,7 +15,7 @@ use rustnt_cm::RegValue;
 use rustnt_core::RustNtExecutive;
 use rustnt_ke::{WaitObjId, WaitType};
 use rustnt_mm::{SectionId, SectionKind, SectionManager, SectionMapRequest};
-use rustnt_pal::{ObjectOpenMode, Pal, ResourceRef, SubjectRef, UserRange};
+use rustnt_pal::{ObjectOpenMode, Pal, RequestKey, ResourceRef, SubjectRef, UserRange};
 
 pub struct RtlUnicodeString {
     pub text: String,
@@ -204,6 +204,30 @@ pub fn nt_create_file(
         mode,
         share_mode,
     )
+}
+
+pub fn nt_read_file(
+    exec: &mut RustNtExecutive,
+    pal: &mut dyn Pal,
+    handle: Handle,
+    offset: u64,
+    len: u64,
+) -> Result<RequestKey, NtStatus> {
+    let key = exec.next_key();
+    exec.io.submit_io(pal, key, handle, offset, len, false)?;
+    Ok(key)
+}
+
+pub fn nt_write_file(
+    exec: &mut RustNtExecutive,
+    pal: &mut dyn Pal,
+    handle: Handle,
+    offset: u64,
+    len: u64,
+) -> Result<RequestKey, NtStatus> {
+    let key = exec.next_key();
+    exec.io.submit_io(pal, key, handle, offset, len, true)?;
+    Ok(key)
 }
 
 pub fn nt_terminate_process(
@@ -446,6 +470,30 @@ mod tests {
         )
         .unwrap();
         assert_eq!(id, 42);
+    }
+
+    #[test]
+    fn nt_read_write_file_submits_io_requests() {
+        let mut exec = make_exec();
+        let mut pal = MockPal::new();
+        let subject = make_subject();
+        nt_create_file(
+            &mut exec,
+            &mut pal,
+            42,
+            1,
+            subject,
+            7,
+            ObjectOpenMode::ReadWrite,
+            0,
+        )
+        .unwrap();
+        let read_key = nt_read_file(&mut exec, &mut pal, 7, 0, 16).unwrap();
+        assert!(exec.io.get_request(read_key).is_some());
+        assert!(!exec.io.get_request(read_key).unwrap().is_write);
+        let write_key = nt_write_file(&mut exec, &mut pal, 7, 16, 16).unwrap();
+        assert!(exec.io.get_request(write_key).unwrap().is_write);
+        assert!(nt_read_file(&mut exec, &mut pal, 99, 0, 1).is_err());
     }
 
     #[test]
