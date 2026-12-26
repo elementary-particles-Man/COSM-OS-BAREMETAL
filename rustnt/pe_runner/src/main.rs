@@ -7,10 +7,12 @@ use core::panic::PanicInfo;
 
 static PE_HELLO: &[u8] = include_bytes!("../../crates/loader/tests/fixtures/hello.exe");
 static PE_RELOC: &[u8] = include_bytes!("../../crates/loader/tests/fixtures/reloc_test.exe");
+static PE_TLS: &[u8] = include_bytes!("../../crates/loader/tests/fixtures/tls_test.exe");
 
 extern "C" {
     fn serial_putc(b: u8);
     fn call_pe(entry: u64, stack: u64, mode: u64) -> u64;
+    fn call_tls_cb(cb: u64, dll_handle: u64, reason: u64, stack: u64);
     fn verify_eax42(value: u64, mode: u64) -> !;
     fn asm_ret42() -> u64;
 }
@@ -132,6 +134,58 @@ fn apply_relocations(image: &mut [u8], opt_bytes: &[u8], image_base: u64, load_a
     }
 }
 
+fn dispatch_tls_callbacks(
+    image: &[u8],
+    opt_bytes: &[u8],
+    load_addr: u64,
+    cb_trampoline: unsafe extern "C" fn(cb: u64, dll_handle: u64, reason: u64, stack: u64),
+    stack: u64,
+) {
+    let num_dirs = match read_u32(opt_bytes, 108) {
+        Some(v) => v,
+        None => return,
+    };
+    if num_dirs < 10 {
+        return;
+    }
+    let dd_off = 112usize + 9 * 8;
+    let tls_rva = match read_u32(opt_bytes, dd_off) {
+        Some(v) => v as usize,
+        None => return,
+    };
+    let tls_size = match read_u32(opt_bytes, dd_off + 4) {
+        Some(v) => v,
+        None => return,
+    };
+    if tls_rva == 0 || tls_size == 0 {
+        return;
+    }
+    if tls_rva.checked_add(40).map_or(true, |end| end > image.len()) {
+        return;
+    }
+    let callbacks_va = match tls_rva.checked_add(24).and_then(|off| read_u64(image, off)) {
+        Some(v) if v >= load_addr => v,
+        _ => return,
+    };
+    let cb_rva = (callbacks_va - load_addr) as usize;
+    if cb_rva >= image.len() {
+        return;
+    }
+    for i in 0..64usize {
+        let off = match i.checked_mul(8).and_then(|d| cb_rva.checked_add(d)) {
+            Some(v) => v,
+            None => break,
+        };
+        let cb = match read_u64(image, off) {
+            Some(v) if v != 0 => v,
+            _ => break,
+        };
+        unsafe {
+            cb_trampoline(cb, load_addr, 1, stack);
+        }
+    }
+}
+
 #[panic_handler]
 fn panic(_info: &PanicInfo) -> ! {
     serial_print("PANIC\n");
@@ -152,19 +206,13 @@ extern "C" fn main() -> ! {
         let v: u64 = test_ret42();
         unsafe { verify_eax42(v, 1) };
     }
-    if mode_str == "tls_cb" {
-        // Controlled fixture: dispatch TLS callbacks in order with
-        // reason PROCESS_ATTACH (1). Each callback must return 42.
-        // Controlled fixture: dispatch two callbacks in order with
-        // reason PROCESS_ATTACH (1); each must return 42.
-        let first: u64 = test_ret42();
-        let second: u64 = test_ret42();
-        if first != 42 || second != 42 {
-            loop { unsafe { core::arch::asm!("hlt") }; }
-        }
-        unsafe { verify_eax42(second, 4) };
-    }
-    let pe = if mode_str == "reloc" { PE_RELOC } else { PE_HELLO };
+    let pe = if mode_str == "reloc" {
+        PE_RELOC
+    } else if mode_str == "tls_cb" {
+        PE_TLS
+    } else {
+        PE_HELLO
+    };
     serial_print("pe len ok\n");
     // MZ header -> NT headers offset.
     let nt_off = match read_u32(pe, 0x3C) {
@@ -232,11 +280,14 @@ extern "C" fn main() -> ! {
     // known physical area and jump there).
     let load_addr: u64 = image.as_ptr() as u64;
     apply_relocations(image, &pe[opt..], image_base, load_addr);
+    dispatch_tls_callbacks(image, &pe[opt..], load_addr, call_tls_cb, 0x500000);
 
     serial_print("PE loaded, jumping to entry\n");
     let entry: u64 = load_addr + entry_rva as u64;
     let pe_mode: u64 = if mode_str == "loader" {
         3
+    } else if mode_str == "tls_cb" {
+        4
     } else if mode_str == "reloc" {
         5
     } else {

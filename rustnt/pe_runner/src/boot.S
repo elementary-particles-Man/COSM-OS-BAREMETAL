@@ -168,6 +168,28 @@ call_pe:
     pop %rbx
     ret
 
+    /*
+     * call_tls_cb(cb: rdi, dll_handle: rsi, reason: rdx, stack: rcx)
+     * Calls a PE32+ TLS callback using Microsoft x64 ABI:
+     *   rcx = DllHandle, rdx = Reason, r8 = Reserved (0)
+     */
+    .globl call_tls_cb
+call_tls_cb:
+    push %rbp
+    mov %rsp, %rbp
+    test %rcx, %rcx
+    jz 1f
+    mov %rcx, %rsp
+1:
+    and $-16, %rsp
+    sub $32, %rsp
+    mov %rsi, %rcx
+    xor %r8, %r8
+    call *%rdi
+    mov %rbp, %rsp
+    pop %rbp
+    ret
+
     .globl asm_copy
 asm_copy:
     cld
