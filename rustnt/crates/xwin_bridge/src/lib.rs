@@ -8,6 +8,9 @@ use rustnt_abi::{NtStatus, STATUS_INVALID_HANDLE, STATUS_INVALID_PARAMETER};
 #[allow(unused_imports)]
 use rustnt_pal as _;
 
+pub mod wire;
+pub use wire::*;
+
 pub type Hwnd = u64;
 pub type SurfaceId = u64;
 

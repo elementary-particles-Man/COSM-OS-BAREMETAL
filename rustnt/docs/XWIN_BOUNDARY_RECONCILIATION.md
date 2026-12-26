@@ -58,3 +58,9 @@
 - 入力イベントの配送経路: 未確認。
 - 上記 4. の判断事項すべて: 未確認。
 - 本調査では何も実装・断定していない。
+
+## 6. 実装状況（更新）
+
+- `rustnt/crates/xwin_bridge/src/wire.rs` に、`TUFF-Xwin` の `IpcEnvelope` + `DisplayCommand::CommitScene`（1行 JSON・外部依存ゼロ・`#![no_std]` + `alloc`）互換エンコーダを実装済み。
+  - デフォルト規約: `surface_id = "rustnt-<hwnd>"`, `app_id = "rustnt.win32"`, `output = "eDP-1"`, `format = XRGB8888 (1)`。
+  - 残る境界: 実 Unix socket 送信層（`no_std` 外のホスト/PAL 側）および入力イベント配送経路（`DisplayEvent` 外の仕様確定）。
