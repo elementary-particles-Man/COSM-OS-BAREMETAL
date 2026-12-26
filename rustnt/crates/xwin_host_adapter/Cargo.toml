@@ -1,0 +1,10 @@
+[package]
+name = "rustnt-xwin-host-adapter"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[workspace]
+
+[dependencies]
+rustnt-xwin-bridge = { path = "../xwin_bridge" }

@@ -61,6 +61,11 @@
 
 ## 6. 実装状況（更新）
 
-- `rustnt/crates/xwin_bridge/src/wire.rs` に、`TUFF-Xwin` の `IpcEnvelope` + `DisplayCommand::CommitScene`（1行 JSON・外部依存ゼロ・`#![no_std]` + `alloc`）互換エンコーダを実装済み。
-  - デフォルト規約: `surface_id = "rustnt-<hwnd>"`, `app_id = "rustnt.win32"`, `output = "eDP-1"`, `format = XRGB8888 (1)`。
-  - 残る境界: 実 Unix socket 送信層（`no_std` 外のホスト/PAL 側）および入力イベント配送経路（`DisplayEvent` 外の仕様確定）。
+- `rustnt/crates/xwin_bridge/src/wire.rs`（`#![no_std]` + `alloc`・外部依存ゼロ）:
+  - 単一・複数ウィンドウ `CommitScene`（`encode_commit_scene_line` / `encode_commit_scene_multi_line`）、出力列挙・トポロジ取得（`encode_enumerate_outputs_line` / `encode_get_output_topology_line`）、ポインタ入力注入（`encode_inject_relative_pointer_motion_line`）、および `DisplayEvent` / `WaylandEvent` 最小パーサ（`parse_xwin_event_line`）を実装済み。
+  - デフォルト規約: `surface_id = "rustnt-<hwnd>"`, `app_id = "rustnt.win32"`, `format = XRGB8888 (1)`。本番出力名は `EnumerateOutputs` / `GetOutputTopology` から動的に渡す（`eDP-1` 固定非前提）。
+- `rustnt/crates/xwin_host_adapter/`（独立ホスト側クレート）:
+  - `std::os::unix::net::UnixStream` による 1 行 1 JSON 送受信アダプタ（`UnixXwinTransport`）を `rustnt` 本体の `no_std` ワークスペース外に分離実装済み。
+  - ローカル `UnixListener` ループバック E2E（出力列挙 → トポロジ → 複数ウィンドウ `CommitScene` → `SceneCommitted` → `FramePresented` → `RelativePointerMotion` → `WindowManager` 配送 → 破棄）PASS。
+- 実 `TUFF-Xwin` (`waybroker-common::IpcEnvelope`) との双方向 `serde_json` 相互運用検証（7 項目）PASS。
+- 残る工程: `TUFF-Xwin` 実デーモン（`displayd` / `waylandd` / `compd`）プロセス間での実画面表示・キーボード/マウス操作 E2E。
