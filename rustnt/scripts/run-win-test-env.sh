@@ -9,7 +9,7 @@ cargo test --manifest-path "${RUSTNT_DIR}/Cargo.toml" --workspace --quiet
 echo "=== [2/3] 64-bit Long Mode WinPE/PE32+ QEMU runner (8 modes) ==="
 bash "${RUSTNT_DIR}/pe_runner/run_tests.sh"
 
-echo "=== [3/3] Real UEFI (OVMF) -> Win PE32+ runner (4 modes) ==="
+echo "=== [3/3] Real UEFI (OVMF) -> Win PE32+ runner (5 modes) ==="
 bash "${RUSTNT_DIR}/uefi_runner/run_uefi_tests.sh"
 
 echo "=== Summary ==="

@@ -424,10 +424,114 @@ fn dispatch_tls_callbacks(image: &[u8], opt_bytes: &[u8], load_addr: u64) {
     }
 }
 
+fn draw_light_theme_gop_frame(system_table: *const u8) -> bool {
+    if system_table.is_null() {
+        return false;
+    }
+    let boot_services = unsafe { *(system_table.add(0x60) as *const *const u8) };
+    if boot_services.is_null() {
+        return false;
+    }
+    type LocateProtocolFn =
+        unsafe extern "efiapi" fn(guid: *const u8, registration: *mut u8, iface: *mut *mut u8) -> usize;
+    let locate_protocol: LocateProtocolFn =
+        unsafe { *(boot_services.add(0x140) as *const LocateProtocolFn) };
+
+    let guid: [u8; 16] = [
+        0xde, 0xa9, 0x42, 0x90, 0xdc, 0x23, 0x38, 0x4a, 0x96, 0xfb, 0x7a, 0xde, 0xd0, 0x80, 0x51,
+        0x6a,
+    ];
+    let mut gop: *mut u8 = core::ptr::null_mut();
+    let status = unsafe { locate_protocol(guid.as_ptr(), core::ptr::null_mut(), &mut gop) };
+    if status != 0 || gop.is_null() {
+        return false;
+    }
+    let mode = unsafe { *(gop.add(0x18) as *const *const u8) };
+    if mode.is_null() {
+        return false;
+    }
+    let info = unsafe { *(mode.add(0x08) as *const *const u8) };
+    if info.is_null() {
+        return false;
+    }
+    let width = unsafe { *(info.add(0x04) as *const u32) };
+    let height = unsafe { *(info.add(0x08) as *const u32) };
+    let pixel_format = unsafe { *(info.add(0x0C) as *const u32) };
+    let stride = unsafe { *(info.add(0x20) as *const u32) };
+    let fb_base = unsafe { *(mode.add(0x18) as *const u64) };
+    let fb_size = unsafe { *(mode.add(0x20) as *const usize) };
+
+    if width == 0 || height == 0 || stride == 0 || fb_base == 0 {
+        return false;
+    }
+    if pixel_format != 0 && pixel_format != 1 {
+        return false;
+    }
+    let total = match (stride as usize)
+        .checked_mul(height as usize)
+        .and_then(|v| v.checked_mul(4))
+    {
+        Some(v) if v <= fb_size => v,
+        _ => return false,
+    };
+    let _ = total;
+
+    let win_x = width / 6;
+    let win_y = height / 6;
+    let win_w = width * 2 / 3;
+    let win_h = height * 2 / 3;
+    let win_x_end = win_x + win_w;
+    let win_y_end = win_y + win_h;
+    let taskbar_y = height.saturating_sub(36);
+
+    let fb = fb_base as *mut u32;
+    for y in 0..height {
+        for x in 0..width {
+            let (r, g, b): (u8, u8, u8) = if y >= taskbar_y {
+                if y == taskbar_y {
+                    (0xCC, 0xCC, 0xCC)
+                } else {
+                    (0xF3, 0xF3, 0xF3)
+                }
+            } else if x >= win_x && x < win_x_end && y >= win_y && y < win_y_end {
+                if x == win_x || x == win_x_end - 1 || y == win_y || y == win_y_end - 1 {
+                    (0x00, 0x78, 0xD7)
+                } else if y >= win_y + 30 && y < win_y + 32 {
+                    (0x00, 0x78, 0xD7)
+                } else {
+                    (0xFF, 0xFF, 0xFF)
+                }
+            } else {
+                (0xE8, 0xEE, 0xF5)
+            };
+            // UEFI PixelFormat 0 = RGBX8888 (mem [R,G,B,0]), 1 = BGRX8888 (mem [B,G,R,0] == XRGB8888)
+            let pixel: u32 = if pixel_format == 0 {
+                ((b as u32) << 16) | ((g as u32) << 8) | (r as u32)
+            } else {
+                ((r as u32) << 16) | ((g as u32) << 8) | (b as u32)
+            };
+            let idx = (y as usize) * (stride as usize) + (x as usize);
+            unsafe {
+                core::ptr::write_volatile(fb.add(idx), pixel);
+            }
+        }
+    }
+    true
+}
+
 #[no_mangle]
 pub extern "efiapi" fn efi_main(_image_handle: *mut c_void, system_table: *mut c_void) -> usize {
     serial_print("UEFI RustNT WinTest start\n");
     let mode_str = option_env!("UEFI_RUNNER_MODE").unwrap_or("win_con");
+    if mode_str == "gop_gui" {
+        if draw_light_theme_gop_frame(system_table as *const u8) {
+            serial_print("GOP LIGHT THEME FRAME PASS\n");
+            qemu_exit(0x18);
+        } else {
+            serial_print("GOP LIGHT THEME FRAME FAIL\n");
+            qemu_exit(0x3C);
+        }
+    }
     let (pe, exit_base) = match mode_str {
         "reloc" => (PE_RELOC, 0x15u8),
         "tls_cb" => (PE_TLS, 0x14u8),

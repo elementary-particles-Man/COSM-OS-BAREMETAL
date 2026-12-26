@@ -23,6 +23,7 @@ MODES=(
   "reloc:43"
   "iat:45"
   "win_con:47"
+  "gop_gui:49"
 )
 
 for entry in "${MODES[@]}"; do
