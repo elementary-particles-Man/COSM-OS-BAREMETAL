@@ -13,6 +13,7 @@ use rustnt_abi::{
 };
 use rustnt_cm::RegValue;
 use rustnt_core::RustNtExecutive;
+use rustnt_io::IocpPacket;
 use rustnt_ke::{WaitObjId, WaitType};
 use rustnt_mm::{SectionId, SectionKind, SectionManager, SectionMapRequest};
 use rustnt_pal::{ObjectOpenMode, Pal, RequestKey, ResourceRef, SubjectRef, UserRange};
@@ -228,6 +229,43 @@ pub fn nt_write_file(
     let key = exec.next_key();
     exec.io.submit_io(pal, key, handle, offset, len, true)?;
     Ok(key)
+}
+
+pub fn nt_cancel_io_file(
+    exec: &mut RustNtExecutive,
+    pal: &mut dyn Pal,
+    key: RequestKey,
+) -> Result<bool, NtStatus> {
+    exec.io.request_cancel(pal, key)
+}
+
+pub fn nt_lock_file(
+    exec: &mut RustNtExecutive,
+    handle: Handle,
+    offset: u64,
+    len: u64,
+    exclusive: bool,
+) -> Result<(), NtStatus> {
+    exec.io.lock_range(handle, offset, len, exclusive)
+}
+
+pub fn nt_create_io_completion(exec: &mut RustNtExecutive, max_concurrency: u32) -> u64 {
+    exec.io.create_iocp(max_concurrency)
+}
+
+pub fn nt_set_io_completion(
+    exec: &mut RustNtExecutive,
+    iocp_id: u64,
+    packet: IocpPacket,
+) -> Result<(), NtStatus> {
+    exec.io.post_iocp(iocp_id, packet)
+}
+
+pub fn nt_remove_io_completion(
+    exec: &mut RustNtExecutive,
+    iocp_id: u64,
+) -> Result<Option<IocpPacket>, NtStatus> {
+    exec.io.pop_iocp(iocp_id)
 }
 
 pub fn nt_terminate_process(
@@ -494,6 +532,90 @@ mod tests {
         let write_key = nt_write_file(&mut exec, &mut pal, 7, 16, 16).unwrap();
         assert!(exec.io.get_request(write_key).unwrap().is_write);
         assert!(nt_read_file(&mut exec, &mut pal, 99, 0, 1).is_err());
+    }
+
+    #[test]
+    fn nt_cancel_and_lock_file() {
+        let mut exec = make_exec();
+        let mut pal = MockPal::new();
+        let subject = make_subject();
+
+        nt_create_file(
+            &mut exec,
+            &mut pal,
+            42,
+            1,
+            subject,
+            7,
+            ObjectOpenMode::ReadWrite,
+            0,
+        )
+        .unwrap();
+        let key = nt_read_file(&mut exec, &mut pal, 7, 0, 16).unwrap();
+        assert_eq!(nt_cancel_io_file(&mut exec, &mut pal, key), Ok(true));
+        assert_eq!(nt_cancel_io_file(&mut exec, &mut pal, key), Ok(false));
+
+        assert_eq!(nt_lock_file(&mut exec, 7, 0, 16, true), Ok(()));
+        nt_create_file(
+            &mut exec,
+            &mut pal,
+            43,
+            2,
+            subject,
+            8,
+            ObjectOpenMode::ReadWrite,
+            0,
+        )
+        .unwrap();
+        assert_eq!(
+            nt_lock_file(&mut exec, 8, 8, 16, true),
+            Err(STATUS_SHARING_VIOLATION)
+        );
+        assert_eq!(
+            nt_lock_file(&mut exec, 99, 0, 16, true),
+            Err(STATUS_INVALID_HANDLE)
+        );
+        assert_eq!(
+            nt_lock_file(&mut exec, 7, 0, 0, true),
+            Err(STATUS_INVALID_PARAMETER)
+        );
+    }
+
+    #[test]
+    fn nt_io_completion_roundtrip() {
+        let mut exec = make_exec();
+        let iocp_id = nt_create_io_completion(&mut exec, 2);
+        assert_eq!(nt_remove_io_completion(&mut exec, iocp_id), Ok(None));
+
+        let packet = IocpPacket {
+            key: 1,
+            status: STATUS_SUCCESS,
+            information: 64,
+            overlapped: 0x1000,
+        };
+        assert_eq!(
+            nt_set_io_completion(&mut exec, iocp_id, packet.clone()),
+            Ok(())
+        );
+        assert_eq!(nt_remove_io_completion(&mut exec, iocp_id), Ok(Some(packet)));
+
+        assert_eq!(
+            nt_set_io_completion(
+                &mut exec,
+                999,
+                IocpPacket {
+                    key: 1,
+                    status: STATUS_SUCCESS,
+                    information: 0,
+                    overlapped: 0,
+                },
+            ),
+            Err(STATUS_INVALID_HANDLE)
+        );
+        assert_eq!(
+            nt_remove_io_completion(&mut exec, 999),
+            Err(STATUS_INVALID_HANDLE)
+        );
     }
 
     #[test]
