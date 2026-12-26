@@ -11,7 +11,7 @@ use rustnt_abi::{
     STATUS_OBJECT_NAME_NOT_FOUND, STATUS_PENDING, STATUS_SHARING_VIOLATION, STATUS_SUCCESS,
     STATUS_TIMEOUT,
 };
-use rustnt_cm::RegValue;
+use rustnt_cm::{RegValue, RegValueType};
 use rustnt_core::RustNtExecutive;
 use rustnt_io::IocpPacket;
 use rustnt_ke::{WaitObjId, WaitType};
@@ -268,6 +268,23 @@ pub fn nt_remove_io_completion(
     exec.io.pop_iocp(iocp_id)
 }
 
+pub fn nt_close_file(exec: &mut RustNtExecutive, handle: Handle) {
+    exec.io.close_file(handle);
+}
+
+pub fn nt_set_delete_pending(exec: &mut RustNtExecutive, handle: Handle) -> Result<(), NtStatus> {
+    exec.io.mark_delete_pending(handle)
+}
+
+pub fn nt_complete_io_file(
+    exec: &mut RustNtExecutive,
+    key: RequestKey,
+    status: NtStatus,
+    information: u64,
+) -> Result<bool, NtStatus> {
+    exec.io.complete_io(key, status, information)
+}
+
 pub fn nt_terminate_process(
     exec: &mut RustNtExecutive,
     pal: &mut dyn Pal,
@@ -416,6 +433,17 @@ pub fn nt_delete_value_key(
         .map(|_| 0)
 }
 
+pub fn nt_open_key(exec: &RustNtExecutive, path: &str) -> Result<u64, NtStatus> {
+    exec.cm.open_key(path).map(|key| key.data_id)
+}
+
+pub fn nt_enumerate_value_key(
+    exec: &RustNtExecutive,
+    path: &str,
+) -> Result<Vec<(String, RegValueType)>, NtStatus> {
+    exec.cm.enumerate_values(path)
+}
+
 pub fn nt_create_section(
     sections: &mut SectionManager,
     kind: SectionKind,
@@ -453,7 +481,6 @@ pub fn nt_unmap_view_of_section(
 mod tests {
     use super::*;
     use rustnt_abi::DEFAULT_BUILD_PROFILE;
-    use rustnt_cm::RegValueType;
     use rustnt_pal::{MockPal, VmProtection};
     use rustnt_se::{Sid, Token};
 
@@ -615,6 +642,83 @@ mod tests {
         assert_eq!(
             nt_remove_io_completion(&mut exec, 999),
             Err(STATUS_INVALID_HANDLE)
+        );
+    }
+
+    #[test]
+    fn nt_io_complete_delete_pending_and_close() {
+        let mut exec = make_exec();
+        let mut pal = MockPal::new();
+        let subject = make_subject();
+
+        nt_create_file(
+            &mut exec,
+            &mut pal,
+            1,
+            0,
+            subject,
+            7,
+            ObjectOpenMode::ReadWrite,
+            0,
+        )
+        .unwrap();
+
+        let key = nt_read_file(&mut exec, &mut pal, 7, 0, 16).unwrap();
+
+        assert_eq!(
+            nt_complete_io_file(&mut exec, key, STATUS_SUCCESS, 16),
+            Ok(true)
+        );
+        assert_eq!(
+            nt_complete_io_file(&mut exec, key, STATUS_SUCCESS, 16),
+            Ok(false)
+        );
+        assert_eq!(nt_cancel_io_file(&mut exec, &mut pal, key), Ok(false));
+
+        assert_eq!(nt_set_delete_pending(&mut exec, 7), Ok(()));
+        assert_eq!(
+            nt_set_delete_pending(&mut exec, 99),
+            Err(STATUS_INVALID_HANDLE)
+        );
+
+        nt_close_file(&mut exec, 7);
+        assert_eq!(
+            nt_set_delete_pending(&mut exec, 7),
+            Err(STATUS_INVALID_HANDLE)
+        );
+    }
+
+    #[test]
+    fn nt_open_and_enumerate_value_key() {
+        let mut exec = make_exec();
+        let mut pal = MockPal::new();
+
+        nt_create_key(&mut exec, "EnumTest", 77).unwrap();
+        assert_eq!(nt_open_key(&exec, "EnumTest"), Ok(77));
+        assert_eq!(
+            nt_open_key(&exec, "Missing"),
+            Err(STATUS_OBJECT_NAME_NOT_FOUND)
+        );
+
+        nt_set_value_key(
+            &mut exec,
+            &mut pal,
+            "EnumTest",
+            "Val",
+            RegValue {
+                value_type: RegValueType::Dword,
+                data: vec![1, 2, 3, 4],
+            },
+            0,
+        )
+        .unwrap();
+
+        let values = nt_enumerate_value_key(&exec, "EnumTest").unwrap();
+        assert_eq!(values.len(), 1);
+        assert!(values.contains(&(String::from("val"), RegValueType::Dword)));
+        assert_eq!(
+            nt_enumerate_value_key(&exec, "Missing"),
+            Err(STATUS_OBJECT_NAME_NOT_FOUND)
         );
     }
 
