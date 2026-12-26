@@ -8,6 +8,167 @@ use core::panic::PanicInfo;
 static PE_HELLO: &[u8] = include_bytes!("../../crates/loader/tests/fixtures/hello.exe");
 static PE_RELOC: &[u8] = include_bytes!("../../crates/loader/tests/fixtures/reloc_test.exe");
 static PE_TLS: &[u8] = include_bytes!("../../crates/loader/tests/fixtures/tls_test.exe");
+static PE_IAT: &[u8] = include_bytes!("../../crates/loader/tests/fixtures/iat_test.exe");
+
+static mut K32_LAST_ERROR: u32 = 0;
+
+extern "win64" fn k32_set_last_error(err: u32) {
+    unsafe { K32_LAST_ERROR = err };
+}
+
+extern "win64" fn k32_get_last_error() -> u32 {
+    unsafe { K32_LAST_ERROR }
+}
+
+extern "win64" fn k32_exit_process(code: u32) -> ! {
+    unsafe { verify_eax42(code as u64, 6) }
+}
+
+fn ascii_eq_ignore_case(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    for i in 0..a.len() {
+        let ca = if a[i].is_ascii_uppercase() { a[i] + 32 } else { a[i] };
+        let cb = if b[i].is_ascii_uppercase() { b[i] + 32 } else { b[i] };
+        if ca != cb {
+            return false;
+        }
+    }
+    true
+}
+
+fn read_ascii(image: &[u8], off: usize) -> Option<&[u8]> {
+    let mut end = off;
+    for _ in 0..128 {
+        if end >= image.len() {
+            return None;
+        }
+        if image[end] == 0 {
+            return Some(&image[off..end]);
+        }
+        end = end.checked_add(1)?;
+    }
+    None
+}
+
+fn resolve_kernel32_stub(dll: &[u8], func: &[u8]) -> Option<u64> {
+    if !ascii_eq_ignore_case(dll, b"kernel32.dll") {
+        return None;
+    }
+    if func == b"SetLastError" {
+        Some(k32_set_last_error as *const () as u64)
+    } else if func == b"GetLastError" {
+        Some(k32_get_last_error as *const () as u64)
+    } else if func == b"ExitProcess" {
+        Some(k32_exit_process as *const () as u64)
+    } else {
+        None
+    }
+}
+
+fn resolve_imports(
+    image: &mut [u8],
+    opt_bytes: &[u8],
+    resolve: fn(dll: &[u8], func: &[u8]) -> Option<u64>,
+) -> bool {
+    let num_dirs = match read_u32(opt_bytes, 108) {
+        Some(v) => v,
+        None => return false,
+    };
+    if num_dirs < 2 {
+        return true;
+    }
+    let imp_rva = match read_u32(opt_bytes, 120) {
+        Some(v) => v as usize,
+        None => return false,
+    };
+    let imp_size = match read_u32(opt_bytes, 124) {
+        Some(v) => v as usize,
+        None => return false,
+    };
+    if imp_rva == 0 || imp_size == 0 {
+        return true;
+    }
+
+    for idx in 0..64usize {
+        let desc_off = match idx.checked_mul(20).and_then(|d| imp_rva.checked_add(d)) {
+            Some(v) => v,
+            None => return false,
+        };
+        let orig_first_thunk = match read_u32(image, desc_off) {
+            Some(v) => v as usize,
+            None => return false,
+        };
+        let name_rva = match desc_off.checked_add(12).and_then(|o| read_u32(image, o)) {
+            Some(v) => v as usize,
+            None => return false,
+        };
+        let first_thunk = match desc_off.checked_add(16).and_then(|o| read_u32(image, o)) {
+            Some(v) => v as usize,
+            None => return false,
+        };
+        if orig_first_thunk == 0 && name_rva == 0 && first_thunk == 0 {
+            break;
+        }
+        let mut dll_buf = [0u8; 128];
+        let dll_len = {
+            let dll_name = match read_ascii(image, name_rva) {
+                Some(v) => v,
+                None => return false,
+            };
+            dll_buf[..dll_name.len()].copy_from_slice(dll_name);
+            dll_name.len()
+        };
+        let thunk_rva = if orig_first_thunk != 0 {
+            orig_first_thunk
+        } else {
+            first_thunk
+        };
+
+        for i in 0..256usize {
+            let entry_off = match i.checked_mul(8).and_then(|d| thunk_rva.checked_add(d)) {
+                Some(v) => v,
+                None => return false,
+            };
+            let entry = match read_u64(image, entry_off) {
+                Some(v) => v,
+                None => return false,
+            };
+            if entry == 0 {
+                break;
+            }
+            if entry & (1u64 << 63) != 0 {
+                return false;
+            }
+            let hint_name_rva = (entry & 0xFFFF_FFFF) as usize;
+            let func_off = match hint_name_rva.checked_add(2) {
+                Some(v) => v,
+                None => return false,
+            };
+            let addr = {
+                let func_name = match read_ascii(image, func_off) {
+                    Some(v) => v,
+                    None => return false,
+                };
+                match resolve(&dll_buf[..dll_len], func_name) {
+                    Some(v) => v,
+                    None => return false,
+                }
+            };
+            let patch_off = match i.checked_mul(8).and_then(|d| first_thunk.checked_add(d)) {
+                Some(v) => v,
+                None => return false,
+            };
+            let patch_end = match patch_off.checked_add(8) {
+                Some(v) if v <= image.len() => v,
+                _ => return false,
+            };
+            image[patch_off..patch_end].copy_from_slice(&addr.to_le_bytes());
+        }
+    }
+    true
+}
 
 extern "C" {
     fn serial_putc(b: u8);
@@ -210,6 +371,8 @@ extern "C" fn main() -> ! {
         PE_RELOC
     } else if mode_str == "tls_cb" {
         PE_TLS
+    } else if mode_str == "iat" {
+        PE_IAT
     } else {
         PE_HELLO
     };
@@ -280,6 +443,12 @@ extern "C" fn main() -> ! {
     // known physical area and jump there).
     let load_addr: u64 = image.as_ptr() as u64;
     apply_relocations(image, &pe[opt..], image_base, load_addr);
+    if mode_str == "iat" && !resolve_imports(image, &pe[opt..], resolve_kernel32_stub) {
+        serial_print("UNRESOLVED IMPORT\n");
+        loop {
+            unsafe { core::arch::asm!("hlt") };
+        }
+    }
     dispatch_tls_callbacks(image, &pe[opt..], load_addr, call_tls_cb, 0x500000);
 
     serial_print("PE loaded, jumping to entry\n");
@@ -290,6 +459,8 @@ extern "C" fn main() -> ! {
         4
     } else if mode_str == "reloc" {
         5
+    } else if mode_str == "iat" {
+        6
     } else {
         2
     };

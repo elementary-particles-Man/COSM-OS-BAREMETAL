@@ -15,6 +15,7 @@ MODES=(
   "loader:39"
   "tls_cb:41"
   "reloc:43"
+  "iat:45"
 )
 
 for entry in "${MODES[@]}"; do
