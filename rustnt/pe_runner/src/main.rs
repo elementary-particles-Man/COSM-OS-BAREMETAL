@@ -9,8 +9,13 @@ static PE_HELLO: &[u8] = include_bytes!("../../crates/loader/tests/fixtures/hell
 static PE_RELOC: &[u8] = include_bytes!("../../crates/loader/tests/fixtures/reloc_test.exe");
 static PE_TLS: &[u8] = include_bytes!("../../crates/loader/tests/fixtures/tls_test.exe");
 static PE_IAT: &[u8] = include_bytes!("../../crates/loader/tests/fixtures/iat_test.exe");
+static PE_WIN_CON: &[u8] = include_bytes!("../../crates/loader/tests/fixtures/hello_win.exe");
 
 static mut K32_LAST_ERROR: u32 = 0;
+static mut K32_EXIT_MODE: u64 = 6;
+
+const STD_OUTPUT_HANDLE: i32 = -11;
+const STD_OUTPUT_TOKEN: u64 = 0x1001;
 
 extern "win64" fn k32_set_last_error(err: u32) {
     unsafe { K32_LAST_ERROR = err };
@@ -20,8 +25,37 @@ extern "win64" fn k32_get_last_error() -> u32 {
     unsafe { K32_LAST_ERROR }
 }
 
+extern "win64" fn k32_get_std_handle(n_std_handle: i32) -> u64 {
+    if n_std_handle == STD_OUTPUT_HANDLE {
+        STD_OUTPUT_TOKEN
+    } else {
+        u64::MAX
+    }
+}
+
+extern "win64" fn k32_write_file(
+    handle: u64,
+    buf: *const u8,
+    n_bytes: u32,
+    written: *mut u32,
+    _overlapped: *mut u8,
+) -> i32 {
+    if handle != STD_OUTPUT_TOKEN || buf.is_null() {
+        return 0;
+    }
+    let slice = unsafe { core::slice::from_raw_parts(buf, n_bytes as usize) };
+    for &b in slice {
+        serial_write(b);
+    }
+    if !written.is_null() {
+        unsafe { *written = n_bytes };
+    }
+    1
+}
+
 extern "win64" fn k32_exit_process(code: u32) -> ! {
-    unsafe { verify_eax42(code as u64, 6) }
+    let mode = unsafe { K32_EXIT_MODE };
+    unsafe { verify_eax42(code as u64, mode) }
 }
 
 fn ascii_eq_ignore_case(a: &[u8], b: &[u8]) -> bool {
@@ -60,6 +94,10 @@ fn resolve_kernel32_stub(dll: &[u8], func: &[u8]) -> Option<u64> {
         Some(k32_set_last_error as *const () as u64)
     } else if func == b"GetLastError" {
         Some(k32_get_last_error as *const () as u64)
+    } else if func == b"GetStdHandle" {
+        Some(k32_get_std_handle as *const () as u64)
+    } else if func == b"WriteFile" {
+        Some(k32_write_file as *const () as u64)
     } else if func == b"ExitProcess" {
         Some(k32_exit_process as *const () as u64)
     } else {
@@ -373,6 +411,8 @@ extern "C" fn main() -> ! {
         PE_TLS
     } else if mode_str == "iat" {
         PE_IAT
+    } else if mode_str == "win_con" {
+        PE_WIN_CON
     } else {
         PE_HELLO
     };
@@ -443,10 +483,13 @@ extern "C" fn main() -> ! {
     // known physical area and jump there).
     let load_addr: u64 = image.as_ptr() as u64;
     apply_relocations(image, &pe[opt..], image_base, load_addr);
-    if mode_str == "iat" && !resolve_imports(image, &pe[opt..], resolve_kernel32_stub) {
-        serial_print("UNRESOLVED IMPORT\n");
-        loop {
-            unsafe { core::arch::asm!("hlt") };
+    if mode_str == "iat" || mode_str == "win_con" {
+        unsafe { K32_EXIT_MODE = if mode_str == "win_con" { 7 } else { 6 } };
+        if !resolve_imports(image, &pe[opt..], resolve_kernel32_stub) {
+            serial_print("UNRESOLVED IMPORT\n");
+            loop {
+                unsafe { core::arch::asm!("hlt") };
+            }
         }
     }
     dispatch_tls_callbacks(image, &pe[opt..], load_addr, call_tls_cb, 0x500000);
@@ -461,6 +504,8 @@ extern "C" fn main() -> ! {
         5
     } else if mode_str == "iat" {
         6
+    } else if mode_str == "win_con" {
+        7
     } else {
         2
     };

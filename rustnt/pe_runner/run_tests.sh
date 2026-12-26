@@ -16,6 +16,7 @@ MODES=(
   "tls_cb:41"
   "reloc:43"
   "iat:45"
+  "win_con:47"
 )
 
 for entry in "${MODES[@]}"; do
@@ -36,6 +37,10 @@ for entry in "${MODES[@]}"; do
   printf 'mode=%-8s expect=%s got=%s out=%s\n' "${name}" "${expect}" "${rc}" "${out}"
   if [[ "${rc}" -ne "${expect}" ]]; then
     echo "FAIL: mode=${name} expected ${expect}, got ${rc}" >&2
+    exit 1
+  fi
+  if [[ "${name}" == "win_con" && "${out}" != *"HELLO RUSTNT WIN"* ]]; then
+    echo "FAIL: mode=win_con missing expected WriteFile output" >&2
     exit 1
   fi
 done
