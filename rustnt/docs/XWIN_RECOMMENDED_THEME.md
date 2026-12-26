@@ -6,9 +6,9 @@
 - ユーザーから特別な指定がない場合の推奨 X-window テーマ候補を以下に記録する。
 
 ## 既定推奨候補
-- **`B00merang-Project/Windows-10`**（ダーク版: `B00merang-Project/Windows-10-Dark`）
+- **`B00merang-Project/Windows-10`（ライトテーマを既定）**（任意ダーク版: `B00merang-Project/Windows-10-Dark`）
   - 対象基盤: XFCE / GTK / `xfwm4`（X11）
-  - 位置づけ: 軽量かつ Windows 10 風の外観を再現する既定候補（任意導入・非必須）。
+  - 位置づけ: Windows ユーザー向けの既定ライトテーマ候補（任意導入・非必須）。QEMU の GUI 確認テスト環境でもこれを基準とし、より軽量・高速な OSS 代替があれば差し替え可。
 
 ## その他候補（用途別）
 - **Windows 7 Aero 風**: `AeroThemePlasma`（KDE Plasma / Wayland）
