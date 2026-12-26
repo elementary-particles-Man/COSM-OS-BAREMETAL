@@ -14,14 +14,11 @@ pub const FILE_SHARE_DELETE: u32 = 4;
 pub mod async_iocp;
 pub use async_iocp::*;
 
-pub const STATUS_OBJECT_NAME_NOT_FOUND: NtStatus = 0xC000000Eu32 as i32;
-pub const STATUS_ACCESS_DENIED: NtStatus = 0xC0000022u32 as i32;
-pub const STATUS_DELETE_PENDING: NtStatus = 0xC00000DCu32 as i32;
-pub const STATUS_SHARING_VIOLATION: NtStatus = 0xC0000041u32 as i32;
-pub const STATUS_CANCELLED: NtStatus = 0xC0000120u32 as i32;
-pub const STATUS_INVALID_HANDLE: NtStatus = 0xC0000008u32 as i32;
-pub const STATUS_INVALID_PARAMETER: NtStatus = 0xC000000Du32 as i32;
-pub const STATUS_SUCCESS: NtStatus = 0x00000000;
+pub use rustnt_abi::{
+    STATUS_ACCESS_DENIED, STATUS_CANCELLED, STATUS_DELETE_PENDING, STATUS_INVALID_HANDLE,
+    STATUS_INVALID_PARAMETER, STATUS_OBJECT_NAME_NOT_FOUND, STATUS_SHARING_VIOLATION,
+    STATUS_SUCCESS,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileObject {
