@@ -158,7 +158,7 @@ extern "C" fn main() -> ! {
     serial_print("PE loaded, jumping to entry\n");
     let entry: u64 = load_addr + entry_rva as u64;
     let pe_mode: u64 = if mode_str == "loader" { 3 } else { 2 };
-    let _result: u64 = unsafe { call_pe(entry, 0x400000, pe_mode) };
+    let _result: u64 = unsafe { call_pe(entry, 0x500000, pe_mode) };
     serial_print("PE fallback returned\n");
     loop {
         unsafe { core::arch::asm!("hlt") };
