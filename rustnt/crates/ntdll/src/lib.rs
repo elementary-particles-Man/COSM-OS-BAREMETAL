@@ -11,10 +11,10 @@ use rustnt_abi::{
     STATUS_OBJECT_NAME_NOT_FOUND, STATUS_PENDING, STATUS_SHARING_VIOLATION, STATUS_SUCCESS,
     STATUS_TIMEOUT,
 };
-use rustnt_cm::{RegValue, RegValueType};
+use rustnt_cm::{RegNotification, RegValue, RegValueType};
 use rustnt_core::RustNtExecutive;
 use rustnt_io::IocpPacket;
-use rustnt_ke::{WaitObjId, WaitType};
+use rustnt_ke::{ApcEntry, WaitObjId, WaitType};
 use rustnt_mm::{SectionId, SectionKind, SectionManager, SectionMapRequest};
 use rustnt_pal::{ObjectOpenMode, Pal, RequestKey, ResourceRef, SubjectRef, UserRange};
 
@@ -348,6 +348,27 @@ pub fn nt_release_mutant(
     exec.ke.release_mutant(pal, wait_id, tid).map(|_| 0)
 }
 
+pub fn nt_create_timer(
+    exec: &mut RustNtExecutive,
+    deadline_ns: Option<u64>,
+    period_ns: u64,
+) -> WaitObjId {
+    exec.ke.create_timer(deadline_ns, period_ns)
+}
+
+pub fn nt_queue_apc_thread(
+    exec: &mut RustNtExecutive,
+    pal: &mut dyn Pal,
+    tid: u64,
+    apc: ApcEntry,
+) {
+    exec.ke.queue_apc(pal, tid, apc)
+}
+
+pub fn nt_dequeue_apc_thread(exec: &mut RustNtExecutive, tid: u64) -> Option<ApcEntry> {
+    exec.ke.dequeue_apc(tid)
+}
+
 pub fn nt_wait_for_single_object(
     exec: &mut RustNtExecutive,
     pal: &mut dyn Pal,
@@ -442,6 +463,10 @@ pub fn nt_enumerate_value_key(
     path: &str,
 ) -> Result<Vec<(String, RegValueType)>, NtStatus> {
     exec.cm.enumerate_values(path)
+}
+
+pub fn nt_drain_key_notifications(exec: &mut RustNtExecutive) -> Vec<RegNotification> {
+    exec.cm.drain_notifications()
 }
 
 pub fn nt_create_section(
@@ -720,6 +745,79 @@ mod tests {
             nt_enumerate_value_key(&exec, "Missing"),
             Err(STATUS_OBJECT_NAME_NOT_FOUND)
         );
+    }
+
+    #[test]
+    fn nt_timer_and_apc_roundtrip() {
+        let mut exec = make_exec();
+        let mut pal = MockPal::new();
+
+        let timer_id = nt_create_timer(&mut exec, Some(1000), 0);
+        assert!(!exec.ke.is_signaled(timer_id, 1));
+        assert_eq!(nt_dequeue_apc_thread(&mut exec, 1), None);
+
+        nt_queue_apc_thread(
+            &mut exec,
+            &mut pal,
+            1,
+            ApcEntry {
+                routine: 0x4000,
+                arg1: 11,
+                arg2: 22,
+                user_mode: true,
+            },
+        );
+        nt_queue_apc_thread(
+            &mut exec,
+            &mut pal,
+            1,
+            ApcEntry {
+                routine: 0x5000,
+                arg1: 33,
+                arg2: 44,
+                user_mode: false,
+            },
+        );
+
+        let first = nt_dequeue_apc_thread(&mut exec, 1).unwrap();
+        assert_eq!(first.routine, 0x4000);
+        assert_eq!(first.arg1, 11);
+        assert_eq!(first.arg2, 22);
+        assert!(first.user_mode);
+
+        let second = nt_dequeue_apc_thread(&mut exec, 1).unwrap();
+        assert_eq!(second.routine, 0x5000);
+        assert_eq!(second.arg1, 33);
+        assert_eq!(second.arg2, 44);
+        assert!(!second.user_mode);
+
+        assert_eq!(nt_dequeue_apc_thread(&mut exec, 1), None);
+    }
+
+    #[test]
+    fn nt_drain_key_notifications_after_set_value() {
+        let mut exec = make_exec();
+        let mut pal = MockPal::new();
+
+        assert!(nt_drain_key_notifications(&mut exec).is_empty());
+        assert!(nt_create_key(&mut exec, "NotifyKey", 5).is_ok());
+        assert!(nt_set_value_key(
+            &mut exec,
+            &mut pal,
+            "NotifyKey",
+            "V",
+            RegValue {
+                value_type: RegValueType::Dword,
+                data: vec![9, 0, 0, 0],
+            },
+            0,
+        )
+        .is_ok());
+
+        let notifications = nt_drain_key_notifications(&mut exec);
+        assert_eq!(notifications.len(), 1);
+        assert_eq!(notifications[0].committed_generation, 1);
+        assert!(nt_drain_key_notifications(&mut exec).is_empty());
     }
 
     #[test]
