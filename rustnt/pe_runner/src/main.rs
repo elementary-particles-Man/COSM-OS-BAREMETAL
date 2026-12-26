@@ -5,7 +5,8 @@ extern crate core;
 
 use core::panic::PanicInfo;
 
-static PE: &[u8] = include_bytes!("../../crates/loader/tests/fixtures/hello.exe");
+static PE_HELLO: &[u8] = include_bytes!("../../crates/loader/tests/fixtures/hello.exe");
+static PE_RELOC: &[u8] = include_bytes!("../../crates/loader/tests/fixtures/reloc_test.exe");
 
 extern "C" {
     fn serial_putc(b: u8);
@@ -55,6 +56,82 @@ fn read_u16(data: &[u8], off: usize) -> Option<u16> {
     Some(u16::from_le_bytes(data[off..off + 2].try_into().unwrap()))
 }
 
+fn read_u64(data: &[u8], off: usize) -> Option<u64> {
+    let end = off.checked_add(8)?;
+    if end > data.len() {
+        return None;
+    }
+    Some(u64::from_le_bytes(data[off..off + 8].try_into().unwrap()))
+}
+
+fn apply_relocations(image: &mut [u8], opt_bytes: &[u8], image_base: u64, load_addr: u64) {
+    let num_dirs = match read_u32(opt_bytes, 108) {
+        Some(v) => v,
+        None => return,
+    };
+    if num_dirs < 6 {
+        return;
+    }
+    let dd_offset = 112usize + 5 * 8;
+    let reloc_rva = match read_u32(opt_bytes, dd_offset) {
+        Some(v) => v,
+        None => return,
+    };
+    let reloc_size = match read_u32(opt_bytes, dd_offset + 4) {
+        Some(v) => v,
+        None => return,
+    };
+    if reloc_rva == 0 || reloc_size == 0 {
+        return;
+    }
+    let reloc_end = match (reloc_rva as usize).checked_add(reloc_size as usize) {
+        Some(v) if v <= image.len() => v,
+        _ => return,
+    };
+    let delta = load_addr.wrapping_sub(image_base);
+    if delta == 0 {
+        return;
+    }
+    let mut pos = reloc_rva as usize;
+    while pos < reloc_end {
+        let page_rva = match read_u32(image, pos) {
+            Some(v) => v,
+            None => break,
+        };
+        let block_size = match pos.checked_add(4).and_then(|o| read_u32(image, o)) {
+            Some(v) => v,
+            None => break,
+        };
+        if block_size < 8 {
+            break;
+        }
+        let block_end = match pos.checked_add(block_size as usize) {
+            Some(v) if v <= reloc_end && v <= image.len() => v,
+            _ => break,
+        };
+        let entry_count = (block_size as usize - 8) / 2;
+        let mut entry_offset = pos + 8;
+        for _ in 0..entry_count {
+            let entry = match read_u16(image, entry_offset) {
+                Some(v) => v,
+                None => break,
+            };
+            entry_offset += 2;
+            let rel_type = entry >> 12;
+            let offset = (entry & 0x0FFF) as usize;
+            if rel_type == 10 {
+                if let Some(target) = (page_rva as usize).checked_add(offset) {
+                    if let Some(val) = read_u64(image, target) {
+                        let patched = val.wrapping_add(delta).to_le_bytes();
+                        image[target..target + 8].copy_from_slice(&patched);
+                    }
+                }
+            }
+        }
+        pos = block_end;
+    }
+}
+
 #[panic_handler]
 fn panic(_info: &PanicInfo) -> ! {
     serial_print("PANIC\n");
@@ -87,7 +164,7 @@ extern "C" fn main() -> ! {
         }
         unsafe { verify_eax42(second, 4) };
     }
-    let pe = PE;
+    let pe = if mode_str == "reloc" { PE_RELOC } else { PE_HELLO };
     serial_print("pe len ok\n");
     // MZ header -> NT headers offset.
     let nt_off = match read_u32(pe, 0x3C) {
@@ -154,10 +231,17 @@ extern "C" fn main() -> ! {
     // via the multiboot page tables is NOT assumed; instead we copy into a
     // known physical area and jump there).
     let load_addr: u64 = image.as_ptr() as u64;
+    apply_relocations(image, &pe[opt..], image_base, load_addr);
 
     serial_print("PE loaded, jumping to entry\n");
     let entry: u64 = load_addr + entry_rva as u64;
-    let pe_mode: u64 = if mode_str == "loader" { 3 } else { 2 };
+    let pe_mode: u64 = if mode_str == "loader" {
+        3
+    } else if mode_str == "reloc" {
+        5
+    } else {
+        2
+    };
     let _result: u64 = unsafe { call_pe(entry, 0x500000, pe_mode) };
     serial_print("PE fallback returned\n");
     loop {
